@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>Kikiuta 聴き歌</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <input id="url" placeholder="🔍 搜尋歌曲（歌名、歌手），或貼上 YouTube 網址" spellcheck="false" autocomplete="off">
+  <button id="loadBtn" class="primary" title="打歌名就搜尋 YouTube；貼網址就直接播放">搜尋 / 載入</button>
+  <div id="searchPop" hidden>
+    <p id="sStatus" class="muted"></p>
+    <ol id="sList"></ol>
+  </div>
+  <select id="library"><option value="">— 已儲存的歌曲 —</option></select>
+  <button id="saveBtn" title="把目前影片與歌詞存到歌曲清單">儲存</button>
+  <button id="deleteBtn" title="從清單刪除">刪除</button>
+</header>
+
+<main>
+  <section id="left">
+    <div id="playerWrap"><div id="player"></div><div id="playerHint">在上方搜尋歌曲，或貼上 YouTube 網址</div></div>
+    <div id="playerNotice" style="display:none"></div>
+    <div id="nowLine"></div>
+    <div id="controls">
+      <span>歌詞時間微調</span>
+      <button data-off="-0.5">−0.5</button><button data-off="-0.1">−0.1</button>
+      <b id="offsetVal">0.0 秒</b>
+      <button data-off="0.1">+0.1</button><button data-off="0.5">+0.5</button>
+      <button id="tapSync" title="按下後，在某一行開始唱的瞬間點右邊那一行歌詞，整首歌詞就對準了">⏱ 點行對時</button>
+      <button id="lineAdj" title="個別調整某幾行歌詞的時間（整首都準、只有幾行早或晚的時候用）">✎ 逐行調時間</button>
+      <button id="fsBtn" class="fsbtn" title="全螢幕（F），按 Esc 離開">⛶ 全螢幕</button>
+    </div>
+    <div id="lineAdjBar" hidden>
+      <span>✎ 逐行調時間：在右邊歌詞串每一行用 <b>−0.1／+0.1</b> 微調，或在那一行<b>開始唱的瞬間</b>按 <b>⏱</b>。</span>
+      <label title="勾選後，調整某一行時，它後面的每一行也一起移動同樣的秒數"><input type="checkbox" id="laAfter"> 後面各行一起移動</label>
+      <button id="laUndo" title="復原上一個調整">↶ 復原</button>
+      <button id="laSave" class="primary" title="把調好的歌詞存進歌曲清單">儲存</button>
+      <button id="laDone">完成</button>
+    </div>
+    <div id="syncBox" hidden>
+      <span id="syncMsg"></span>
+      <button id="syncUndo" hidden>復原</button>
+      <button id="syncClose" class="link" title="關閉">✕</button>
+    </div>
+    <div id="controls2">
+      <span>速度</span>
+      <select id="speed" title="播放速度">
+        <option value="0.5">0.5x</option><option value="0.75">0.75x</option>
+        <option value="1" selected>1x</option><option value="1.25">1.25x</option>
+      </select>
+      <span class="sep"></span>
+      <span>段落重複</span>
+      <button id="abA" title="把現在的時間設成重複的起點">A</button>
+      <button id="abB" title="把現在的時間設成重複的終點，開始重複">B</button>
+      <button id="abLine" title="重複目前這一行歌詞">這一行</button>
+      <button id="abOff" title="取消重複">取消</button>
+      <b id="abState" class="abstate"></b>
+      <span class="sep"></span>
+      <span>跟唱</span>
+      <select id="singMode" title="跟唱模式">
+        <option value="off">關</option>
+        <option value="kana">只顯示讀音</option>
+        <option value="hide">隱藏歌詞</option>
+      </select>
+      <span class="sep"></span>
+      <button id="transBtn" title="把整首歌詞翻成中文（AI 翻譯；沒設定 AI 金鑰時用 Google 翻譯）">中文翻譯：關</button>
+    </div>
+    <dl id="songInfo" hidden></dl>
+  </section>
+
+  <section id="right">
+    <div id="tabs">
+      <button class="tab active" data-tab="view">歌詞</button>
+      <button class="tab" data-tab="find" id="findTab">找歌詞</button>
+      <button class="tab" data-tab="study" id="studyTab" title="聽寫、單字本、學習紀錄">學習</button>
+      <button class="tab" data-tab="settings" id="setTab">⚙ 設定</button>
+    </div>
+
+    <div id="view" class="panel active">
+      <p id="trSrcView"></p>
+      <ol id="lyrics"></ol>
+      <p id="emptyMsg" class="muted">還沒有歌詞。到「找歌詞」搜尋，或到「設定 → 編輯／貼上歌詞」自己貼。</p>
+    </div>
+
+    <div id="find" class="panel">
+      <p class="muted">從 <b>LRCLIB</b> 免費歌詞庫找有時間軸的歌詞。載入影片時會用影片標題自動找一次，
+        很確定是同一首就直接套用；不確定就列在這裡讓你選。</p>
+      <div class="row">
+        <input id="fTrack" placeholder="歌名" spellcheck="false">
+        <input id="fArtist" placeholder="歌手（可空白）" spellcheck="false">
+        <button id="fSearch" class="primary">搜尋</button>
+      </div>
+      <p id="fStatus" class="muted"></p>
+      <ol id="fResults"></ol>
+
+      <h3 class="trh">中文翻譯來源</h3>
+      <p class="muted">打開「中文翻譯」時，如果找到的歌詞本身附有中文翻譯，就直接用它；沒有的話預設用 <b>AI 翻譯</b>整首歌（要先到 ⚙設定 填 AI 金鑰；沒填的話用 Google 翻譯）。
+        也可以改用網路上的翻譯文章，或自己貼上。</p>
+      <p id="trSrc" class="trsrc"></p>
+      <div class="row">
+        <button id="trAi" class="primary">用 AI 翻譯（重新翻）</button>
+        <button id="trFind">找網路上的中文翻譯</button>
+        <button id="trLrc" hidden>用歌詞附的中文翻譯</button>
+        <button id="trGoogle">改用 Google 翻譯</button>
+        <button id="trClear" hidden title="不用這篇翻譯，改回自動選的翻譯（歌詞附的中文 → AI → Google）">✕ 取消套用</button>
+      </div>
+      <p id="trStatus" class="muted"></p>
+      <ol id="trResults"></ol>
+      <details id="trPasteBox">
+        <summary>自己貼上翻譯</summary>
+        <p class="muted">把網頁上的翻譯整段複製貼上即可（日文、中文交錯的，或只有中文、一行對一行的都可以）。</p>
+        <textarea id="trPaste" spellcheck="false"></textarea>
+        <div class="row"><button id="trPasteApply" class="primary">套用貼上的翻譯</button></div>
+      </details>
+    </div>
+
+    <div id="settings" class="panel">
+      <section class="card">
+      <h3>YouTube 帳號</h3>
+      <div class="setrow">
+        <span id="ytAcct" class="muted">讀取中…</span>
+        <button id="ytLogin" class="primary" hidden>登入 YouTube</button>
+        <button id="ytLogout" hidden>登出</button>
+        <span class="muted hint">用 <b>YouTube Premium</b> 帳號登入後，播放時就不會有廣告（一般帳號還是會有）。
+          按「登入 YouTube」會用你電腦上的 Chrome 或 Edge 開一個<b>獨立的登入視窗</b>（全新的暫存設定，不會用到、也不會改到你平常的瀏覽器），在 Google 官方登入頁登入；
+          登入完成視窗會自動關閉，程式只把 YouTube 的登入狀態帶回來，暫存設定隨即刪除。程式看不到也不會存你的密碼；登入狀態跟瀏覽器一樣存在這台電腦，按「登出」就會清掉。共用電腦請記得登出。</span>
+      </div>
+      </section>
+
+      <section class="card">
+      <h3>中文翻譯</h3>
+      <div class="setrow">
+        <label class="sw"><input type="checkbox" id="setTrans"> 整首歌詞翻成中文</label>
+        <span id="setTransState" class="muted"></span>
+        <span class="muted hint">每行歌詞和字幕下面多一行中文；影片下方的「中文翻譯」按鈕也能快速開關。</span>
+      </div>
+      <div class="setrow">
+        <label class="sw"><input type="checkbox" id="setDictZh"> 查字典時顯示中文意思</label>
+        <span class="muted hint">關掉的話字典只顯示 Jisho 的英文解釋，會快一點。</span>
+      </div>
+      <div class="setrow">
+        <label class="sw"><input type="checkbox" id="setDictAi"> 查字典時用 AI 依照歌詞校驗</label>
+        <span class="muted hint">AI 會看這句歌詞，確認讀音、原形和在這句裡的意思，並指出字典哪裡不對。每查一次約幾秒、花費很少（要先填 AI 金鑰）。</span>
+      </div>
+
+      <h4>AI 翻譯服務 <span id="aiState" class="muted"></span></h4>
+      <div id="aiProvs" class="provs">
+        <button data-prov="gemini"><b>Gemini</b><small>Google｜有免費額度</small><small class="warn">⚠ 失敗率較高（常伺服器忙碌）</small><i></i></button>
+        <button data-prov="deepseek"><b>DeepSeek</b><small>很便宜｜要儲值</small><i></i></button>
+        <button data-prov="claude"><b>Claude</b><small>翻得最好｜要儲值</small><i></i></button>
+      </div>
+      <div class="aibox">
+        <div class="setrow">
+          <span class="lbl">API 金鑰</span>
+          <input type="password" id="aiKey" autocomplete="off" spellcheck="false">
+          <button id="aiKeySave" class="primary">儲存</button>
+          <button id="aiKeyDel" title="刪除這個服務的金鑰">刪除</button>
+        </div>
+        <p id="aiHow" class="muted hint"></p>
+        <div class="setrow">
+          <span class="lbl">模型</span>
+          <select id="aiModel"></select>
+          <button id="aiTest">測試金鑰</button>
+          <span id="aiTestState" class="muted"></span>
+        </div>
+        <div id="aiCost" class="cost"></div>
+      </div>
+      <p class="muted gnote">整首翻譯預設用 AI（一次把整首歌送去翻，會看上下文）；沒填金鑰才用 Google 機器翻譯。金鑰只存在這台電腦。來源可以在「找歌詞」分頁換。⚠ 機器翻譯（含字典的中文意思）可能不準確，僅供參考。</p>
+      </section>
+
+      <section class="card">
+      <h3>字幕顯示</h3>
+      <div class="setrow">
+        <span class="lbl">字幕位置</span>
+        <select id="subPos">
+          <option value="below">影片下方（加右邊歌詞串）</option>
+          <option value="overlay">疊在影片畫面上</option>
+          <option value="list">只看右邊歌詞串</option>
+        </select>
+      </div>
+      <div class="setrow">
+        <span class="lbl">字幕大小</span>
+        <input type="range" id="cSub" min="0.6" max="2.5" step="0.05"><b class="val" id="cSubV"></b>
+      </div>
+      <div class="setrow">
+        <span class="lbl">歌詞串大小</span>
+        <input type="range" id="cList" min="0.7" max="2" step="0.05"><b class="val" id="cListV"></b>
+      </div>
+      <div class="setrow">
+        <span class="lbl">振假名大小</span>
+        <input type="range" id="cRt" min="0.6" max="1.6" step="0.05"><b class="val" id="cRtV"></b>
+      </div>
+      <div class="setrow">
+        <span class="lbl">中文字幕大小</span>
+        <input type="range" id="cZh" min="0.6" max="2" step="0.05"><b class="val" id="cZhV"></b>
+      </div>
+      <div class="setrow">
+        <span class="lbl">歌詞串中文大小</span>
+        <input type="range" id="cZhList" min="0.6" max="1.6" step="0.05"><b class="val" id="cZhListV"></b>
+      </div>
+      <div class="setrow">
+        <span class="lbl">中文字幕顏色</span>
+        <input type="color" id="cZhColor">
+        <span class="lbl" style="min-width:0;margin-left:12px">中文顯示在</span>
+        <select id="zhWhere">
+          <option value="both">字幕和歌詞串</option>
+          <option value="sub">只在字幕</option>
+          <option value="list">只在歌詞串</option>
+        </select>
+        <span class="muted hint">中文翻譯要先用影片下方的「中文翻譯」按鈕打開。</span>
+      </div>
+      <div class="setrow">
+        <span class="lbl">字幕顏色</span>
+        <input type="color" id="cColor">
+        <span class="lbl" style="min-width:0;margin-left:12px">底色深淺</span>
+        <input type="range" id="cBg" min="0" max="1" step="0.05"><b class="val" id="cBgV"></b>
+      </div>
+      <div class="setrow">
+        <span class="lbl">拖動字幕</span>
+        <span class="muted">「疊在影片畫面上」或全螢幕時可以直接用滑鼠拖動字幕</span>
+        <button id="subReset">字幕放回預設位置</button>
+      </div>
+      <div class="setrow">
+        <button id="resetLook">全部恢復預設</button>
+      </div>
+      <div class="setrow">
+        <span class="lbl">振假名</span>
+        <select id="furi"><option value="hira">平假名</option><option value="kata">片假名</option><option value="off">不顯示</option></select>
+        <span id="furiState" class="muted"></span>
+      </div>
+      <div class="setrow">
+        <span class="lbl">JLPT 等級</span>
+        <label class="sw"><input type="checkbox" id="jlptOn"> 在右邊歌詞串標示等級顏色</label>
+        <label class="sw" title="影片下方／疊在影片上的字幕（含全螢幕）"><input type="checkbox" id="jlptSub"> 影片字幕也標示</label>
+        <select id="jlptMode" title="要標示哪些等級">
+          <option value="all">N5～N1 全部</option>
+          <option value="n4">只標 N4～N1（不標最基礎的 N5）</option>
+          <option value="n3">只標 N3～N1（比較難的字）</option>
+        </select>
+        <span class="jlegend"><span class="jl jl5">N5</span><span class="jl jl4">N4</span><span class="jl jl3">N3</span><span class="jl jl2">N2</span><span class="jl jl1">N1</span></span>
+        <span class="muted hint">打勾後，歌詞的單字底下會畫上不同顏色的線，一眼看出哪些字比較難（預設不標示）。影片上的字幕要另外勾「影片字幕也標示」才會有顏色，沒勾的話字幕保持乾淨。不管有沒有打勾，查字典的小視窗都會顯示這個字的等級。等級是常用的參考表（JLPT 官方沒有公布單字表），表裡沒有的字不標示。</span>
+      </div>
+      </section>
+
+      <section class="card">
+      <h3>匯出與備份</h3>
+      <div class="setrow">
+        <button id="setAnki" class="primary">⬇ 單字本匯出到 Anki</button>
+        <span id="setAnkiState" class="muted"></span>
+        <span class="muted hint">把單字本全部存成 Anki 可以匯入的 .txt 檔。在 Anki 選「檔案 → 匯入」，筆記類型選「基本型（Basic）」就行。
+          正面是單字和出現的那句歌詞，背面是讀音、意思、自己的筆記和出處。同一個字再匯入一次會更新原本的卡。</span>
+      </div>
+      <div class="setrow">
+        <button id="bkSave" class="primary">⬇ 備份到檔案</button>
+        <button id="bkLoad">⬆ 從備份檔還原</button>
+        <input type="file" id="bkFile" accept=".json" hidden>
+        <span id="bkState" class="muted"></span>
+      </div>
+      <p class="muted hint">備份會存下歌曲清單（歌詞和時間）、單字本、學習紀錄、聽寫成績、歌單、中文翻譯、改過的讀音和顯示設定，存成一個 .json 檔。換電腦或重灌前先備份，之後用「還原」讀回來。
+        AI 金鑰和 YouTube 登入<b>不會</b>放進備份檔。還原時，備份檔裡有的歌、單字會蓋過目前的，備份檔裡沒有的會保留。</p>
+      </section>
+
+      <section class="card">
+      <h3>歌詞工具</h3>
+      <div class="setrow">
+        <button data-goto="edit" class="primary">編輯／貼上歌詞</button>
+        <span class="muted">貼 LRC 或純歌詞（例如從巴哈複製），開啟／另存 .lrc 檔</span>
+      </div>
+      <div class="setrow">
+        <button data-goto="sync" class="primary">打拍對時</button>
+        <span class="muted">替沒有時間軸的歌詞，邊聽邊按空白鍵打上時間</span>
+      </div>
+      </section>
+    </div>
+
+    <div id="edit" class="panel">
+      <button class="back" data-goto="settings">← 回設定</button>
+      <p class="muted">可貼 LRC 格式（例如 <code>[00:12.34]歌詞</code>），或沒有時間的純歌詞（之後用「打拍對時」加上時間）。</p>
+      <textarea id="lrcText" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="applyBtn" class="primary">套用歌詞</button>
+        <button id="openFileBtn">開啟 .lrc 檔</button>
+        <button id="saveFileBtn">另存 .lrc 檔</button>
+        <input type="file" id="fileInput" accept=".lrc,.txt" hidden>
+      </div>
+    </div>
+
+    <div id="sync" class="panel">
+      <button class="back" data-goto="settings">← 回設定</button>
+      <p class="muted">播放影片，在每一行歌詞<b>開始唱</b>的瞬間按 <kbd>空白鍵</kbd> 或 <kbd>↓</kbd> 打點。
+        <kbd>Backspace</kbd> 取消上一個點，<kbd>←</kbd> 倒退 3 秒。做完按「完成」。</p>
+      <div class="row">
+        <button id="syncStart" class="primary">從頭開始對時</button>
+        <button id="syncDone">完成並套用</button>
+      </div>
+      <ol id="syncList"></ol>
+    </div>
+
+    <div id="study" class="panel">
+      <div id="subtabs">
+        <button class="subtab" data-tab="dict">✍️ 聽寫</button>
+        <button class="subtab" data-tab="vocab" id="vocabTab">📚 單字本</button>
+        <button class="subtab" data-tab="stats">📈 紀錄</button>
+        <button class="subtab" data-tab="plist" title="播放清單與每首歌的學習進度">🎵 歌單</button>
+      </div>
+      <div id="dict" class="subpanel">
+        <div class="row dhead">
+          <b id="dLineNo">—</b>
+          <button id="dPrev" title="上一行（←）">◀ 上一行</button>
+          <button id="dNext" title="下一行（→）">下一行 ▶</button>
+          <select id="dMode" title="方塊怎麼切">
+            <option value="word">以「詞」切塊</option>
+            <option value="char">一個字一塊</option>
+          </select>
+          <label><input type="checkbox" id="dAuto" checked> 答對自動下一行</label>
+        </div>
+        <div id="dProgress"></div>
+        <p class="muted">聽這一段，把下面的方塊照順序點進空格。<kbd>R</kbd> 或 <kbd>空白鍵</kbd> 重播，
+          <kbd>Backspace</kbd> 拿掉最後一塊，<kbd>Enter</kbd> 對答案，<kbd>←</kbd><kbd>→</kbd> 換行。點空格裡的方塊可以放回去。</p>
+        <div id="dAnswer" class="slots"></div>
+        <div id="dPool" class="pool"></div>
+        <div class="row">
+          <button id="dReplay">▶ 重播這段 (R)</button>
+          <button id="dSlow" title="切換 0.75 倍速">慢速 0.75x</button>
+          <button id="dCheck" class="primary">對答案 (Enter)</button>
+          <button id="dReveal">看答案</button>
+        </div>
+        <div id="dResult"></div>
+        <p id="dScore" class="muted"></p>
+        <p id="dEmpty" class="muted">先載入影片、套用有時間軸的歌詞，才能聽寫。</p>
+      </div>
+
+      <div id="vocab" class="subpanel">
+        <div class="row vhead">
+          <button id="vReview" class="primary">開始複習</button>
+          <b id="vDue"></b>
+          <input id="vFilter" placeholder="搜尋單字本" spellcheck="false">
+          <button id="vAnki" title="把單字本存成 Anki 可以匯入的檔案（有搜尋字時只匯出搜尋到的）">⬇ 匯出到 Anki</button>
+        </div>
+        <p class="muted">在歌詞上<b>按右鍵</b>查字典（漢字、平假名、片假名的詞都可以），按「加入單字本」收進來。複習時依記得的程度安排下次出現的日子（記得越牢，間隔越長）。</p>
+        <div id="vCard" hidden>
+          <div class="vcount muted" id="vLeft"></div>
+          <div class="vword" id="vWord"></div>
+          <div class="vline" id="vLine"></div>
+          <div id="vBack" hidden>
+            <div class="vread" id="vRead"></div>
+            <div class="vmean" id="vMean"></div>
+          </div>
+          <div class="row" id="vShowRow">
+            <button id="vShow" class="primary">看答案（空白鍵）</button>
+            <button id="vPlay" title="播放這句歌詞（要先載入這首歌）">▶ 聽例句</button>
+            <button id="vQuit">結束</button>
+          </div>
+          <div class="row" id="vGrade" hidden>
+            <button data-grade="1" class="g1">忘記了 (1)<small id="vI1"></small></button>
+            <button data-grade="2" class="g2">有點難 (2)<small id="vI2"></small></button>
+            <button data-grade="3" class="g3">記得 (3)<small id="vI3"></small></button>
+            <button data-grade="4" class="g4">很簡單 (4)<small id="vI4"></small></button>
+          </div>
+        </div>
+        <ol id="vList"></ol>
+        <p id="vEmpty" class="muted">單字本還是空的。</p>
+      </div>
+
+      <div id="plist" class="subpanel">
+        <div class="row plhead">
+          <select id="plSel" title="選擇歌單"></select>
+          <button id="plNew">＋ 新歌單</button>
+          <button id="plRename">改名</button>
+          <button id="plDel">刪除歌單</button>
+        </div>
+        <div class="row" id="plNameBox" hidden>
+          <input id="plName" placeholder="歌單名稱" spellcheck="false" maxlength="30">
+          <button id="plNameOk" class="primary">確定</button>
+          <button id="plNameCancel">取消</button>
+        </div>
+        <div class="row">
+          <button id="plAdd" class="primary" title="把正在播的這首加進這個歌單（還沒儲存的會先存進歌曲清單）">＋ 加入目前這首</button>
+          <button id="plPlay">▶ 從第一首連續播</button>
+          <button id="plStop" hidden>■ 停止連續播</button>
+          <label title="一首播完自動播下一首"><input type="checkbox" id="plAuto"> 播完自動下一首</label>
+          <label><input type="checkbox" id="plShuffle"> 隨機順序</label>
+        </div>
+        <p id="plSum" class="muted"></p>
+        <ol id="plList"></ol>
+        <p id="plEmpty" class="muted"></p>
+        <p class="muted hint">學習進度：<b class="pg-new">新歌</b>還沒練過；<b class="pg-learning">練習中</b>開始聽寫後自動標上；<b class="pg-done">學過</b>要自己標（點狀態可以切換）。聽寫正確率 = 練過的行裡一次就答對的比例。</p>
+      </div>
+
+      <div id="stats" class="subpanel">
+        <div id="sToday" class="scards"></div>
+        <h3>最近 14 天聽歌時間</h3>
+        <div id="sChart"></div>
+        <h3>聽寫</h3>
+        <div id="sDict" class="muted"></div>
+        <h3>每首歌</h3>
+        <table id="sSongs"><thead><tr><th>歌曲</th><th>進度</th><th>聽了</th><th>播放</th><th>聽寫</th><th>最後練習</th></tr></thead><tbody></tbody></table>
+        <div class="row"><button id="sReset">清除學習紀錄</button></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="furiEdit" hidden>
+  <div class="fehead"><b id="feBase"></b><span id="feOrig" class="muted"></span></div>
+  <input id="feInput" placeholder="輸入讀音（平假名或片假名）" spellcheck="false">
+  <label class="muted"><input type="checkbox" id="feAll"> 所有歌曲都這樣唸</label>
+  <div class="row">
+    <button id="feSave" class="primary">儲存 (Enter)</button>
+    <button id="feReset" title="刪掉修改，回到字典讀音">還原</button>
+    <button id="feCancel">取消 (Esc)</button>
+    <button id="feLookup" title="查這個詞的意思">📖 查字典</button>
+  </div>
+</div>
+
+<div id="dictPop" hidden>
+  <div class="dphead"><b id="dpWord"></b><span id="dpRead"></span><button id="dpClose" title="關閉 (Esc)">✕</button></div>
+  <div id="dpMorph" class="muted"></div>
+  <div id="dpAi" hidden></div>
+  <div id="dpBody"></div>
+  <input id="dpNote" placeholder="自己的中文意思／筆記（可空白，會存進單字本）" spellcheck="false">
+  <div class="row">
+    <button id="dpAdd" class="primary">＋ 加入單字本</button>
+    <button id="dpJisho">Jisho 網頁</button>
+    <button id="dpWeblio">Weblio 日中辭典</button>
+    <button id="dpGram" title="用 AI 講解這整句歌詞用到的文法句型">🧩 解釋整句文法</button>
+  </div>
+</div>
+
+<div id="gramPop" hidden>
+  <div class="dphead"><b>🧩 文法解說</b><span id="gpModel" class="muted"></span><button id="gpClose" title="關閉 (Esc)">✕</button></div>
+  <div id="gpLine" class="gpline"></div>
+  <div id="gpBody"></div>
+  <div class="row">
+    <button id="gpPlay" title="播放這句">▶ 聽這句</button>
+    <button id="gpRetry" title="不要用之前存的解說，請 AI 重新講解">↻ 重新解說</button>
+    <button id="gpCopy" title="把解說複製到剪貼簿">複製</button>
+  </div>
+</div>
+
+<script src="lrc.js"></script>
+<script src="lrclib.js"></script>
+<script src="furigana.js"></script>
+<script src="lyricclean.js"></script>
+<script src="dictation.js"></script>
+<script src="app.js"></script>
+<script src="transalign.js"></script>
+<script src="study.js"></script>
+<script src="jlpt.js"></script>
+<script src="extra.js"></script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>

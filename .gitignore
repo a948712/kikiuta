@@ -1,0 +1,22 @@
+# 套件與打包輸出
+node_modules/
+release/
+dist/
+out/
+
+# 個人資料：AI 金鑰、登入資料、程式資料（都在 %APPDATA%\jp-lyrics-player，不在這裡；以防萬一）
+ai.json
+*.key
+.env
+.env.*
+Cookies*
+Local Storage/
+Partitions/
+userData/
+
+# 系統垃圾
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+npm-debug.log*

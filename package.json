@@ -1,0 +1,53 @@
+{
+  "name": "kikiuta",
+  "productName": "Kikiuta 聴き歌",
+  "version": "1.0.0",
+  "description": "聴き歌 Kikiuta：用 YouTube MV 與同步歌詞學日文",
+  "author": "kuroneko",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "45.3.0",
+    "electron-builder": "26.18.1"
+  },
+  "dependencies": {
+    "kuromoji": "0.1.2",
+    "@anthropic-ai/sdk": "1.14.0"
+  },
+  "build": {
+    "appId": "local.jp-lyrics-player",
+    "productName": "Kikiuta 聴き歌",
+    "executableName": "kikiuta",
+    "electronVersion": "45.3.0",
+    "electronDist": "node_modules/electron/dist",
+    "directories": { "output": "release", "buildResources": "build" },
+    "files": [
+      "main.js",
+      "ytparse.js",
+      "src/**/*",
+      "package.json",
+      "build/icon.png",
+      "!**/*.map",
+      "!**/*.md",
+      "!**/{test,tests,__tests__,example,examples,docs}/**"
+    ],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Kikiuta 聴き歌",
+      "uninstallDisplayName": "Kikiuta 聴き歌",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Kikiuta-Setup-${version}.exe"
+    }
+  }
+}

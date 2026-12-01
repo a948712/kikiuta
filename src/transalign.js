@@ -1,0 +1,111 @@
+// 把現成的中文翻譯（網頁文章、使用者貼上的文字）對到每一行日文歌詞。
+(function (root) {
+  const KANA = /[ぁ-ゖァ-ヺー]/g;
+  const HAN = /[㐀-鿿豈-﫿]/g;
+
+  const count = (s, re) => (String(s).match(re) || []).length;
+  // 比對用：去掉空白、標點、符號，片假名轉平假名，英文轉小寫
+  function norm(s) {
+    return String(s || '').normalize('NFKC').toLowerCase()
+      .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
+      .replace(/[\s\p{P}\p{S}]/gu, '');
+  }
+  function bigrams(s) {
+    const out = new Map();
+    if (s.length === 1) out.set(s, 1);
+    for (let i = 0; i < s.length - 1; i++) { const b = s.slice(i, i + 2); out.set(b, (out.get(b) || 0) + 1); }
+    return out;
+  }
+  // 兩行有多像（0～1）
+  function sim(a, b) {
+    a = norm(a); b = norm(b);
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    const A = bigrams(a), B = bigrams(b);
+    let inter = 0, na = 0, nb = 0;
+    for (const v of A.values()) na += v;
+    for (const v of B.values()) nb += v;
+    for (const [k, v] of A) if (B.has(k)) inter += Math.min(v, B.get(k));
+    return (2 * inter) / (na + nb);
+  }
+  const isJa = (s) => count(s, KANA) >= 1;
+  // 像中文翻譯的一行：有漢字、沒有假名、不是網址、不太長
+  function isZh(s) {
+    s = String(s || '').trim();
+    if (!s || s.length > 90 || /https?:|www\.|©|＠|@/.test(s)) return false;
+    if (count(s, KANA) > 0) return false;
+    return count(s, HAN) >= 1 && count(s, HAN) >= norm(s).length * 0.4;
+  }
+  const JUNK = /^(作詞|作曲|編曲|歌|唄|演唱|翻譯|翻訳|中文|中譯|譯|原文|歌詞|lyrics|詞|曲)\s*[:：／/]/i;
+  const HEADER = /^[\s【\[（(]*(中文|中譯|翻譯|翻訳|譯文|歌詞|日文|原文|中日)[^\n]{0,4}[】\]）)]*$/;
+
+  // 網頁的文字行 → { map: {日文: 中文}, hit: 對到幾行, total }
+  // ctx（網路搜尋時才有）：{ title: 網頁標題, keys: [歌名, 歌手] }。網頁裡沒有日文歌詞時，
+  // 要網頁有提到歌名或歌手、而且中文是一整段連續的，才照順序對（避免把廣告、選單文字當成翻譯）
+  function alignPage(jaLines, pageLines, ctx) {
+    const page = pageLines.map(l => String(l).replace(/ /g, ' ').trim()).filter(l => l && l.length < 200 && !JUNK.test(l) && !HEADER.test(l));
+    const uniq = [...new Set(jaLines.map(t => (t || '').trim()).filter(t => t && norm(t)))];
+    const map = {};
+    let last = -1;
+    // 方式一：日文一行、中文一行交錯（最常見）
+    for (const ja of uniq) {
+      let best = -1, bestS = 0;
+      const tryRange = (from, to) => {
+        for (let j = from; j < to; j++) {
+          const s = sim(ja, page[j]);
+          if (s > bestS) { bestS = s; best = j; }
+          if (s === 1) break;
+        }
+      };
+      tryRange(last + 1, page.length);
+      if (bestS < 0.6) tryRange(0, last + 1);
+      if (bestS < 0.6) continue;
+      last = best;
+      for (let k = best + 1; k <= best + 2 && k < page.length; k++) {
+        const c = page[k];
+        if (isZh(c) && !uniq.some(u => sim(u, c) > 0.6)) { map[ja] = c; break; }
+        if (isJa(c)) break;
+      }
+      // 同一行「日文　中文」寫在一起
+      if (!map[ja]) {
+        const m = page[best].split(/\s{2,}|\u3000+|\s*[／|｜]\s*|\t/).map(x => x.trim()).filter(Boolean);
+        if (m.length === 2 && sim(ja, m[0]) >= 0.6 && isZh(m[1])) map[ja] = m[1];
+      }
+    }
+    let hit = Object.keys(map).length;
+    // 方式二：日文整段在前、中文整段在後 → 依順序一行對一行
+    // 網頁裡有日文、卻完全對不上這首歌 → 不是同一首，不用猜
+    const pageHasJa = page.filter(isJa).length >= 3;     // 只有標題那一兩行日文的，不算有日文歌詞
+    const anyMatch = page.some(l => isJa(l) && uniq.some(u => sim(u, l) >= 0.6));
+    const keys = ctx ? (ctx.keys || []).map(norm).filter(k => k.length >= 2) : [];
+    const whole = ctx ? norm((ctx.title || '') + page.slice(0, 400).join('')) : '';
+    const named = !ctx || keys.some(k => whole.includes(k));
+    if (hit < uniq.length * 0.5 && (anyMatch || (!pageHasJa && named))) {
+      const zh = page.filter(l => isZh(l) && !isJa(l));
+      const seq = jaLines.map(t => (t || '').trim()).filter(t => t && norm(t));
+      for (const n of [seq.length, uniq.length]) {
+        // 找一段剛好 n 行（或差 1、2 行）的連續中文
+        const runs = [];
+        let run = [];
+        for (const l of page) {
+          if (isZh(l)) run.push(l); else if (isJa(l) || run.length) { if (run.length) runs.push(run); run = []; }
+        }
+        if (run.length) runs.push(run);
+        const pool = runs.length ? runs.reduce((a, b) => (b.length > a.length ? b : a)) : zh;
+        const tol = Math.max(1, Math.round(n * 0.08));
+        const list = Math.abs(pool.length - n) <= tol ? pool : (anyMatch || !ctx) && Math.abs(zh.length - n) <= tol ? zh : null;
+        if (!list) continue;
+        const src = n === seq.length ? seq : uniq;
+        const m2 = {};
+        src.forEach((ja, i) => { if (list[i] && !m2[ja]) m2[ja] = list[i]; });
+        const h2 = Object.keys(m2).length;
+        if (h2 > hit) { Object.keys(map).forEach(k => delete map[k]); Object.assign(map, m2); hit = h2; }
+        break;
+      }
+    }
+    return { map, hit, total: uniq.length };
+  }
+
+  const api = { norm, sim, isJa, isZh, alignPage };
+  if (typeof module !== 'undefined') module.exports = api; else root.TransAlign = api;
+})(this);
