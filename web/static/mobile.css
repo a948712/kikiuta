@@ -146,9 +146,9 @@ body.mfs-ui .mfs-top, body.mfs-ui .mfs-bottom { opacity:1; visibility:visible; }
 .mfs-btns .mbtn .ml { color:#ccc; }
 .mfs-btns .mbtn.on .mi, .mfs-btns .mbtn.on .ml { color:var(--accent); }
 
-/* 全螢幕時的字幕：橫拿疊在影片下方，控制列出現時往上讓位 */
+/* 全螢幕時的字幕：橫拿疊在影片下方，控制列出現時往上讓位；z-index 比點擊板高，長按／點字查字典才點得到 */
 html.m body.m-fs #nowLine { position:absolute; left:50% !important; top:auto !important; right:auto; bottom:6%; transform:translateX(-50%) !important;
-  width:max-content; max-width:92%; margin:0; z-index:5; text-align:center; font-size:calc(clamp(18px, 3.4vw, 40px) * var(--sub, 1)); transition:bottom .25s; }
+  width:max-content; max-width:92%; margin:0; z-index:7; text-align:center; font-size:calc(clamp(18px, 3.4vw, 40px) * var(--sub, 1)); transition:bottom .25s; }
 html.m body.m-fs.mfs-ui #nowLine { bottom:calc(118px + env(safe-area-inset-bottom)); }
 
 /* 直拿全螢幕：影片在上方，字幕放大排在影片下面（不擋畫面），控制列在最下面 */

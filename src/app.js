@@ -563,7 +563,7 @@ async function searchYT(q) {
   sResults = r.items || [];
   sSel = sResults.length ? 0 : -1;
   $('#sStatus').textContent = sResults.length
-    ? `「${q}」的搜尋結果：點一部就播放（↑↓ 選擇、Enter 播放、Esc 關閉）`
+    ? `「${q}」的搜尋結果：點一部就播放${document.documentElement.classList.contains('m') ? '' : '（↑↓ 選擇、Enter 播放、Esc 關閉）'}`
     : `沒有找到影片${r.why || r.error ? '：' + (r.why || r.error) : ''}。也可以直接貼 YouTube 網址。`;
   renderSearch();
 }
