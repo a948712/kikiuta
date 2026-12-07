@@ -1,0 +1,26 @@
+// 讓「加入主畫面」的 Kikiuta 開得比較快：畫面檔案和振假名字典存在手機裡。
+// 版本號由 build.js 在建置時填入，每次更新網頁版都會換新，舊的快取自動丟掉。
+const VERSION = '__BUILD__';
+const CACHE = 'kikiuta-' + VERSION;
+const API = /^\/(lrclib\/|jisho|zh|raw|ai\/)/;
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/', '/index.html', '/style.css', '/mobile.css', '/web.js'])).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('kikiuta-') && k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || u.origin !== location.origin || API.test(u.pathname)) return;
+  // 字典很大又不會變：先用手機裡的；其他畫面檔案：先上網拿新的，沒網路才用舊的
+  if (u.pathname.startsWith('/kuromoji/')) {
+    e.respondWith(caches.open(CACHE).then(async c => (await c.match(e.request)) || fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; })));
+    return;
+  }
+  e.respondWith(fetch(e.request).then(r => {
+    if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+    return r;
+  }).catch(() => caches.match(e.request).then(r => r || caches.match('/index.html'))));
+});

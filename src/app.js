@@ -52,6 +52,8 @@ window.onYouTubeIframeAPIReady = () => {
       onError: (e) => {
         if (mode !== 'embed' || !videoId) return;
         if (EMBED_BLOCKED.includes(e.data) && CAN_PAGE) return usePageMode(videoId);
+        // 網頁版沒辦法改用 YouTube 網頁播放
+        if (EMBED_BLOCKED.includes(e.data)) return showNotice(`這部影片的上傳者不允許在別的網站播放（錯誤 ${e.data}）。請搜尋同一首歌的其他版本（例如「歌名 歌手 Topic」或別人上傳的），或用電腦版。`);
         showNotice(`影片無法播放（錯誤 ${e.data}）。`);
       },
     },

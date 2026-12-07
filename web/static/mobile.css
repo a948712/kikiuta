@@ -1,0 +1,89 @@
+/* Kikiuta 網頁版：手機版面（螢幕寬度 820px 以下），電腦瀏覽器打開還是桌面版的樣子 */
+
+/* 網頁版不能登入 YouTube（帳號卡片只留說明文字） */
+html.web #ytAcct, html.web #ytLogin, html.web #ytLogout { display:none !important; }
+
+/* iPhone 的「全螢幕」：撐滿整個畫面 */
+#playerWrap.pseudo-fs { position:fixed !important; inset:0; z-index:5000; width:100vw; height:100vh; height:100dvh; aspect-ratio:auto; border-radius:0; }
+body.pseudo-fs-on { overflow:hidden; }
+body.pseudo-fs-on header { z-index:1; }
+/* 撐滿時也要能離開：右上角的關閉鈕由 #fsBtn 移過去 */
+body.pseudo-fs-on #fsBtn { position:fixed; top:calc(env(safe-area-inset-top) + 8px); right:calc(env(safe-area-inset-right) + 8px); z-index:5001;
+  margin:0; background:rgba(0,0,0,.6); border-color:rgba(255,255,255,.3); }
+
+/* 歌詞可以長按查字典：不要跳出系統的選取／放大鏡 */
+#lyrics li, #nowLine, #vLine { -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+html.web { -webkit-text-size-adjust:100%; }
+html.web body { -webkit-tap-highlight-color:transparent; }
+
+@media (max-width: 820px) {
+  html, body { height:100%; }
+  body { display:flex; flex-direction:column; height:100vh; height:100dvh; overflow:hidden; font-size:15px; }
+  button, select, input { padding:7px 10px; min-height:36px; }
+
+  /* 上方：搜尋列一整排，歌曲清單在第二排 */
+  header { flex:none; flex-wrap:wrap; gap:6px; padding:8px 10px; padding-top:calc(8px + env(safe-area-inset-top)); }
+  header #url { flex:1 1 100%; min-width:0; order:1; font-size:16px; /* 16px 以上 iPhone 點了才不會自動放大 */ }
+  header #loadBtn { order:2; }
+  header #library { order:3; flex:1; min-width:0; }
+  header #saveBtn { order:4; } header #deleteBtn { order:5; }
+  #searchPop { left:0; right:0; width:auto; top:100%; max-height:72dvh; border-radius:0 0 12px 12px; }
+  .sthumb { width:116px; }
+  #sList li { gap:8px; }
+
+  /* 中間：影片固定在上面，下面是歌詞／分頁，各自捲動 */
+  main { flex:1; min-height:0; height:auto; flex-direction:column; }
+  #left { flex:none; padding:0; gap:6px; overflow:visible; max-height:58dvh; overflow-y:auto; border-bottom:1px solid var(--line); padding-bottom:6px; }
+  #playerWrap { border-radius:0; }
+  #nowLine { font-size:calc(1.25em * var(--sub, 1)); min-height:2em; padding:0 8px; }
+  #playerNotice { padding:0 10px; margin:0; }
+  #songInfo { display:none !important; }
+
+  /* 控制按鈕：一排左右滑動，不佔高度 */
+  #controls, #controls2 { flex-wrap:nowrap; overflow-x:auto; padding:0 8px; gap:6px; white-space:nowrap; scrollbar-width:none; -webkit-overflow-scrolling:touch; font-size:.9em; }
+  #controls::-webkit-scrollbar, #controls2::-webkit-scrollbar { display:none; }
+  #controls > *, #controls2 > * { flex:none; }
+  #controls b { min-width:52px; }
+  .fsbtn { margin-left:0; }
+  #lineAdjBar, #syncBox { flex-wrap:wrap; padding:0 8px; font-size:.9em; }
+
+  #right { flex:1; min-width:0; min-height:0; border-left:0; }
+  #tabs { flex:none; }
+  .tab { padding:10px 2px; font-size:.95em; }
+  .panel { padding:10px 10px calc(10px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling:touch; }
+  #lyrics, #syncList { padding-bottom:30vh; }
+  #lyrics li { padding:8px; }
+  .row { gap:6px; }
+  .setrow { flex-wrap:wrap; }
+  .provs { grid-template-columns:1fr !important; }
+  textarea { min-height:200px; font-size:16px; }
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]) { font-size:16px; }
+
+  /* 字典、文法解說、改讀音：從下面滑出來的面板 */
+  #dictPop, #gramPop, #furiEdit {
+    left:0 !important; right:0 !important; top:auto !important; bottom:0 !important;
+    width:auto !important; max-width:none !important; max-height:70dvh;
+    border-radius:14px 14px 0 0; border-width:1px 0 0;
+    padding-bottom:calc(12px + env(safe-area-inset-bottom));
+  }
+  #toast { top:auto; bottom:calc(20px + env(safe-area-inset-bottom)); max-width:92vw; }
+
+  /* 聽寫方塊大一點好點 */
+  .slot, .block { font-size:1.25em; min-height:44px; padding:6px 10px; }
+  .slots, .pool { padding:8px; gap:6px; }
+}
+
+/* 手機橫拿：左右兩欄，上面那排變矮 */
+@media (max-height: 500px) and (orientation: landscape) {
+  header { padding:4px 8px; padding-left:calc(8px + env(safe-area-inset-left)); gap:6px; }
+  header #url { font-size:16px; }
+  main { height:calc(100% - 46px); }
+  #left { padding:6px; gap:6px; }
+  #playerWrap { max-height:calc(100dvh - 120px); }
+  #nowLine { font-size:calc(1.2em * var(--sub, 1)); min-height:2.4em; }
+  #controls, #controls2 { flex-wrap:nowrap; overflow-x:auto; white-space:nowrap; }
+  #controls > *, #controls2 > * { flex:none; }
+  #right { min-width:300px; }
+  #songInfo { display:none !important; }
+  #dictPop, #gramPop { max-height:85dvh; }
+}

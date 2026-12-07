@@ -1,0 +1,17 @@
+{
+  "name": "kikiuta-web",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Kikiuta 聴き歌 網頁版（手機可用，Cloudflare Workers）",
+  "scripts": {
+    "build": "node build.js",
+    "dev": "node build.js && wrangler dev",
+    "deploy": "node build.js && wrangler deploy"
+  },
+  "dependencies": {
+    "kuromoji": "0.1.2"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.1"
+  }
+}

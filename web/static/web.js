@@ -1,0 +1,204 @@
+/* Kikiuta 網頁版的轉接層：在其他程式之前載入。
+ * 桌面版的畫面會呼叫 /yt/search、/web/search、/ai/... 這些「本機伺服器」網址；
+ * 網頁版沒有本機伺服器，這裡把它們改成：
+ *   - 歌詞、字典、Google 翻譯 → 原樣交給雲端小幫手（worker.js）轉送
+ *   - YouTube 搜尋、網路翻譯文章 → 小幫手只抓原始網頁，這裡在手機上解析（省雲端 CPU）
+ *   - AI 設定 → 存在這個瀏覽器的 localStorage，每次請求時一起送出
+ * 另外補上手機需要的：長按查字典、iPhone 沒有的全螢幕、加入主畫面（PWA）。 */
+(() => {
+  'use strict';
+  const realFetch = window.fetch.bind(window);
+  const AI_KEY = 'webAiCfg';
+  const jsonRes = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
+  const loadCfg = () => { try { return JSON.parse(localStorage.getItem(AI_KEY)) || {}; } catch { return {}; } };
+  const saveCfg = (c) => { try { localStorage.setItem(AI_KEY, JSON.stringify(c)); } catch {} };
+  const PROVIDERS = ['gemini', 'deepseek', 'claude'];
+
+  // ---- 透過小幫手抓原始網頁 ----
+  async function getRaw(url, yt) {
+    const r = await realFetch('/raw?' + new URLSearchParams({ url, ...(yt ? { yt: '1' } : {}) }));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const buf = new Uint8Array(await r.arrayBuffer());
+    return {
+      status: +(r.headers.get('X-Status') || 200),
+      url: decodeURI(r.headers.get('X-Final-Url') || url),
+      type: r.headers.get('X-Content-Type') || '',
+      buf,
+    };
+  }
+  function decodeHtml(r) {
+    const head = new TextDecoder('latin1').decode(r.buf.subarray(0, 4000));
+    const cs = ((r.type.match(/charset=([\w-]+)/i) || head.match(/<meta[^>]+charset=["']?([\w-]+)/i) || [])[1]) || 'utf-8';
+    try { return new TextDecoder(cs.toLowerCase()).decode(r.buf); } catch { return new TextDecoder().decode(r.buf); }
+  }
+  const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
+  const unent = (s) => s.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (m, e) => {
+    if (e[0] === '#') { const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return isFinite(n) ? String.fromCodePoint(n) : m; }
+    return ENT[e.toLowerCase()] ?? m;
+  });
+  // 跟桌面版 main.js 的 htmlToLines 一樣
+  function htmlToLines(html) {
+    const title = unent(((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '').trim());
+    const text = html
+      .replace(/<(script|style|noscript|svg|head|nav|footer)[\s\S]*?<\/\1>/gi, '\n')
+      .replace(/<rt[\s\S]*?<\/rt>|<rp[\s\S]*?<\/rp>/gi, '')
+      .replace(/<br\s*\/?>|<\/?(p|div|li|h\d|tr|td|section|article|blockquote|pre)\b[^>]*>/gi, '\n')
+      .replace(/<[^>]+>/g, '');
+    const lines = unent(text).split(/\r?\n/).map(l => l.replace(/[ \t ]+/g, ' ').trim()).filter(Boolean);
+    return { title, lines: lines.slice(0, 3000) };
+  }
+  const b64utf8 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0)));
+
+  // 搜尋網路上的翻譯文章：先用 Bing，沒結果再用 DuckDuckGo（跟桌面版一樣）
+  async function webSearch(q) {
+    const query = (q.get('q') || '').slice(0, 200);
+    const out = [];
+    const add = (url, title) => {
+      if (!/^https?:\/\//.test(url) || out.some(o => o.url === url)) return;
+      if (/youtube\.com|youtu\.be|bing\.com|duckduckgo\.com|spotify|apple\.com|kkbox\.com\/.*\/song|facebook\.com|instagram|twitter\.com|x\.com\//i.test(url)) return;
+      out.push({ url, title: unent(title.replace(/<[^>]+>/g, '')).trim() });
+    };
+    try {
+      const html = decodeHtml(await getRaw(`https://www.bing.com/search?q=${encodeURIComponent(query)}&setlang=zh-Hant&cc=TW&count=20`));
+      for (const m of html.matchAll(/<li class="b_algo"[\s\S]*?<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+        let url = unent(m[1]);
+        const ck = url.match(/[?&]u=a1([^&]+)/);
+        if (ck) { try { url = b64utf8(ck[1].replace(/-/g, '+').replace(/_/g, '/')); } catch {} }
+        add(url, m[2]);
+      }
+    } catch { /* 換下一個搜尋引擎 */ }
+    if (out.length < 3) {
+      try {
+        const html = decodeHtml(await getRaw(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}&kl=tw-tzh`));
+        for (const m of html.matchAll(/<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+          let url = unent(m[1]);
+          const ud = url.match(/[?&]uddg=([^&]+)/);
+          if (ud) url = decodeURIComponent(ud[1]);
+          if (url.startsWith('//')) url = 'https:' + url;
+          add(url, m[2]);
+        }
+      } catch { /* 都失敗就回空的 */ }
+    }
+    return { results: out.slice(0, 12) };
+  }
+  async function webPage(q) {
+    try {
+      const r = await getRaw(q.get('url') || '');
+      if (r.status >= 400) return { error: 'HTTP ' + r.status, lines: [] };
+      return { url: r.url, ...htmlToLines(decodeHtml(r)) };
+    } catch (err) { return { error: err.message, lines: [] }; }
+  }
+  async function ytSearch(q) {
+    q = String(q || '').trim().slice(0, 150);
+    if (!q) return { items: [], why: '沒有關鍵字' };
+    try {
+      const r = await getRaw(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=zh-TW&gl=TW`, true);
+      const items = window.YTParse.searchResults(new TextDecoder().decode(r.buf));
+      if (!items) return { items: [], why: '看不懂 YouTube 搜尋結果的網頁' };
+      return { items, why: items.length ? '' : '沒有找到影片' };
+    } catch (err) { return { items: [], why: '連不到 YouTube：' + err.message }; }
+  }
+
+  // ---- AI：設定存在這個瀏覽器 ----
+  async function ai(path, body) {
+    const cfg = loadCfg();
+    if (path === '/ai/config') {
+      if (PROVIDERS.includes(body.provider)) cfg.provider = body.provider;
+      for (const pv of PROVIDERS) {
+        const k = body[pv + 'Key'];
+        if (typeof k === 'string') { if (k.trim()) cfg[pv + 'Key'] = k.trim(); else delete cfg[pv + 'Key']; }
+        const m = body[pv + 'Model'];
+        if (typeof m === 'string' && /^[\w.\-]{1,60}$/.test(m)) cfg[pv + 'Model'] = m;
+      }
+      if (Object.keys(body).length) saveCfg(cfg);
+    }
+    const r = await realFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, _cfg: cfg }) });
+    const j = await r.json().catch(() => ({ error: 'HTTP ' + r.status }));
+    if (j && j._last) { const c = loadCfg(); c.last = { ...(c.last || {}), ...j._last }; saveCfg(c); delete j._last; }
+    return jsonRes(j, r.ok ? 200 : r.status);
+  }
+
+  window.fetch = async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (typeof url !== 'string' || !url.startsWith('/')) return realFetch(input, init);
+    const [path, qs = ''] = url.split('?');
+    const q = new URLSearchParams(qs);
+    if (path === '/yt/search') return jsonRes(await ytSearch(q.get('q')));
+    if (path === '/yt/loginmsg') return jsonRes({ msg: '' });
+    if (/^\/yt\/(account|login|logout)$/.test(path)) return jsonRes({ loggedIn: false, web: true });
+    if (path === '/web/search') return jsonRes(await webSearch(q));
+    if (path === '/web/page') return jsonRes(await webPage(q));
+    if (path.startsWith('/ai/')) {
+      let body = {};
+      try { body = JSON.parse(init.body || '{}'); } catch {}
+      return ai(path, body);
+    }
+    return realFetch(input, init);
+  };
+
+  // ---- iPhone 不支援把一般元素全螢幕：改成撐滿畫面（橫拿手機效果最好） ----
+  const E = Element.prototype;
+  if (!E.requestFullscreen) {
+    let fsEl = null;
+    const fire = () => document.dispatchEvent(new Event('fullscreenchange'));
+    if (E.webkitRequestFullscreen) {           // iPad、舊版 Safari
+      E.requestFullscreen = function () { this.webkitRequestFullscreen(); return Promise.resolve(); };
+      Object.defineProperty(document, 'fullscreenElement', { get: () => document.webkitFullscreenElement || null, configurable: true });
+      document.exitFullscreen = () => { document.webkitExitFullscreen(); return Promise.resolve(); };
+      document.addEventListener('webkitfullscreenchange', fire);
+    } else {
+      E.requestFullscreen = function () { fsEl = this; this.classList.add('pseudo-fs'); document.body.classList.add('pseudo-fs-on'); fire(); return Promise.resolve(); };
+      Object.defineProperty(document, 'fullscreenElement', { get: () => fsEl, configurable: true });
+      document.exitFullscreen = () => { if (fsEl) fsEl.classList.remove('pseudo-fs'); fsEl = null; document.body.classList.remove('pseudo-fs-on'); fire(); return Promise.resolve(); };
+    }
+  }
+
+  // ---- 長按歌詞 = 桌面版的右鍵（查字典／文法解說） ----
+  // Android 的 Chrome 長按本來就會送出 contextmenu；iPhone 不會，所以自己補。
+  let press = null, nativeCtx = false;
+  const PRESS_SEL = '#lyrics li, #nowLine, #vLine';
+  document.addEventListener('contextmenu', (e) => { if (e.isTrusted) nativeCtx = true; }, true);
+  document.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || !e.target.closest || !e.target.closest(PRESS_SEL)) { press = null; return; }
+    const t = e.touches[0];
+    nativeCtx = false;
+    const target = e.target;
+    press = {
+      x: t.clientX, y: t.clientY, fired: false,
+      timer: setTimeout(() => {
+        if (!press || nativeCtx) return;
+        press.fired = true;
+        target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: press.x, clientY: press.y, button: 2 }));
+      }, 520),
+    };
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!press) return;
+    const t = e.touches[0];
+    if (Math.hypot(t.clientX - press.x, t.clientY - press.y) > 10) { clearTimeout(press.timer); press = null; }
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (!press) return;
+    clearTimeout(press.timer);
+    if (press.fired) e.preventDefault();      // 長按完不要再算一次「點一下」（跳到那一行）
+    press = null;
+  });
+
+  // ---- 畫面上跟桌面版不一樣的說明文字 ----
+  document.documentElement.classList.add('web');
+  window.addEventListener('DOMContentLoaded', () => {
+    const acct = document.getElementById('ytAcct');
+    const card = acct && acct.closest('.card');
+    if (card) {
+      const hint = card.querySelector('.hint');
+      if (hint) hint.innerHTML = '網頁版直接用這個瀏覽器的 YouTube 播放器，不能在這裡登入。'
+        + '想要沒有廣告，可以先在同一個瀏覽器打開 youtube.com 登入 <b>Premium</b> 帳號（有些手機瀏覽器會擋，這時還是會有廣告）。';
+    }
+    for (const el of document.querySelectorAll('.gnote')) el.innerHTML = el.innerHTML.replace('金鑰只存在這台電腦。', '金鑰只存在這支手機的瀏覽器裡（使用時經過你自己的雲端小幫手轉送給 AI 服務，不會保存）。');
+  });
+
+  // ---- 加入主畫面後可以像 App 一樣開（離線時至少畫面打得開） ----
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  }
+})();
