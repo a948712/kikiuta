@@ -1,0 +1,163 @@
+/* Kikiuta 網頁版：手機版面。html.m（web.js 判斷是手機時加上）底下才套用，電腦瀏覽器打開還是原本的樣子。
+ * 介面元件（按鈕列、下拉面板、全螢幕控制列）由 mobile.js 加上。 */
+
+/* 網頁版不能登入 YouTube（帳號卡片只留說明文字） */
+html.web #ytAcct, html.web #ytLogin, html.web #ytLogout { display:none !important; }
+
+/* 電腦瀏覽器不支援元素全螢幕時的替代：撐滿畫面 */
+#playerWrap.pseudo-fs { position:fixed !important; inset:0; z-index:5000; width:100vw; height:100vh; height:100dvh; aspect-ratio:auto; border-radius:0; max-height:none !important; }
+body.pseudo-fs-on { overflow:hidden; }
+body.pseudo-fs-on #fsBtn { position:fixed; top:8px; right:8px; z-index:5001; margin:0; background:rgba(0,0,0,.6); }
+
+/* 歌詞可以長按查字典：不要跳出系統的選取／放大鏡 */
+#lyrics li, #nowLine, #vLine { -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+html.web { -webkit-text-size-adjust:100%; }
+html.web body { -webkit-tap-highlight-color:transparent; }
+
+/* 手機介面的元件在電腦上不顯示 */
+#mBar, #mFs, .msheet, #mShade, #mLibBtn, #mTapRow { display:none; }
+
+/* =========================== 手機 =========================== */
+html.m, html.m body { height:100%; }
+html.m body { display:flex; flex-direction:column; height:100vh; height:100dvh; overflow:hidden; font-size:15px; overscroll-behavior:none; }
+html.m button, html.m select, html.m input { min-height:38px; }
+html.m input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), html.m textarea, html.m select { font-size:16px; /* iPhone 點了才不會自動放大 */ }
+
+/* ---- 上方：搜尋列 ---- */
+html.m header { flex:none; flex-wrap:nowrap; gap:6px; padding:6px 8px; padding-top:calc(6px + env(safe-area-inset-top)); align-items:center; }
+html.m header #url { flex:1; min-width:0; border-radius:999px; padding:8px 14px; }
+html.m header #loadBtn { flex:none; width:42px; padding:0; border-radius:999px; font-size:18px; }
+html.m header > #library, html.m header > #saveBtn, html.m header > #deleteBtn { display:none; }
+html.m #mLibBtn { display:block; flex:none; width:42px; padding:0; border-radius:999px; font-size:18px; background:var(--panel); }
+html.m #searchPop { left:0; right:0; width:auto; top:100%; max-height:75dvh; border-radius:0 0 14px 14px; padding:4px; }
+html.m .sthumb { width:112px; }
+html.m #sList li { gap:8px; padding:6px 4px; }
+html.m .sinfo b { font-size:.95em; }
+
+/* ---- 中間：影片＋字幕＋按鈕列 ---- */
+html.m main { flex:1; min-height:0; height:auto; flex-direction:column; }
+html.m #left { flex:none; padding:0; gap:0; overflow:visible; }
+html.m #playerWrap { border-radius:0; }
+html.m #songInfo, html.m #fsBtn { display:none !important; }
+html.m #nowLine { font-size:calc(1.3em * var(--sub, 1)); min-height:0; padding:6px 10px 2px; }
+html.m #nowLine:empty { display:none; }
+html.m #playerNotice { padding:4px 10px; margin:0; }
+html.m #lineAdjBar, html.m #syncBox { flex-wrap:wrap; padding:6px 10px; margin:0; font-size:.9em; gap:6px; }
+html.m body.sub-overlay #nowLine { font-size:calc(clamp(15px, 4.6cqw, 40px) * var(--sub, 1)); bottom:8%; cursor:default; touch-action:manipulation; }
+html.m body.sub-overlay #nowLine:hover { outline:none; }
+
+html.m #mBar { display:flex; justify-content:space-around; gap:2px; padding:4px 4px 6px; border-bottom:1px solid var(--line); background:#171a21; }
+.mbtn { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; flex:1; min-width:0; padding:4px 0 !important;
+  background:none !important; border:0 !important; border-radius:10px; color:var(--text); min-height:48px !important; }
+.mbtn .mi { font-size:20px; line-height:1.1; }
+.mbtn .ml { font-size:10.5px; color:var(--muted); white-space:nowrap; }
+.mbtn:active { background:rgba(255,255,255,.08) !important; }
+.mbtn.on .mi, .mbtn.on .ml { color:var(--accent); }
+#mZh .mi, #mfsZh .mi { font-weight:700; font-size:18px; }
+#mRep .mi, #mfsRep .mi { font-weight:700; font-size:22px; }
+
+/* ---- 下方：分頁內容＋底部分頁列 ---- */
+html.m #right { flex:1; min-width:0; min-height:0; border-left:0; }
+html.m #tabs { order:2; flex:none; border-bottom:0; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+html.m .tab { display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px 2px 6px; font-size:11px; min-height:52px; border-bottom:0; border-top:2px solid transparent; }
+html.m .tab.active { border-top-color:var(--accent); color:var(--accent); }
+html.m .tab::before { font-size:20px; line-height:1.1; }
+html.m .tab[data-tab=view]::before { content:'🎵'; }
+html.m .tab[data-tab=find]::before { content:'🔎'; }
+html.m .tab[data-tab=study]::before { content:'✍️'; }
+html.m .tab[data-tab=settings]::before { content:'⚙️'; }
+html.m #setTab { font-size:0; } html.m #setTab::after { content:'設定'; font-size:11px; }
+html.m .panel { padding:10px 12px 16px; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; }
+html.m #lyrics { padding-bottom:40vh; }
+html.m #lyrics li { padding:9px 10px; }
+html.m #lyrics li .t { display:none; }        /* 手機上時間戳記不顯示，省空間 */
+html.m body.line-adj #lyrics li .t { display:inline; }
+html.m .row { gap:8px; }
+html.m .setrow { flex-wrap:wrap; }
+html.m .provs { grid-template-columns:1fr !important; }
+html.m textarea { min-height:200px; }
+html.m .card { padding:12px; }
+html.m .subtab { padding:6px 8px; font-size:.9em; }
+
+/* ---- 下拉面板（歌曲清單、更多控制） ---- */
+html.m #mShade { display:block; position:fixed; inset:0; z-index:900; background:rgba(0,0,0,.45); opacity:0; pointer-events:none; transition:opacity .2s; }
+html.m #mShade.on { opacity:1; pointer-events:auto; }
+html.m .msheet { display:block; position:fixed; left:0; right:0; bottom:0; z-index:901; max-height:80dvh; overflow:auto; background:var(--panel);
+  border-top:1px solid var(--line); border-radius:16px 16px 0 0; padding:4px 14px calc(16px + env(safe-area-inset-bottom)); box-shadow:0 -10px 30px rgba(0,0,0,.5); }
+html.m .msheet[hidden] { display:none; }
+.msh-head { display:flex; align-items:center; position:sticky; top:0; background:var(--panel); padding:10px 0 6px; z-index:1; }
+.msh-head b { flex:1; font-size:1.05em; }
+.msh-close { background:none !important; border:0 !important; font-size:18px; }
+.msheet h4 { margin:12px 0 6px; color:var(--accent2); font-size:.9em; font-weight:600; }
+.msheet #library { width:100%; margin:6px 0; }
+.msheet #controls, .msheet #controls2 { display:flex; flex-wrap:wrap; gap:8px; align-items:center; overflow:visible; padding:0; white-space:normal; font-size:.95em; }
+.msheet #controls2 .sep { display:none; }
+.msheet #controls2 > span:not(.sep):not(.abstate) { flex-basis:100%; margin-top:4px; }
+.msheet #controls > span:first-child { flex-basis:100%; }
+.msheet #controls b { min-width:60px; text-align:center; }
+.msheet #transBtn { display:none; }
+.msheet #abState { flex-basis:100%; }
+
+/* ---- 打拍對時的大按鈕 ---- */
+html.m #sync.active #mTapRow { display:flex; flex-wrap:wrap; gap:8px; position:sticky; top:-10px; z-index:2; background:var(--bg); padding:8px 0; }
+.mtapbig { flex-basis:100%; min-height:64px !important; font-size:1.15em; }
+
+/* ---- 字典、文法解說、改讀音：從下面滑出來的面板 ---- */
+html.m #dictPop, html.m #gramPop, html.m #furiEdit {
+  left:0 !important; right:0 !important; top:auto !important; bottom:0 !important;
+  width:auto !important; max-width:none !important; max-height:72dvh;
+  border-radius:16px 16px 0 0; border-width:1px 0 0; z-index:6000;
+  padding-bottom:calc(14px + env(safe-area-inset-bottom)); box-shadow:0 -10px 30px rgba(0,0,0,.55);
+}
+html.m #toast { top:auto; bottom:calc(76px + env(safe-area-inset-bottom)); max-width:92vw; z-index:7000; }
+
+/* ---- 聽寫方塊大一點好點 ---- */
+html.m .slot, html.m .block { font-size:1.25em; min-height:46px; padding:6px 10px; }
+html.m .slots, html.m .pool { padding:8px; gap:6px; }
+
+/* ---- 手機橫拿（還沒全螢幕）：左邊影片＋按鈕列，右邊歌詞 ---- */
+@media (orientation: landscape) {
+  html.m header { padding-left:calc(8px + env(safe-area-inset-left)); padding-right:calc(8px + env(safe-area-inset-right)); padding-top:4px; padding-bottom:4px; }
+  html.m main { flex-direction:row; }
+  html.m #left { width:56%; max-width:calc((100dvh - 150px) * 16 / 9); overflow-y:auto; padding-left:env(safe-area-inset-left); }
+  html.m #right { border-left:1px solid var(--line); padding-right:env(safe-area-inset-right); }
+  html.m .tab { min-height:44px; flex-direction:row; justify-content:center; gap:4px; font-size:12px; }
+  html.m .tab::before { font-size:16px; }
+}
+
+/* =========================== 手機全螢幕 =========================== */
+html.m body.m-fs #playerWrap { position:fixed !important; inset:0; z-index:5000; width:100vw; height:100vh; height:100dvh; aspect-ratio:auto; border-radius:0; background:#000; }
+html.m body.m-fs #mFs { display:block; }
+#mFs { position:absolute; inset:0; z-index:6; pointer-events:none; }
+#mfsTap { position:absolute; inset:0; pointer-events:auto; }
+body.mfs-ui #mfsTap { pointer-events:none; }
+.mfs-top, .mfs-bottom { position:absolute; left:0; right:0; pointer-events:auto; opacity:0; visibility:hidden; transition:opacity .25s, visibility .25s; }
+body.mfs-ui .mfs-top, body.mfs-ui .mfs-bottom { opacity:1; visibility:visible; }
+.mfs-top { top:0; display:flex; align-items:center; gap:10px; padding:calc(8px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 18px calc(12px + env(safe-area-inset-left));
+  background:linear-gradient(rgba(0,0,0,.75), transparent); }
+#mfsTitle { flex:1; color:#fff; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-shadow:0 1px 3px #000; }
+.mfsb { width:44px; height:44px; border-radius:50%; padding:0; font-size:18px; background:rgba(0,0,0,.55) !important; border:1px solid rgba(255,255,255,.35) !important; color:#fff; flex:none; }
+.mfs-bottom { bottom:0; padding:18px calc(10px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+  background:linear-gradient(transparent, rgba(0,0,0,.8)); }
+.mfs-seek { display:flex; align-items:center; gap:8px; color:#ddd; font-size:12px; font-variant-numeric:tabular-nums; }
+.mfs-seek input { flex:1; accent-color:var(--accent); min-height:28px !important; padding:0; background:none; border:0; }
+.mfs-btns { display:flex; justify-content:center; gap:4px; max-width:520px; margin:0 auto; }
+.mfs-btns .mbtn .mi { font-size:24px; color:#fff; }
+.mfs-btns .mbtn .ml { color:#ccc; }
+.mfs-btns .mbtn.on .mi, .mfs-btns .mbtn.on .ml { color:var(--accent); }
+
+/* 全螢幕時的字幕：橫拿疊在影片下方，控制列出現時往上讓位；z-index 比點擊板高，長按／點字查字典才點得到 */
+html.m body.m-fs #nowLine { position:absolute; left:50% !important; top:auto !important; right:auto; bottom:6%; transform:translateX(-50%) !important;
+  width:max-content; max-width:92%; margin:0; z-index:7; text-align:center; font-size:calc(clamp(18px, 3.4vw, 40px) * var(--sub, 1)); transition:bottom .25s; }
+html.m body.m-fs.mfs-ui #nowLine { bottom:calc(118px + env(safe-area-inset-bottom)); }
+
+/* 直拿全螢幕：影片在上方，字幕放大排在影片下面（不擋畫面），控制列在最下面 */
+@media (orientation: portrait) {
+  html.m body.m-fs #playerWrap iframe, html.m body.m-fs #player { top:calc(env(safe-area-inset-top) + 64px); bottom:auto; height:56.25vw; }
+  html.m body.m-fs #nowLine, html.m body.m-fs.mfs-ui #nowLine {
+    top:calc(env(safe-area-inset-top) + 64px + 56.25vw + 20px) !important; bottom:auto; width:92%; background:none; padding:0;
+    font-size:calc(26px * var(--sub, 1)); line-height:1.6; text-shadow:none; }
+  html.m body.m-fs #nowLine .zhline { margin-top:8px; }
+  html.m body.m-fs .mfs-bottom { padding-bottom:calc(18px + env(safe-area-inset-bottom)); }
+  .mfs-btns .mbtn { min-height:60px !important; }
+}

@@ -52,6 +52,8 @@ window.onYouTubeIframeAPIReady = () => {
       onError: (e) => {
         if (mode !== 'embed' || !videoId) return;
         if (EMBED_BLOCKED.includes(e.data) && CAN_PAGE) return usePageMode(videoId);
+        // 網頁版沒辦法改用 YouTube 網頁播放
+        if (EMBED_BLOCKED.includes(e.data)) return showNotice(`這部影片的上傳者不允許在別的網站播放（錯誤 ${e.data}）。請搜尋同一首歌的其他版本（例如「歌名 歌手 Topic」或別人上傳的），或用電腦版。`);
         showNotice(`影片無法播放（錯誤 ${e.data}）。`);
       },
     },
@@ -561,7 +563,7 @@ async function searchYT(q) {
   sResults = r.items || [];
   sSel = sResults.length ? 0 : -1;
   $('#sStatus').textContent = sResults.length
-    ? `「${q}」的搜尋結果：點一部就播放（↑↓ 選擇、Enter 播放、Esc 關閉）`
+    ? `「${q}」的搜尋結果：點一部就播放${document.documentElement.classList.contains('m') ? '' : '（↑↓ 選擇、Enter 播放、Esc 關閉）'}`
     : `沒有找到影片${r.why || r.error ? '：' + (r.why || r.error) : ''}。也可以直接貼 YouTube 網址。`;
   renderSearch();
 }
@@ -751,7 +753,20 @@ async function autoFind(title, author, duration) {
   $('#fTrack').value = want.track; $('#fArtist').value = want.artist;
   want.title = title; want.author = author || '';     // 原標題：長標題會拆成多組關鍵字去找
   autoWant = { id, want, userPicked: false };
-  const list = await runFind(want);
+  // 有 AI 金鑰：先請 AI 從標題認出歌名、歌手（study.js），再用它來搜尋
+  let song = null;
+  if (typeof aiSongFor === 'function') {
+    $('#fStatus').textContent = '🤖 AI 正在從影片標題認出歌名、歌手…';
+    song = await aiSongFor(id, title, author);
+    if (id !== videoId) return;
+    if (song && song.track) {
+      const guessed = info.track === want.track && info.artist === want.artist;
+      want.track = song.track; want.artist = song.artist || '';
+      $('#fTrack').value = want.track; $('#fArtist').value = want.artist;
+      if (guessed) setInfo({ track: want.track, artist: want.artist });
+    }
+  }
+  const list = await runFind(want, song && song.track ? song : null);
   if (id !== videoId || !list) return;               // 中途換了影片
   if (list.want) {                                   // 改用找到最多／最匹配的那組關鍵字
     const guessed = info.track === want.track && info.artist === want.artist;
@@ -779,13 +794,24 @@ function refineByDuration() {
 }
 setInterval(refineByDuration, 1000);
 
-async function runFind(want) {
+async function runFind(want, song) {
   const status = $('#fStatus');
   if (!want.track) { status.textContent = '請輸入歌名。'; return null; }
   status.textContent = `搜尋中：${want.track}${want.artist ? ' / ' + want.artist : ''}…`;
   $('#fResults').innerHTML = '';
+  let aiNote = '';
   try {
-    findResults = await LRCLIB.find(want);
+    findResults = song ? await LRCLIB.findAi(song, want) : await LRCLIB.find(want);
+    if (song) {
+      const a = findResults.ai;
+      aiNote = a ? `🤖 AI 認出「${song.track}${song.artist ? ' / ' + song.artist : ''}」：歌名＋歌手找到 ${a.withArtist} 筆、只用歌名找到 ${a.titleOnly} 筆，` +
+        (a.used === 'title' ? '只用歌名找到的比較多，改用歌名搜尋。' : '用歌名＋歌手的結果。') : '';
+      // AI 認出的名字一筆都找不到：改回原本的方式（用影片標題拆關鍵字）
+      if (!findResults.length) {
+        aiNote = `🤖 AI 認出「${song.track}${song.artist ? ' / ' + song.artist : ''}」，但用它找不到歌詞，改用影片標題搜尋。`;
+        findResults = await LRCLIB.find(want);
+      }
+    }
   } catch (err) {
     findResults = [];
     status.textContent = `連不到 LRCLIB（${err.message}）。檢查網路後再按一次搜尋。`;
@@ -795,9 +821,9 @@ async function runFind(want) {
   renderFound();
   const used = findResults.want && (findResults.want.track !== want.track || findResults.want.artist !== want.artist)
     ? `（標題拆成 ${findResults.tried} 組關鍵字搜尋，採用「${findResults.want.track}${findResults.want.artist ? ' / ' + findResults.want.artist : ''}」）` : '';
-  status.textContent = findResults.length
+  status.textContent = aiNote + (findResults.length
     ? `找到 ${findResults.length} 筆${used}，${want.duration ? '依跟影片時長的接近程度排序，' : ''}點一筆套用（綠色「同步」代表有時間軸）。`
-    : '沒找到。試試只填歌名、改用日文原名，或到「設定 → 編輯／貼上歌詞」自己貼。';
+    : '沒找到。試試只填歌名、改用日文原名，或到「設定 → 編輯／貼上歌詞」自己貼。');
   return findResults;
 }
 
@@ -846,7 +872,8 @@ function applyFound(i, auto) {
     showTab('sync'); renderSync();
     return;
   }
-  $('#fStatus').textContent = `已${auto ? '自動' : ''}套用「${who}」（來源：LRCLIB）。${cleanNote(c)}太早／太晚用影片下方的「歌詞時間微調」；不對就點別筆。`;
+  const aiNote = auto && findResults.ai ? (findResults.ai.used === 'title' ? '（AI 認歌名後只用歌名搜尋）' : '（AI 認歌名後用歌名＋歌手搜尋）') : '';
+  $('#fStatus').textContent = `已${auto ? '自動' : ''}套用「${who}」（來源：LRCLIB）${aiNote}。${cleanNote(c)}太早／太晚用影片下方的「歌詞時間微調」；不對就點別筆。`;
   if (auto) $('#nowLine').textContent = `已自動找到歌詞：${who}（LRCLIB）`;
   if (!auto) showTab('view');
 }

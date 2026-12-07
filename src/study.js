@@ -1247,6 +1247,27 @@ async function postAI(path, body) {
     return await r.json();
   } catch (err) { return { error: '連不到程式本身：' + err.message }; }
 }
+// ---- 從影片標題認出歌名、歌手（app.js 的自動找歌詞會呼叫）----
+// 每部影片只問一次，結果記在 localStorage 'aiSong'（最多 300 首）；沒填金鑰或關掉這個選項就回 null
+let aiSongOn = store.get('aiSongOn', true);
+$('#setAiSong').checked = aiSongOn;
+$('#setAiSong').onchange = (e) => { aiSongOn = e.target.checked; store.set('aiSongOn', aiSongOn); };
+async function aiSongFor(vid, title, author) {
+  if (!aiSongOn || !vid || !title) return null;
+  const cache = store.get('aiSong', {});
+  if (cache[vid] && cache[vid].title === title) return cache[vid].song;
+  await aiConfig();
+  if (!aiReady()) return null;
+  const r = await postAI('/ai/song', { title, author: author || '' });
+  if (!r || r.error || !r.song) return null;     // AI 失敗就照原本的方式找，不打擾使用者
+  logSpend(r, 'call');
+  cache[vid] = { title, song: r.song, at: Date.now() };
+  const keys = Object.keys(cache);
+  if (keys.length > 300) keys.sort((a, b) => (cache[a].at || 0) - (cache[b].at || 0)).slice(0, keys.length - 300).forEach(k => delete cache[k]);
+  store.set('aiSong', cache);
+  return r.song;
+}
+
 let dictAi = store.get('dictAi', true);
 $('#setDictAi').checked = dictAi;
 $('#setDictAi').onchange = (e) => { dictAi = e.target.checked; store.set('dictAi', dictAi); };

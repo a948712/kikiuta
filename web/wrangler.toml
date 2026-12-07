@@ -1,0 +1,9 @@
+# Kikiuta 網頁版：Cloudflare Workers（免費方案就夠用）
+# 部署後網址是 https://kikiuta.<你的帳號子網域>.workers.dev
+name = "kikiuta"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"

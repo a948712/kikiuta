@@ -678,6 +678,7 @@ async function aiRoute(p, req, res) {
     }
     if (p === '/ai/dict') return sendJson(res, 200, await aiDict(body));
     if (p === '/ai/grammar') return sendJson(res, 200, await aiGrammar(body));
+    if (p === '/ai/song') return sendJson(res, 200, await aiSong(body));
     res.writeHead(404); res.end();
   } catch (err) {
     sendJson(res, 200, { error: err.message || String(err) });
@@ -976,6 +977,33 @@ async function aiGrammar(b) {
     points: arr(j.points, 6).map(x => ({ pattern: clip(x && x.pattern, 60), jlpt: clip(x && x.jlpt, 8), explain: clip(x && x.explain, 500), example: clip(x && x.example, 300) })).filter(x => x.pattern || x.explain),
   };
   return { g: out, provider: r.provider, model: r.model, usage: r.usage };
+}
+
+// ---- 從 YouTube 影片標題判斷歌名、歌手（找歌詞用） ----
+const SONG_SYSTEM = [
+  '你是音樂資料專家。使用者給你一部 YouTube 影片的標題和頻道名稱，請判斷影片裡是哪一首歌。',
+  '只輸出一個 JSON 物件，不要其他文字：',
+  '{"track":"歌名：用這首歌官方的原文寫法（日文歌寫日文原名），不要加 MV、Official、Cover、歌ってみた、動畫名、括號說明",',
+  '"artist":"原唱的歌手或團體：官方原文寫法（例如 米津玄師、YOASOBI、Ado）",',
+  '"altTracks":["歌名的其他常見寫法，例如英文名、羅馬拼音、去掉副標題的寫法；最多 3 個，沒有就空陣列"],',
+  '"altArtists":["歌手的其他常見寫法，例如英文或羅馬拼音；最多 2 個"],',
+  '"cover":"影片是翻唱的話寫翻唱者，不是就空字串",',
+  '"confident":true}',
+  '看不出是哪一首歌時，track 寫空字串、confident 寫 false。',
+].join('\n');
+function songOut(j) {
+  const s = (v, n) => clip(v, n).trim();
+  const arr = (v, n) => (Array.isArray(v) ? v : []).map(x => s(x, 120)).filter(Boolean).slice(0, n);
+  return { track: s(j.track, 120), artist: s(j.artist, 120), altTracks: arr(j.altTracks, 3), altArtists: arr(j.altArtists, 2), cover: s(j.cover, 120), confident: j.confident !== false };
+}
+async function aiSong(b) {
+  const title = clip(b.title, 200).trim();
+  if (!title) throw new Error('沒有影片標題');
+  const user = `影片標題：${title}\n頻道名稱：${clip(b.author, 100).trim() || '（不知道）'}`;
+  const r = await aiRun(SONG_SYSTEM, user, { quick: true, json: true });
+  const j = pickJson(r.text);
+  if (!j) throw new Error('AI 回傳的格式看不懂');
+  return { song: songOut(j), provider: r.provider, model: r.model, usage: r.usage };
 }
 
 async function createWindow() {
