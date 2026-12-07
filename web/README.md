@@ -32,7 +32,7 @@
    - **Root directory / Path（根目錄）**：`web`
    - **Build command**：`npm run build`
    - **Deploy command**：`npx wrangler deploy`
-   - 分支：放網頁版的分支（合併後就是 `main`）
+   - 分支：放網頁版的分支（合併後就是 `main`）。建好後可以在 Worker 的 Settings → Builds → Production branch 改。
 4. 按 **Deploy**。完成後網址是 `https://kikiuta.<你的帳號名>.workers.dev`。
 
 ### 方法二：從電腦上傳（Windows）
