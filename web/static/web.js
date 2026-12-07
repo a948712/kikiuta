@@ -1,7 +1,8 @@
 /* Kikiuta 網頁版的轉接層：在其他程式之前載入。
  * 桌面版的畫面會呼叫 /yt/search、/web/search、/ai/... 這些「本機伺服器」網址；
  * 網頁版沒有本機伺服器，這裡把它們改成：
- *   - 歌詞、字典、Google 翻譯 → 原樣交給雲端小幫手（worker.js）轉送
+ *   - 歌詞、字典 → 交給雲端小幫手（worker.js）轉送；字典連不上時改用 Jotoba（手機直接連）
+ *   - Google 翻譯 → 手機直接連（雲端的 IP 常被 Google 限流），失敗才走小幫手
  *   - YouTube 搜尋、網路翻譯文章 → 小幫手只抓原始網頁，這裡在手機上解析（省雲端 CPU）
  *   - AI 設定 → 存在這個瀏覽器的 localStorage，每次請求時一起送出
  * 另外補上手機需要的：長按查字典、iPhone 沒有的全螢幕、加入主畫面（PWA）。 */
@@ -118,11 +119,78 @@
     return jsonRes(j, r.ok ? 200 : r.status);
   }
 
+  // ---- Google 翻譯：手機直接連（用自己的網路）；雲端小幫手的 IP 很多人共用，常被 Google 限流（429） ----
+  async function zh(q) {
+    const sl = q.get('sl') === 'en' ? 'en' : 'ja';
+    const params = new URLSearchParams({ client: 'gtx', sl, tl: 'zh-TW', hl: 'zh-TW', q: (q.get('q') || '').slice(0, 2000) });
+    try {
+      const r = await realFetch(`https://translate.googleapis.com/translate_a/single?${params}&dt=t&dt=bd`);
+      if (r.ok) return jsonRes(await r.json());
+    } catch {}
+    return realFetch('/zh?' + q);
+  }
+
+  // ---- 字典：先用小幫手轉送 Jisho；Jisho 連不上（例如雲端到 Jisho 的加密連線失敗）就改用 Jotoba（同樣是 JMdict，手機直接連） ----
+  let jishoDownUntil = 0;
+  async function jisho(q) {
+    if (Date.now() > jishoDownUntil) {
+      try {
+        const r = await realFetch('/jisho?' + q);
+        if (r.ok) { const j = await r.json(); if (j && Array.isArray(j.data)) return jsonRes(j); }
+      } catch {}
+      jishoDownUntil = Date.now() + 10 * 60 * 1000;   // 10 分鐘內直接用備用字典，不再白等
+    }
+    try { return jsonRes(await jotoba(q.get('keyword') || '')); }
+    catch (err) { return jsonRes({ error: err.message }, 502); }
+  }
+  // Jotoba 的詞性寫法換成 Jisho 的英文詞性（畫面再翻成中文）
+  const POS_STR = { Adverb: 'Adverb', AdverbTo: 'Adverb', Particle: 'Particle', Expr: 'Expressions', Pronoun: 'Pronoun',
+    Conjungation: 'Conjunction', Conjunction: 'Conjunction', Interjection: 'Interjection', Suffix: 'Suffix', Prefix: 'Prefix',
+    Counter: 'Counter', Numeric: 'Numeric', Auxilary: 'Auxiliary', Auxiliary: 'Auxiliary', AuxilaryVerb: 'Auxiliary verb',
+    AuxiliaryVerb: 'Auxiliary verb', AuxilaryAdj: 'Auxiliary adjective', AuxiliaryAdj: 'Auxiliary adjective', Copula: 'Auxiliary verb' };
+  function jpos(p) {
+    if (typeof p === 'string') return POS_STR[p] || p;
+    const [k, v] = Object.entries(p || {})[0] || [''];
+    const s = typeof v === 'string' ? v : (v && Object.keys(v)[0]) || '';
+    if (k === 'Noun') return 'Noun';
+    if (k === 'Verb') {
+      if (s.startsWith('Godan')) return 'Godan verb';
+      return { Ichidan: 'Ichidan verb', IchidanKureru: 'Ichidan verb', Intransitive: 'Intransitive verb', Transitive: 'Transitive verb',
+        Kuru: 'Kuru verb', Irregular: 'Suru verb', Suru: 'Suru verb' }[s] || 'Verb';
+    }
+    if (k === 'Adjective') return { Keiyoushi: 'I-adjective', Ii: 'I-adjective', Na: 'Na-adjective', No: 'No-adjective',
+      PreNoun: 'Pre-noun adjectival', PrenounAdjectival: 'Pre-noun adjectival' }[s] || 'Adjective';
+    return POS_STR[k] || k;
+  }
+  async function jotoba(word) {
+    const r = await realFetch('https://jotoba.de/api/search/words', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: word, language: 'English', no_english: false }),
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    return {
+      data: (j.words || []).slice(0, 8).map((w) => {
+        const rd = w.reading || {};
+        return {
+          slug: rd.kanji || rd.kana || '',
+          is_common: !!w.common,
+          jlpt: [],
+          japanese: [rd.kanji ? { word: rd.kanji, reading: rd.kana } : { reading: rd.kana }],
+          senses: (w.senses || []).filter(s => !s.language || s.language === 'English')
+            .map(s => ({ english_definitions: s.glosses || [], parts_of_speech: (s.pos || []).map(jpos) })),
+        };
+      }),
+    };
+  }
+
   window.fetch = async (input, init = {}) => {
     const url = typeof input === 'string' ? input : input.url;
     if (typeof url !== 'string' || !url.startsWith('/')) return realFetch(input, init);
     const [path, qs = ''] = url.split('?');
     const q = new URLSearchParams(qs);
+    if (path === '/zh') return zh(q);
+    if (path === '/jisho') return jisho(q);
     if (path === '/yt/search') return jsonRes(await ytSearch(q.get('q')));
     if (path === '/yt/loginmsg') return jsonRes({ msg: '' });
     if (/^\/yt\/(account|login|logout)$/.test(path)) return jsonRes({ loggedIn: false, web: true });
