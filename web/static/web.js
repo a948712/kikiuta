@@ -136,9 +136,16 @@
     return realFetch(input, init);
   };
 
-  // ---- iPhone 不支援把一般元素全螢幕：改成撐滿畫面（橫拿手機效果最好） ----
+  // ---- 手機：換成手機專用介面（mobile.js），字幕預設疊在影片上（省空間） ----
+  const PHONE = matchMedia('(max-width: 820px), (pointer: coarse) and (max-height: 600px)').matches;
+  if (PHONE) {
+    document.documentElement.classList.add('m');
+    try { if (localStorage.getItem('subPos') === null) localStorage.setItem('subPos', '"overlay"'); } catch {}
+  }
+
+  // ---- 電腦瀏覽器（例如 Safari）不支援把一般元素全螢幕時：改成撐滿畫面。手機的全螢幕由 mobile.js 處理 ----
   const E = Element.prototype;
-  if (!E.requestFullscreen) {
+  if (!PHONE && !E.requestFullscreen) {
     let fsEl = null;
     const fire = () => document.dispatchEvent(new Event('fullscreenchange'));
     if (E.webkitRequestFullscreen) {           // iPad、舊版 Safari

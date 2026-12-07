@@ -154,6 +154,42 @@
     return Object.assign(rank(all, chosen), { want: chosen, tried: jobs.length });
   }
 
+  // 用 AI 辨識出來的歌名、歌手搜尋。song: { track, artist, altTracks, altArtists }
+  // 「歌名＋歌手」和「只用歌名」兩種都搜，比較各找到幾筆對得上歌名的歌詞：
+  // 只用歌名找到的比較多（例如歌手名寫法跟 LRCLIB 不一樣），就改用只用歌名的結果。
+  // 回傳排序好的陣列，掛 .want、.tried、.ai = { withArtist, titleOnly, used: 'artist' | 'title' }
+  async function findAi(song, want, fetchFn) {
+    const tracks = [...new Set([song.track, ...(song.altTracks || [])].map(s => String(s || '').trim()).filter(s => norm(s)))].slice(0, 3);
+    const artists = [...new Set([song.artist, ...(song.altArtists || [])].map(s => String(s || '').trim()).filter(s => norm(s)))].slice(0, 2);
+    if (!tracks.length) return Object.assign([], { want, tried: 0, ai: null });
+    const A = [], B = [];
+    tracks.slice(0, 2).forEach((t, i) => artists.forEach((a, k) => { if (i === 0 || k === 0) A.push({ track_name: t, artist_name: a }); }));
+    if (artists[0]) A.push({ q: `${tracks[0]} ${artists[0]}` });
+    tracks.forEach((t, i) => { B.push({ track_name: t }); if (i === 0) B.push({ q: t }); });
+    const run = (jobs) => Promise.allSettled(jobs.slice(0, 6).map(p => call('search', p, fetchFn)));
+    const [ra, rb] = await Promise.all([run(A), run(B)]);
+    const collect = (settled) => {
+      const m = new Map(); let ok = 0, err = null;
+      for (const s of settled) {
+        if (s.status === 'rejected') { err = err || s.reason; continue; }
+        ok++;
+        for (const r of s.value || []) if (r && !m.has(r.id)) m.set(r.id, r);
+      }
+      return { m, ok, err };
+    };
+    const ca = collect(ra), cb = collect(rb);
+    if (!ca.ok && !cb.ok && (ca.err || cb.err)) throw ca.err || cb.err;
+    // 只算「有歌詞、歌名對得上」的筆數
+    const good = (m) => [...m.values()].filter(r => hasLyrics(r) && tracks.some(t => nameOk(r, t))).length;
+    const withArtist = good(ca.m), titleOnly = good(cb.m);
+    const used = artists.length && withArtist >= titleOnly ? 'artist' : 'title';
+    const merged = new Map(used === 'artist' ? ca.m : [...cb.m, ...ca.m]);
+    // 排序時歌手照樣拿來加分（只用歌名搜尋時，也是原唱排前面）
+    const chosen = { ...want, track: tracks[0], artist: artists[0] || '', title: want.title || '', author: want.author || '' };
+    const list = rank([...merged.values()], chosen);
+    return Object.assign(list, { want: chosen, tried: Math.min(A.length, 6) + Math.min(B.length, 6), ai: { withArtist, titleOnly, used } });
+  }
+
   function artistOk(r, { artist, title, author }) {
     const na = norm(r.artistName); if (!na) return false;
     const wa = norm(artist);
@@ -219,6 +255,6 @@
     return -1;
   }
 
-  const api = { parseTitle, candidates, strip, find, rank, pick, jaRatio };
+  const api = { parseTitle, candidates, strip, find, findAi, rank, pick, jaRatio };
   if (typeof module !== 'undefined') module.exports = api; else root.LRCLIB = api;
 })(this);

@@ -1,0 +1,239 @@
+/* Kikiuta 網頁版：手機專用的操作介面（在其他程式之後載入，只在手機上啟動）。
+ * 不是把電腦版縮小，而是重新排過：
+ *   - 上方只留搜尋列和「📚 歌曲清單」
+ *   - 影片下面一排大按鈕：上一行／播放／下一行／重複這行／中文／全螢幕／更多
+ *   - 不常用的（時間微調、點行對時、速度、AB 重複、跟唱）收進「⋯ 更多」的下拉面板
+ *   - 分頁（歌詞／找歌詞／學習／設定）移到畫面最下面，大拇指點得到
+ *   - 全螢幕：自己的播放控制列（會自動隱藏）、直拿時字幕在影片下方、橫拿時疊在影片上
+ * 用到 app.js／study.js 的全域變數與函式：player、lines、offset、videoId、info、ab、transOn、subPos、
+ * now()、seek()、pause()、videoDuration()、showTab()、LRC、store、toast()。 */
+(() => {
+  'use strict';
+  if (!document.documentElement.classList.contains('m')) return;
+  const $ = (s) => document.querySelector(s);
+  const body = document.body;
+  const el = (tag, props = {}, kids = []) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v;
+      else if (k.startsWith('on')) e[k] = v; else e.setAttribute(k, v);
+    }
+    for (const c of [].concat(kids)) if (c) e.append(c);
+    return e;
+  };
+  const btn = (id, icon, label, onclick, title) => el('button', { id, class: 'mbtn', type: 'button', title: title || label, onclick },
+    [el('span', { class: 'mi', text: icon }), el('span', { class: 'ml', text: label })]);
+  body.classList.add('m');
+
+  // ---------------- 小工具 ----------------
+  const hasTimes = () => Array.isArray(lines) && lines.length && lines[0].time !== null;
+  const curIdx = () => (hasTimes() ? LRC.indexAt(lines, now() - offset) : -1);
+  const playing = () => typeof player !== 'undefined' && player && player.getPlayerState && player.getPlayerState() === 1;
+  function togglePlay() {
+    if (typeof player === 'undefined' || !player || !player.getPlayerState) return;
+    if (playing()) pause(); else player.playVideo();
+  }
+  function gotoLine(d) {
+    if (!videoId) return;
+    if (!hasTimes()) { seek(now() + d * 5); return; }   // 沒有時間軸：前後 5 秒
+    let i = curIdx();
+    // 「上一行」：這行已經唱超過 1.5 秒就回到這行開頭，不然到上一行
+    if (d < 0 && i >= 0 && now() - offset - lines[i].time > 1.5) d = 0;
+    i = Math.max(0, Math.min(lines.length - 1, (i < 0 ? -1 : i) + d));
+    while (i > 0 && lines[i].time === null) i--;
+    if (lines[i] && lines[i].time !== null) seek(lines[i].time + offset - 0.15);
+  }
+  function toggleRepeat() {
+    if (typeof ab !== 'undefined' && ab) $('#abOff').click(); else $('#abLine').click();
+  }
+  const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+  // ---------------- 上方：搜尋列＋歌曲清單 ----------------
+  const header = $('header');
+  const libBtn = el('button', { id: 'mLibBtn', class: 'micon', type: 'button', title: '歌曲清單', text: '📚' });
+  header.appendChild(libBtn);
+  $('#loadBtn').textContent = '🔍';
+  $('#loadBtn').title = '搜尋';
+  $('#url').placeholder = '搜尋歌名、歌手，或貼 YouTube 網址';
+
+  // ---------------- 下拉面板（從畫面下方滑上來） ----------------
+  const shade = el('div', { id: 'mShade' });
+  body.appendChild(shade);
+  function sheet(id, title, kids) {
+    const s = el('div', { id, class: 'msheet', hidden: '' }, [
+      el('div', { class: 'msh-head' }, [el('b', { text: title }), el('button', { class: 'msh-close', type: 'button', text: '✕', title: '關閉', onclick: closeSheets })]),
+      el('div', { class: 'msh-body' }, kids),
+    ]);
+    body.appendChild(s);
+    return s;
+  }
+  function openSheet(s) { closeSheets(); s.hidden = false; shade.classList.add('on'); }
+  function closeSheets() { document.querySelectorAll('.msheet').forEach(s => { s.hidden = true; }); shade.classList.remove('on'); }
+  shade.onclick = closeSheets;
+
+  // 歌曲清單：原本上方的下拉選單、儲存、刪除搬進來
+  const libSheet = sheet('mLibSheet', '📚 歌曲清單', [
+    el('p', { class: 'muted', text: '選一首已儲存的歌就會載入；正在看的這首可以存起來，下次直接打開（歌詞、時間都在）。' }),
+    $('#library'),
+    el('div', { class: 'row' }, [$('#saveBtn'), $('#deleteBtn')]),
+  ]);
+  $('#saveBtn').textContent = '💾 儲存目前這首';
+  $('#deleteBtn').textContent = '🗑 從清單刪除';
+  libBtn.onclick = () => openSheet(libSheet);
+  $('#library').addEventListener('change', () => setTimeout(closeSheets, 50));
+  $('#saveBtn').addEventListener('click', () => setTimeout(closeSheets, 300));
+
+  // 更多：原本影片下方的兩排控制
+  const ctl1 = $('#controls'), ctl2 = $('#controls2');
+  const moreSheet = sheet('mMoreSheet', '⋯ 更多控制', [
+    el('h4', { text: '播放' }), ctl2,
+    el('h4', { text: '歌詞時間' }), ctl1,
+  ]);
+  // 會改變畫面狀態的按鈕：按了就收起面板，才看得到歌詞
+  for (const id of ['#tapSync', '#lineAdj', '#abLine', '#abB']) { const b = $(id); if (b) b.addEventListener('click', () => setTimeout(closeSheets, 80)); }
+
+  // ---------------- 影片下方：大按鈕列 ----------------
+  const bar = el('div', { id: 'mBar' }, [
+    btn('mPrev', '⏮', '上一行', () => gotoLine(-1)),
+    btn('mPlay', '▶', '播放', togglePlay),
+    btn('mNext', '⏭', '下一行', () => gotoLine(1)),
+    btn('mRep', '↻', '重複', toggleRepeat, '重複目前這一行（再按一次取消）'),
+    btn('mZh', '中', '翻譯', () => $('#transBtn').click(), '中文翻譯開關'),
+    btn('mFsBtn', '⛶', '全螢幕', () => toggleFullscreen()),
+    btn('mMore', '⋯', '更多', () => openSheet(moreSheet), '時間微調、點行對時、速度、AB 重複、跟唱'),
+  ]);
+  $('#playerNotice').after(bar);
+
+  // app.js 的 layoutSub 會把字幕插在 #controls 前面；#controls 已搬走，改插在按鈕列前面。
+  // 全螢幕時字幕一律放進影片框（直拿時由 CSS 排在影片下方）
+  window.layoutSub = function () {
+    const fs = body.classList.contains('m-fs');
+    const v = fs ? 'overlay' : subPos;
+    const nl = $('#nowLine');
+    if (v === 'overlay') $('#playerWrap').appendChild(nl);
+    else bar.before(nl);
+    body.classList.remove('sub-below', 'sub-overlay', 'sub-list');
+    body.classList.add('sub-' + v);
+  };
+  layoutSub();
+
+  // 手指在字幕上不要變成「拖動字幕」（會跟點字查字典打架）；位置在設定裡調
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' && e.target.closest && e.target.closest('#nowLine')) e.stopPropagation();
+  }, true);
+
+  // ---------------- 全螢幕 ----------------
+  const wrap = $('#playerWrap');
+  const fsUi = el('div', { id: 'mFs' }, [
+    el('div', { id: 'mfsTap' }),
+    el('div', { class: 'mfs-top' }, [
+      el('button', { id: 'mfsExit', class: 'mfsb', type: 'button', text: '✕', title: '離開全螢幕', onclick: () => toggleFullscreen(false) }),
+      el('span', { id: 'mfsTitle' }),
+    ]),
+    el('div', { class: 'mfs-bottom' }, [
+      el('div', { class: 'mfs-seek' }, [
+        el('span', { id: 'mfsCur', text: '0:00' }),
+        el('input', { id: 'mfsRange', type: 'range', min: '0', max: '100', step: '0.1', value: '0' }),
+        el('span', { id: 'mfsDur', text: '0:00' }),
+      ]),
+      el('div', { class: 'mfs-btns' }, [
+        btn('mfsPrev', '⏮', '上一行', () => gotoLine(-1)),
+        btn('mfsPlay', '▶', '播放', togglePlay),
+        btn('mfsNext', '⏭', '下一行', () => gotoLine(1)),
+        btn('mfsRep', '↻', '重複', toggleRepeat),
+        btn('mfsZh', '中', '翻譯', () => $('#transBtn').click()),
+      ]),
+    ]),
+  ]);
+  wrap.appendChild(fsUi);
+  const range = $('#mfsRange');
+  let seeking = false;
+  range.addEventListener('input', () => { seeking = true; $('#mfsCur').textContent = fmt(+range.value); poke(); });
+  range.addEventListener('change', () => { seek(+range.value); seeking = false; poke(); });
+
+  // 控制列：點一下畫面叫出來，4 秒沒動作（而且正在播放）就自動收起。
+  // 收起時上面蓋一層透明板子接手指；叫出來後板子拿掉，手指可以直接點到 YouTube（例如「略過廣告」）。
+  let hideTimer = null;
+  function showUi() { body.classList.add('mfs-ui'); poke(); }
+  function hideUi() { body.classList.remove('mfs-ui'); clearTimeout(hideTimer); }
+  function poke() {
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => { if (playing() && !seeking) hideUi(); else poke(); }, 4000);
+  }
+  $('#mfsTap').addEventListener('click', showUi);
+  fsUi.addEventListener('click', (e) => { if (e.target.closest('.mfs-top, .mfs-bottom')) poke(); });
+
+  const de = document.documentElement;
+  function setFs(on) {
+    if (on === body.classList.contains('m-fs')) return;
+    body.classList.toggle('m-fs', on);
+    wrap.classList.toggle('pseudo-fs', on);
+    if (on) {
+      $('#mfsTitle').textContent = (info && (info.track ? `${info.track}${info.artist ? ' / ' + info.artist : ''}` : info.title)) || '';
+      showUi();
+      // Android：真的全螢幕（藏起網址列）＋轉成橫的；iPhone 不支援，就只撐滿畫面
+      const req = de.requestFullscreen || de.webkitRequestFullscreen;
+      if (req && !document.fullscreenElement && !document.webkitFullscreenElement) {
+        try {
+          const p = req.call(de, { navigationUI: 'hide' });
+          if (p && p.then) p.then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch {} }).catch(() => {});
+        } catch {}
+      }
+    } else {
+      hideUi();
+      try { screen.orientation.unlock(); } catch {}
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+    }
+    layoutSub();
+    $('#fsBtn').textContent = on ? '⛶ 離開全螢幕' : '⛶ 全螢幕';
+  }
+  // app.js 的全螢幕按鈕、F 鍵都會呼叫 toggleFullscreen
+  window.toggleFullscreen = function (on) { setFs(typeof on === 'boolean' ? on : !body.classList.contains('m-fs')); };
+  // 用系統的返回鍵／手勢離開真的全螢幕時，一起離開
+  const onFsChange = () => { if (!document.fullscreenElement && !document.webkitFullscreenElement && body.classList.contains('m-fs') && !iosPseudo()) setFs(false); };
+  document.addEventListener('fullscreenchange', onFsChange);
+  document.addEventListener('webkitfullscreenchange', onFsChange);
+  function iosPseudo() { return !(de.requestFullscreen || de.webkitRequestFullscreen); }
+  // 手機轉向時字幕位置重算
+  window.addEventListener('orientationchange', () => setTimeout(layoutSub, 300));
+
+  // ---------------- 每 250ms 更新按鈕狀態 ----------------
+  setInterval(() => {
+    const p = playing();
+    for (const id of ['#mPlay', '#mfsPlay']) {
+      const b = $(id); if (!b) continue;
+      b.querySelector('.mi').textContent = p ? '⏸' : '▶';
+      b.querySelector('.ml').textContent = p ? '暫停' : '播放';
+    }
+    const rep = typeof ab !== 'undefined' && !!ab;
+    $('#mRep').classList.toggle('on', rep); $('#mfsRep').classList.toggle('on', rep);
+    const zh = typeof transOn !== 'undefined' && transOn;
+    $('#mZh').classList.toggle('on', zh); $('#mfsZh').classList.toggle('on', zh);
+    if (body.classList.contains('m-fs')) {
+      const d = videoDuration() || 0, t = now();
+      range.max = String(d || 100);
+      if (!seeking) { range.value = String(t); $('#mfsCur').textContent = fmt(t); }
+      $('#mfsDur').textContent = fmt(d);
+      if (!p) body.classList.add('mfs-ui');      // 暫停時控制列一直顯示
+    }
+  }, 250);
+
+  // ---------------- 打拍對時：手機沒有空白鍵，給大按鈕 ----------------
+  const key = (k) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+  const tapRow = el('div', { id: 'mTapRow' }, [
+    el('button', { class: 'primary mtapbig', type: 'button', text: '👆 現在開始唱（打點）', onclick: () => key(' ') }),
+    el('button', { type: 'button', text: '↶ 取消上一點', onclick: () => key('Backspace') }),
+    el('button', { type: 'button', text: '⏪ 倒退 3 秒', onclick: () => key('ArrowLeft') }),
+  ]);
+  const syncList = $('#syncList');
+  if (syncList) syncList.before(tapRow);
+  const syncP = $('#sync .muted');
+  if (syncP) syncP.innerHTML = '按「從頭開始對時」，播放影片，在每一行歌詞<b>開始唱</b>的瞬間按「👆 打點」。點錯了按「取消上一點」。做完按「完成並套用」。';
+
+  // ---------------- 第一次用的提示 ----------------
+  if (!store.get('mHint', false)) {
+    setTimeout(() => { if (typeof toast === 'function') toast('小技巧：長按歌詞可以查字典、看文法；點正在唱的那行的單字也可以。'); }, 2500);
+    store.set('mHint', true);
+  }
+})();

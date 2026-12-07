@@ -49,6 +49,8 @@ need(html.includes('<link rel="stylesheet" href="style.css">'), 'style.css');
 html = html.replace('<link rel="stylesheet" href="style.css">', `${head}\n<link rel="stylesheet" href="style.css">\n<link rel="stylesheet" href="mobile.css">`);
 need(html.includes('<script src="lrc.js"></script>'), 'lrc.js');
 html = html.replace('<script src="lrc.js"></script>', '<script src="ytparse.js"></script>\n<script src="web.js"></script>\n<script src="lrc.js"></script>');
+need(html.includes('<script src="extra.js"></script>'), 'extra.js');
+html = html.replace('<script src="extra.js"></script>', '<script src="extra.js"></script>\n<script src="mobile.js"></script>');
 fs.writeFileSync(path.join(OUT, 'index.html'), html);
 
 console.log('網頁版建置完成：' + OUT + '（版本 ' + VERSION + '）');
