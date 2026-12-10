@@ -534,25 +534,72 @@ function pickVideo(id) {
   loadVideo(id);
 }
 // 搜尋框的字是不是網址／影片 ID（光是 11 個英文字母的單字，例如 Butterflies，當成要搜尋的歌名）
-function idFromInput(text) {
+// 回傳 { id, list, browse, music }（見 lrc.js 的 ytLink），不是網址回 null。YouTube Music 的網址也可以。
+function linkFromInput(text) {
   text = text.trim();
-  if (/^[\w-]{11}$/.test(text)) return /[\d_-]|[A-Z].*[A-Z]/.test(text.slice(1)) ? text : null;
-  return /youtu\.?be|^https?:/i.test(text) ? LRC.videoId(text) : null;
+  if (/^[\w-]{11}$/.test(text)) return /[\d_-]|[A-Z].*[A-Z]/.test(text.slice(1)) ? { id: text } : null;
+  if (!/youtu\.?be|^https?:|^(www\.|m\.|music\.)?youtube\.com\//i.test(text)) return null;
+  const l = LRC.ytLink(text);
+  return l.id || l.list || l.browse ? l : null;
 }
 $('#loadBtn').onclick = () => {
   const text = $('#url').value.trim();
-  const id = idFromInput(text);
-  if (id) { closeSearch(); return pickVideo(id); }
-  if (/^https?:/i.test(text)) return alert('看不出這是哪部 YouTube 影片，請貼完整的影片網址。');
+  const link = linkFromInput(text);
+  if (link && link.id) {
+    closeSearch();
+    pickVideo(link.id);
+    // 從專輯／播放清單裡點開的歌（網址帶 list=）：順便列出整個清單，可以一首一首點或整個加入歌單
+    // （不自動打開，免得蓋住影片；點一下搜尋框就會出現）
+    if (LRC.listOk(link.list)) showPlaylist(link, link.id, text, true);
+    return;
+  }
+  if (link && (link.browse || LRC.listOk(link.list))) return showPlaylist(link, null, text);
+  if (link && link.list) return alert('這是 YouTube 自動產生的合輯（Mix）或個人清單（稍後觀看、喜歡的影片），沒辦法讀取。請貼單首歌、專輯或一般播放清單的網址。');
+  if (/^https?:/i.test(text) || link) return alert('看不出這是哪部 YouTube 影片，請貼完整的影片網址。');
   if (!text) { $('#url').focus(); return; }
   searchYT(text);
 };
+
+// ---------- 播放清單／專輯（YouTube Music 或 YouTube 的 list= 網址）----------
+// 用上方搜尋結果的同一個框列出歌曲：點一首就播放；「全部加入歌單」交給 extra.js 的 plImport
+let sPlaylist = null;   // { title, items }：目前框裡顯示的播放清單
+async function showPlaylist(link, cur, text, quiet) {
+  const seq = ++sSeq;
+  sLastQ = text; sResults = []; sSel = -1; sPlaylist = null;
+  if (!quiet) $('#searchPop').hidden = false;
+  $('#sStatus').textContent = link.browse || /^OLAK5uy_/.test(link.list || '') ? '讀取專輯中…' : '讀取播放清單中…';
+  $('#sList').innerHTML = '';
+  const qs = new URLSearchParams(link.browse ? { browse: link.browse } : { list: link.list });
+  let r;
+  try { r = await (await fetch('/yt/playlist?' + qs, { headers: { 'X-App': 'lyrics-player' } })).json(); }
+  catch (err) { r = { items: [], why: '連不到程式本身（請重新開啟程式）' }; }
+  if (seq !== sSeq) return;
+  sResults = r.items || [];
+  sPlaylist = sResults.length ? { title: r.title || '', items: sResults } : null;
+  sSel = sResults.length ? Math.max(0, sResults.findIndex(v => v.id === cur)) : -1;
+  const st = $('#sStatus'); st.textContent = '';
+  if (!sResults.length) st.textContent = `讀不到這個播放清單${r.why ? '：' + r.why : ''}。`;
+  else {
+    st.append(`${r.title ? `「${r.title}」` : '播放清單'}共 ${sResults.length} 首：點一首就播放。`);
+    const b = document.createElement('button');
+    b.className = 'sImport'; b.textContent = '＋ 全部加入歌單';
+    b.title = '把這些歌建成一個歌單（在「學習 → 歌單」），可以連續播放；還沒有歌詞的歌，播到時會自動找歌詞';
+    b.onclick = (e) => { e.stopPropagation(); if (typeof plImport === 'function') plImport(sPlaylist.title, sPlaylist.items); closeSearch(); };
+    st.appendChild(b);
+  }
+  if (!cur) $('#url').focus();
+  renderSearch();
+  if (quiet && sResults.length) {
+    sLastQ = $('#url').value.trim();   // 載入影片後網址框換成了影片網址：點搜尋框時叫出這個清單
+    if (typeof toast === 'function') toast(`這首在${r.title ? `「${r.title}」` : '播放清單'}裡（共 ${sResults.length} 首）。點一下上方搜尋框可以看整個清單、全部加入歌單。`);
+  }
+}
 
 // ---------- 搜尋 YouTube（上方搜尋框打歌名） ----------
 let sResults = [], sSel = -1, sSeq = 0, sLastQ = '';
 async function searchYT(q) {
   const seq = ++sSeq;
-  sLastQ = q; sResults = []; sSel = -1;
+  sLastQ = q; sResults = []; sSel = -1; sPlaylist = null;
   $('#searchPop').hidden = false;
   $('#sStatus').textContent = `搜尋「${q}」中…`;
   $('#sList').innerHTML = '';
@@ -578,7 +625,7 @@ function renderSearch() {
     if (v.length || v.live) { const d = document.createElement('span'); d.className = 'slen' + (v.live ? ' live' : ''); d.textContent = v.live ? '直播' : v.length; th.appendChild(d); }
     const box = document.createElement('div'); box.className = 'sinfo';
     const t = document.createElement('b'); t.textContent = v.title || v.id;
-    const m = document.createElement('span'); m.className = 'smeta'; m.textContent = [v.channel, v.views, v.ago].filter(Boolean).join(' · ');
+    const m = document.createElement('span'); m.className = 'smeta'; m.textContent = [v.channel, v.album, v.views, v.ago].filter(Boolean).join(' · ');
     box.append(t, m);
     if (lib[v.id]) { const tag = document.createElement('em'); tag.className = 'stag'; tag.textContent = '✓ 已存在歌曲清單（有存好的歌詞）'; box.appendChild(tag); }
     li.append(th, box);
@@ -598,6 +645,7 @@ function pickResult(i) {
   closeSearch();
   $('#url').blur();
   pickVideo(v.id);
+  if (sPlaylist) sLastQ = $('#url').value.trim();   // 播放清單：點回搜尋框還能叫出清單選下一首
 }
 function closeSearch() { $('#searchPop').hidden = true; }
 $('#url').onkeydown = (e) => {
@@ -741,6 +789,48 @@ function autoFindFromPage() {
   autoFind(title, '', isFinite(pageState.d) ? pageState.d : 0);
 }
 
+// ---------- YouTube Music：乾淨的歌名歌手、歌詞 ----------
+// /yt/music/info?id= → { ok, title, artist, album, length(秒), type: ATV(歌曲)/OMV(官方 MV)/UGC(一般影片), lyrics: { synced, plain, source } }
+// /yt/music/find?track=&artist= → 同樣格式：在 YouTube Music 找到的「歌曲」版本（MV、翻唱影片通常沒有時間軸歌詞）
+// 結果放在記憶體裡（同一首不重複問）；連不上、看不懂都當作沒有（回 null），不影響 LRCLIB
+const ytmCache = new Map();
+function ytmGet(path) {
+  if (!ytmCache.has(path)) {
+    const p = Promise.race([
+      fetch(path, { headers: { 'X-App': 'lyrics-player' } }).then(r => r.ok ? r.json() : null),
+      new Promise(res => setTimeout(() => res(null), 15000)),
+    ]).then(r => (r && r.ok ? r : null)).catch(() => null);
+    ytmCache.set(path, p);
+    p.then(r => { if (!r) setTimeout(() => ytmCache.delete(path), 60000); });   // 失敗的一分鐘後可以再試
+  }
+  return ytmCache.get(path);
+}
+const ytmInfo = (id) => ytmGet('/yt/music/info?id=' + encodeURIComponent(id));
+const ytmFind = (track, artist) => ytmGet('/yt/music/find?' + new URLSearchParams({ track: track || '', artist: artist || '' }));
+// YouTube Music 認得這首歌（歌曲或官方 MV），歌名歌手就不用從影片標題猜。
+// 但官方上傳的動畫 OP、宣傳影片等，YouTube Music 給的「歌名」常常還是整串影片標題（括號、｜、「」很多）：這種還是交給 AI 認
+const ytmClean = (m) => !!(m && m.title && m.artist && /^(ATV|OMV|OFFICIAL_SOURCE_MUSIC)$/.test(m.type || '') && !LRCLIB.isLong(m.title));
+// 換成跟 LRCLIB 結果一樣的格式，才能放在同一個清單排序、套用
+function ytmEntry(m) {
+  const ly = m.lyrics || {};
+  return {
+    id: 'ytm:' + m.id, src: 'ytm', ytmType: m.type || '', ytmSource: ly.source || '',
+    trackName: m.title || '', artistName: m.artist || '', albumName: m.album || '', duration: m.length || 0,
+    syncedLyrics: ly.synced || null, plainLyrics: ly.plain || '', instrumental: false,
+  };
+}
+// 給「找歌詞」用的 YouTube Music 候選：這部影片自己的歌詞；沒有時間軸的話，再用歌名歌手找歌曲版的
+async function ytmCands(id, want) {
+  const out = [];
+  const own = id ? await ytmInfo(id) : null;
+  if (own && own.lyrics) out.push(ytmEntry(own));
+  if (!(own && own.lyrics && own.lyrics.synced) && want.track) {
+    const f = await ytmFind(want.track, want.artist);
+    if (f && f.lyrics && f.id !== id) out.push(ytmEntry(f));
+  }
+  return out;
+}
+
 let autoWant = null;       // { id, want, userPicked }：自動搜尋的條件，影片時長晚點才知道時用來重新排序
 async function autoFind(title, author, duration) {
   const id = videoId;
@@ -753,9 +843,19 @@ async function autoFind(title, author, duration) {
   $('#fTrack').value = want.track; $('#fArtist').value = want.artist;
   want.title = title; want.author = author || '';     // 原標題：長標題會拆成多組關鍵字去找
   autoWant = { id, want, userPicked: false };
-  // 有 AI 金鑰：先請 AI 從標題認出歌名、歌手（study.js），再用它來搜尋
+  // 先問 YouTube Music：歌曲、官方 MV 的歌名歌手是乾淨的（不用從「【MV】歌手『歌名』Official…」去猜）
+  $('#fStatus').textContent = '🎵 向 YouTube Music 查歌名、歌手…';
+  const ym = await ytmInfo(id);
+  if (id !== videoId) return;
+  const clean = ytmClean(ym);
+  if (clean) {
+    want.track = ym.title; want.artist = ym.artist; want.title = ''; want.author = '';
+    $('#fTrack').value = want.track; $('#fArtist').value = want.artist;
+    setInfo({ track: ym.title, artist: ym.artist, album: ym.album || info.album || '' });
+  }
+  // 有 AI 金鑰：先請 AI 從標題認出歌名、歌手（study.js），再用它來搜尋（YouTube Music 已經認得就不用）
   let song = null;
-  if (typeof aiSongFor === 'function') {
+  if (!clean && typeof aiSongFor === 'function') {
     $('#fStatus').textContent = '🤖 AI 正在從影片標題認出歌名、歌手…';
     song = await aiSongFor(id, title, author);
     if (id !== videoId) return;
@@ -774,6 +874,8 @@ async function autoFind(title, author, duration) {
     $('#fTrack').value = want.track; $('#fArtist').value = want.artist;
     if (guessed) setInfo({ track: want.track, artist: want.artist });
   }
+  // AI 認出歌名歌手後，「只用歌名」找到的比較多（例如 LRCLIB 上歌手寫成羅馬拼音）：歌手欄留空，跟實際用的搜尋方式一樣
+  if (list.ai && list.ai.used === 'title') $('#fArtist').value = '';
   const i = LRCLIB.pick(list, want);
   if (i >= 0) applyFound(i, true);
   else if (list.length) $('#nowLine').textContent = `找到 ${list.length} 筆可能的歌詞，到「找歌詞」分頁選一個。`;
@@ -800,6 +902,9 @@ async function runFind(want, song) {
   status.textContent = `搜尋中：${want.track}${want.artist ? ' / ' + want.artist : ''}…`;
   $('#fResults').innerHTML = '';
   let aiNote = '';
+  const id = videoId;
+  if (id) ytmInfo(id);                   // 這部影片自己的 YouTube Music 歌詞：跟 LRCLIB 同時問
+  let lrcErr = null;
   try {
     findResults = song ? await LRCLIB.findAi(song, want) : await LRCLIB.find(want);
     if (song) {
@@ -813,16 +918,31 @@ async function runFind(want, song) {
       }
     }
   } catch (err) {
-    findResults = [];
-    status.textContent = `連不到 LRCLIB（${err.message}）。檢查網路後再按一次搜尋。`;
+    findResults = []; lrcErr = err;
+  }
+  // 加上 YouTube Music 的歌詞（放前面：排序條件都一樣時 YouTube Music 優先，因為它就是這部影片／這首歌的歌詞）
+  // 找歌曲版用 LRCLIB 選中的那組歌名歌手（長標題拆出來最像的那組，或 AI 認出來的）
+  if (id === videoId) status.textContent = '🎵 在 YouTube Music 找歌詞…';
+  const w0 = findResults.want || want;
+  const extra = await ytmCands(id, { track: w0.track, artist: w0.artist });
+  if (id !== videoId) return null;
+  if (extra.length) {
+    const w = findResults.want || want;
+    findResults = Object.assign(LRCLIB.rank([...extra, ...findResults], { ...w, duration: want.duration }),
+      { want: findResults.want, tried: findResults.tried, ai: findResults.ai });
+  }
+  if (lrcErr && !findResults.length) {
+    status.textContent = `連不到 LRCLIB（${lrcErr.message}）。檢查網路後再按一次搜尋。`;
     $('#findTab').textContent = '找歌詞';
     return null;
   }
   renderFound();
   const used = findResults.want && (findResults.want.track !== want.track || findResults.want.artist !== want.artist)
     ? `（標題拆成 ${findResults.tried} 組關鍵字搜尋，採用「${findResults.want.track}${findResults.want.artist ? ' / ' + findResults.want.artist : ''}」）` : '';
-  status.textContent = aiNote + (findResults.length
-    ? `找到 ${findResults.length} 筆${used}，${want.duration ? '依跟影片時長的接近程度排序，' : ''}點一筆套用（綠色「同步」代表有時間軸）。`
+  const ytmN = findResults.filter(r => r.src === 'ytm').length;
+  const ytmNote = ytmN ? `（其中 ${ytmN} 筆來自 YouTube Music）` : '';
+  status.textContent = aiNote + (lrcErr ? `LRCLIB 連不上（${lrcErr.message}），只列出 YouTube Music 的歌詞。` : '') + (findResults.length
+    ? `找到 ${findResults.length} 筆${ytmNote}${used}，${want.duration ? '依跟影片時長的接近程度排序，' : ''}點一筆套用（綠色「同步」代表有時間軸）。`
     : '沒找到。試試只填歌名、改用日文原名，或到「設定 → 編輯／貼上歌詞」自己貼。');
   return findResults;
 }
@@ -848,9 +968,14 @@ function renderFound(applied = -1) {
       else if (LyricClean.clean(LRC.parse(r.syncedLyrics || r.plainLyrics)).removed) { lang.className = 'tag'; lang.textContent = '日文＋翻譯'; lang.title = '套用時會拿掉翻譯，中文翻譯另外存起來'; }
       else { lang.className = 'tag'; lang.textContent = '日文'; }
     }
+    const src = document.createElement('span');
+    if (r.src === 'ytm') {
+      src.className = 'tag ytm'; src.textContent = 'YouTube Music';
+      src.title = [r.ytmType === 'ATV' ? '歌曲版' : r.ytmType === 'OMV' ? '官方 MV' : '', r.ytmSource].filter(Boolean).join('・');
+    }
     const peek = document.createElement('div'); peek.className = 'peek';
     peek.textContent = (r.plainLyrics || '').split('\n').filter(Boolean).slice(0, 2).join('\n');
-    li.append(name, meta, tag, lang, peek);
+    li.append(name, meta, src, tag, lang, peek);
     li.onclick = () => { if (autoWant) autoWant.userPicked = true; applyFound(i, false); };
     ol.appendChild(li);
   });
@@ -860,21 +985,22 @@ function applyFound(i, auto) {
   const r = findResults[i]; if (!r) return;
   const text = r.syncedLyrics || r.plainLyrics;
   if (!text) return alert('這筆沒有歌詞內容（可能是純音樂）。');
-  const c = cleanLyrics(LRC.parse(text), 'LRCLIB 歌詞');
+  const SRC = r.src === 'ytm' ? 'YouTube Music' : 'LRCLIB';
+  const c = cleanLyrics(LRC.parse(text), SRC + ' 歌詞');
   setOffset(0);
   appliedIdx = i;
   renderFound(i);
   setInfo({ track: r.trackName, artist: r.artistName, album: r.albumName || '', lyricDur: r.duration || 0,
-    source: `LRCLIB（${r.syncedLyrics ? '有時間軸' : '純文字'}）` });
+    source: `${SRC}（${r.syncedLyrics ? '有時間軸' : '純文字'}）` });
   const who = `${r.trackName} / ${r.artistName}`;
   if (!r.syncedLyrics) {
     $('#fStatus').textContent = `已套用「${who}」，但這筆沒有時間軸，請用「打拍對時」加上時間。${cleanNote(c)}`;
     showTab('sync'); renderSync();
     return;
   }
-  const aiNote = auto && findResults.ai ? (findResults.ai.used === 'title' ? '（AI 認歌名後只用歌名搜尋）' : '（AI 認歌名後用歌名＋歌手搜尋）') : '';
-  $('#fStatus').textContent = `已${auto ? '自動' : ''}套用「${who}」（來源：LRCLIB）${aiNote}。${cleanNote(c)}太早／太晚用影片下方的「歌詞時間微調」；不對就點別筆。`;
-  if (auto) $('#nowLine').textContent = `已自動找到歌詞：${who}（LRCLIB）`;
+  const aiNote = auto && findResults.ai && r.src !== 'ytm' ? (findResults.ai.used === 'title' ? '（AI 認歌名後只用歌名搜尋）' : '（AI 認歌名後用歌名＋歌手搜尋）') : '';
+  $('#fStatus').textContent = `已${auto ? '自動' : ''}套用「${who}」（來源：${SRC}${r.ytmSource ? '・' + r.ytmSource : ''}）${aiNote}。${cleanNote(c)}太早／太晚用影片下方的「歌詞時間微調」；不對就點別筆。`;
+  if (auto) $('#nowLine').textContent = `已自動找到歌詞：${who}（${SRC}）`;
   if (!auto) showTab('view');
 }
 

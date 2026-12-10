@@ -51,7 +51,7 @@ function startServer() {
       if (lr) return proxyLrclib(lr[1], req.url.split('?')[1] || '', res);
       if (urlPath === '/jisho') return proxyJisho(req.url.split('?')[1] || '', res);
       if (urlPath === '/zh') return proxyZh(req.url.split('?')[1] || '', res);
-      if (/^\/yt\/(search|account|login|loginmsg|logout)$/.test(urlPath)) return ytRoute(urlPath, req, res);
+      if (/^\/yt\/(search|account|login|loginmsg|logout|playlist|music\/(info|find))$/.test(urlPath)) return ytRoute(urlPath, req, res);
       if (urlPath === '/web/search') return webSearch(new URLSearchParams(req.url.split('?')[1] || ''), res);
       if (urlPath === '/web/page') return webPage(new URLSearchParams(req.url.split('?')[1] || ''), res);
       if (urlPath.startsWith('/ai/')) return aiRoute(urlPath, req, res);
@@ -216,6 +216,20 @@ async function ytRoute(p, req, res) {
   try {
     if (p === '/yt/search') return sendJson(res, 200, await ytSearch(new URLSearchParams(req.url.split('?')[1] || '').get('q') || ''));
     if (p === '/yt/loginmsg') return sendJson(res, 200, { msg: loginMsg });
+    // YouTube Music：歌名歌手、歌詞、播放清單（看不懂或連不上就回 ok:false，畫面當作沒有）
+    const q = new URLSearchParams(req.url.split('?')[1] || '');
+    if (p === '/yt/music/info') {
+      const id = q.get('id') || '';
+      if (!/^[\w-]{11}$/.test(id)) return sendJson(res, 400, { ok: false });
+      return sendJson(res, 200, await YT.musicInfo(id, ytmCall).catch(err => ({ ok: false, id, error: err.message })));
+    }
+    if (p === '/yt/music/find') {
+      return sendJson(res, 200, (await YT.musicFind(q.get('track'), q.get('artist'), ytmCall).catch(() => null)) || { ok: false });
+    }
+    if (p === '/yt/playlist') {
+      return sendJson(res, 200, await YT.musicPlaylist({ list: q.get('list'), browse: q.get('browse') }, ytmCall)
+        .catch(err => ({ title: '', items: [], why: '連不到 YouTube Music：' + err.message })));
+    }
     if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
     if (p === '/yt/account') return sendJson(res, 200, await ytAccount(/force=1/.test(req.url)));
     if (p === '/yt/login') return sendJson(res, 200, await ytLogin());
@@ -223,6 +237,35 @@ async function ytRoute(p, req, res) {
   } catch (err) {
     sendJson(res, 200, { error: err.message || String(err) });
   }
+}
+
+// 呼叫 YouTube Music 網頁自己用的介面（youtubei/v1）。payload 由 ytparse.js 的 musicPayload 組好。
+// 不帶任何登入資料（cookie），所以跟使用者的帳號無關。
+function ytmCall(ep, payload) {
+  if (!/^(next|browse|search)$/.test(ep)) return Promise.reject(new Error('bad endpoint'));
+  const data = Buffer.from(JSON.stringify(payload));
+  return new Promise((resolve, reject) => {
+    const req = https.request(`https://music.youtube.com/youtubei/v1/${ep}?alt=json&prettyPrint=false`, {
+      method: 'POST',
+      headers: {
+        'User-Agent': BROWSER_UA, 'Content-Type': 'application/json', 'Content-Length': data.length,
+        Origin: 'https://music.youtube.com', Referer: 'https://music.youtube.com/',
+        'Accept-Language': 'ja,zh-TW;q=0.9', Cookie: 'SOCS=CAI; CONSENT=YES+1',
+      },
+      timeout: 15000,
+    }, (up) => {
+      const chunks = []; let size = 0;
+      up.on('data', (c) => { size += c.length; if (size > 16 * 1024 * 1024) { req.destroy(new Error('too large')); return; } chunks.push(c); });
+      up.on('end', () => {
+        if (up.statusCode >= 400) return reject(new Error('HTTP ' + up.statusCode));
+        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (e) { reject(e); }
+      });
+      up.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+    req.end(data);
+  });
 }
 
 // 抓 YouTube 搜尋結果網頁，取出影片清單（不含廣告、Shorts、播放清單）

@@ -100,6 +100,24 @@
     } catch (err) { return { items: [], why: '連不到 YouTube：' + err.message }; }
   }
 
+  // ---- YouTube Music：雲端小幫手只轉送，看懂資料在手機上做（ytparse.js，跟桌面版同一份） ----
+  async function ytmCall(ep, payload) {
+    const r = await realFetch('/ytm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ep, payload }) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+  async function ytMusic(path, q) {
+    const P = window.YTParse;
+    if (path === '/yt/music/info') {
+      const id = q.get('id') || '';
+      if (!/^[\w-]{11}$/.test(id)) return { ok: false };
+      return P.musicInfo(id, ytmCall).catch(err => ({ ok: false, id, error: err.message }));
+    }
+    if (path === '/yt/music/find') return (await P.musicFind(q.get('track'), q.get('artist'), ytmCall).catch(() => null)) || { ok: false };
+    return P.musicPlaylist({ list: q.get('list'), browse: q.get('browse') }, ytmCall)
+      .catch(err => ({ title: '', items: [], why: '連不到 YouTube Music：' + err.message }));
+  }
+
   // ---- AI：設定存在這個瀏覽器 ----
   async function ai(path, body) {
     const cfg = loadCfg();
@@ -193,6 +211,7 @@
     if (path === '/jisho') return jisho(q);
     if (path === '/yt/search') return jsonRes(await ytSearch(q.get('q')));
     if (path === '/yt/loginmsg') return jsonRes({ msg: '' });
+    if (/^\/yt\/(music\/(info|find)|playlist)$/.test(path)) return jsonRes(await ytMusic(path, q));
     if (/^\/yt\/(account|login|logout)$/.test(path)) return jsonRes({ loggedIn: false, web: true });
     if (path === '/web/search') return jsonRes(await webSearch(q));
     if (path === '/web/page') return jsonRes(await webPage(q));

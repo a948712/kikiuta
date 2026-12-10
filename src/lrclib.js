@@ -6,12 +6,20 @@
     const artist = cleanAuthor(author);
     // 先拿掉【】[]() 裡的雜訊（MV、動畫名等）
     const t = String(title || '').replace(BRACKETS, ' ');
+    // 某一段剛好是「歌手「歌名」」（「」在那段的最後）：最可靠，直接用。
+    // 例：TVアニメ『ヤニねこ』ノンクレジットオープニング映像｜忘れらんねえよ「なんもねえ」
+    // （『』常是動畫名，不算；「」後面還有字的，例如 Aimer「鬼滅の刃」遊郭編OP，「」裡多半是作品名，也不算）
+    for (const seg of t.split(SEP)) {
+      const q = seg.replace(NOISE, ' ').trim().match(/^(.+?)\s*[「“"]([^」”"]+)[」”"]$/);
+      if (q && strip(q[1]) && strip(q[2]) && !/[『』]/.test(q[1])) return { track: strip(q[2]), artist: strip(q[1]) };
+    }
     // 歌手 - 歌名 | 其他…：有分隔符號時，第一段當歌手、第二段當歌名
     const segs = t.split(SEP).map(strip).filter(Boolean);
     if (segs.length >= 2) return { track: segs[1], artist: segs[0] };
-    // 歌手「歌名」／歌手『歌名』（日本 MV 最常見）
-    const q = t.match(/^(.*?)[「『“"]([^」』”"]+)[」』”"]/);
-    if (q && strip(q[2])) return { track: strip(q[2]), artist: strip(q[1]) || artist };
+    // 歌手「歌名」／歌手『歌名』（日本 MV 最常見）。「」優先（『』常是動畫名）；結尾有「by 歌手」就用它當歌手
+    const q = t.match(/^(.*?)[「“"]([^」”"]+)[」”"]/) || t.match(/^(.*?)『([^』]+)』/);
+    const by = t.match(/(?:^|[\s」』”"])by\s+([^「」『』]+?)\s*$/i);
+    if (q && strip(q[2])) return { track: strip(q[2]), artist: (by && strip(by[1])) || strip(q[1]) || artist };
     return { track: strip(t), artist };
   }
 
@@ -255,6 +263,6 @@
     return -1;
   }
 
-  const api = { parseTitle, candidates, strip, find, findAi, rank, pick, jaRatio };
+  const api = { parseTitle, candidates, strip, find, findAi, rank, pick, jaRatio, isLong };
   if (typeof module !== 'undefined') module.exports = api; else root.LRCLIB = api;
 })(this);

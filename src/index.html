@@ -7,7 +7,7 @@
 </head>
 <body>
 <header>
-  <input id="url" placeholder="🔍 搜尋歌曲（歌名、歌手），或貼上 YouTube 網址" spellcheck="false" autocomplete="off">
+  <input id="url" placeholder="🔍 搜尋歌曲（歌名、歌手），或貼上 YouTube／YouTube Music 網址（歌曲、專輯、播放清單）" spellcheck="false" autocomplete="off">
   <button id="loadBtn" class="primary" title="打歌名就搜尋 YouTube；貼網址就直接播放">搜尋 / 載入</button>
   <div id="searchPop" hidden>
     <p id="sStatus" class="muted"></p>
@@ -20,7 +20,7 @@
 
 <main>
   <section id="left">
-    <div id="playerWrap"><div id="player"></div><div id="playerHint">在上方搜尋歌曲，或貼上 YouTube 網址</div></div>
+    <div id="playerWrap"><div id="player"></div><div id="playerHint">在上方搜尋歌曲，或貼上 YouTube／YouTube Music 網址</div></div>
     <div id="playerNotice" style="display:none"></div>
     <div id="nowLine"></div>
     <div id="controls">
@@ -85,8 +85,8 @@
     </div>
 
     <div id="find" class="panel">
-      <p class="muted">從 <b>LRCLIB</b> 免費歌詞庫找有時間軸的歌詞。載入影片時會用影片標題自動找一次，
-        很確定是同一首就直接套用；不確定就列在這裡讓你選。</p>
+      <p class="muted">從 <b>YouTube Music</b> 和 <b>LRCLIB</b> 免費歌詞庫找有時間軸的歌詞。載入影片時會自動找一次
+        （YouTube Music 認得的歌直接用它的歌名、歌手），很確定是同一首就直接套用；不確定就列在這裡讓你選。</p>
       <div class="row">
         <input id="fTrack" placeholder="歌名" spellcheck="false">
         <input id="fArtist" placeholder="歌手（可空白）" spellcheck="false">

@@ -71,6 +71,7 @@ button.on { border-color:var(--accent); color:var(--accent); }
 #fResults .tag { font-size:.75em; padding:1px 6px; border-radius:4px; margin-left:6px; background:var(--line); }
 #fResults .tag.sync { background:#2f5d3c; color:#9fe8b4; }
 #fResults .tag.nonja { background:#5d2f2f; color:#f0a8a8; }
+#fResults .tag.ytm { background:#5c1f1f; color:#ffb3b3; }
 #fResults .tag:empty { display:none; }
 #fResults .peek { color:var(--muted); font-size:.85em; margin-top:4px; white-space:pre-line; }
 
@@ -365,6 +366,7 @@ header { position:relative; z-index:20; }
   background:var(--panel); border:1px solid var(--line); border-radius:12px; box-shadow:0 16px 40px rgba(0,0,0,.55); padding:6px; z-index:30; }
 #searchPop[hidden] { display:none; }
 #sStatus { padding:6px 8px 8px; margin:0; }
+#sStatus .sImport { margin-left:8px; padding:2px 10px; font-size:.9em; }
 #sList { list-style:none; margin:0; padding:0; }
 #sList li { display:flex; gap:12px; padding:6px; border-radius:10px; cursor:pointer; align-items:flex-start; }
 #sList li.sel { background:rgba(255,255,255,.06); box-shadow:inset 0 0 0 1px var(--accent2); }
