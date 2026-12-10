@@ -5,7 +5,7 @@
 
 | 檔案 | 用途 |
 |---|---|
-| `worker.js` | 雲端小幫手：轉送歌詞（LRCLIB）、字典（Jisho）、Google 翻譯、YouTube 搜尋、翻譯文章、AI。手機瀏覽器不能直接抓別的網站，所以要它 |
+| `worker.js` | 雲端小幫手：轉送歌詞（LRCLIB、YouTube Music）、字典（Jisho）、Google 翻譯、YouTube 搜尋、翻譯文章、AI。手機瀏覽器不能直接抓別的網站，所以要它 |
 | `static/web.js` | 轉接層：把電腦版呼叫「本機伺服器」的地方改成呼叫雲端小幫手；長按歌詞＝右鍵查字典；iPhone 的全螢幕 |
 | `static/mobile.css`、`static/mobile.js` | 手機版面與操作（只在手機上啟用，電腦瀏覽器打開還是原本的樣子）：影片下方大按鈕列、底部分頁、歌曲清單與「更多」改成從下方拉出的面板、手機專用全螢幕 |
 | `static/manifest.webmanifest`、`static/sw.js`、圖示 | 加入主畫面（PWA） |
@@ -26,6 +26,8 @@
 
 ## 跟電腦版不一樣的地方
 
+- **YouTube Music**：網址、專輯／播放清單匯入、YouTube Music 歌詞都跟電腦版一樣（雲端小幫手的 `/ytm` 只轉送，資料在手機上解析）。
+  如果 YouTube 擋 Cloudflare 雲端的請求，就只會少了 YouTube Music 的結果，LRCLIB 照常可以用。
 - **YouTube 登入**：網頁版不能在程式裡登入。播放器用的是手機瀏覽器本身的 YouTube 狀態。
 - **不允許嵌入的影片**（錯誤 150 等）：電腦版會改用 YouTube 網頁播放，網頁版做不到，要換別的版本（官方 Topic 或別人上傳的）。
 - **「找網路上的中文翻譯」通常找不到**：Bing、DuckDuckGo 等搜尋引擎會擋 Cloudflare 雲端的請求。可以改用 AI 翻譯、Google 翻譯、歌詞附的中文，或自己找好翻譯後用「自己貼上翻譯」。

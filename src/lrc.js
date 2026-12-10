@@ -60,6 +60,35 @@
     return m ? m[1] : null;
   }
 
-  const api = { parse, stringify, indexAt, videoId, fmt };
+  // 看懂各種 YouTube／YouTube Music 網址 → { id（影片）, list（播放清單）, browse（專輯頁 MPREb_…）, music（是不是 music.youtube.com） }
+  // 例：music.youtube.com/watch?v=…&list=…、music.youtube.com/playlist?list=OLAK5uy_…、music.youtube.com/browse/MPREb_…、
+  //     youtu.be/…?si=…、youtube.com/shorts/…、m.youtube.com/watch?app=desktop&v=…
+  function ytLink(input) {
+    input = (input || '').trim();
+    if (/^[\w-]{11}$/.test(input)) return { id: input };
+    let u = null;
+    try { u = new URL(/^[a-z]+:\/\//i.test(input) ? input : 'https://' + input); } catch { /* 不是網址 */ }
+    if (!u || !/(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)$/i.test(u.hostname)) {
+      const id = videoId(input);
+      return id ? { id } : {};
+    }
+    const out = { music: /^music\./i.test(u.hostname) };
+    const v = u.searchParams.get('v');
+    let m;
+    if (v && /^[\w-]{11}$/.test(v)) out.id = v;
+    else if (/youtu\.be$/i.test(u.hostname) && (m = u.pathname.match(/^\/([\w-]{11})/))) out.id = m[1];
+    else if ((m = u.pathname.match(/\/(?:embed|shorts|live|v|e)\/([\w-]{11})/))) out.id = m[1];
+    const list = u.searchParams.get('list');
+    if (list && /^[\w-]{2,}$/.test(list)) out.list = list;
+    if ((m = u.pathname.match(/^\/browse\/((?:MPRE|VL)[\w-]+)/))) {
+      if (m[1].startsWith('VL')) out.list = m[1].slice(2); else out.browse = m[1];
+    }
+    return out;
+  }
+  // 能不能匯入的播放清單：一般清單（PL）、專輯（OLAK5uy_）、YouTube Music 精選（RDCLAK5uy_）可以；
+  // 自動產生的合輯（RD…）、稍後觀看（WL）、喜歡的影片（LL、LM）是每個人不同或不公開的，不行
+  const listOk = (list) => !!list && !/^(RD(?!CLAK)|WL$|LL$|LM$)/.test(list);
+
+  const api = { parse, stringify, indexAt, videoId, ytLink, listOk, fmt };
   if (typeof module !== 'undefined') module.exports = api; else root.LRC = api;
 })(this);

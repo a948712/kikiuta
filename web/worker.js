@@ -14,7 +14,7 @@ export default {
     const url = new URL(req.url);
     const p = url.pathname;
     // 只服務自己的網頁（瀏覽器一定會帶 Origin／Sec-Fetch-Site；別的網站借用會被擋）
-    const api = /^\/(lrclib\/(search|get)|jisho|zh|raw|ai\/(config|translate|dict|grammar|song))$/.test(p);
+    const api = /^\/(lrclib\/(search|get)|jisho|zh|raw|ytm|ai\/(config|translate|dict|grammar|song))$/.test(p);
     if (!api) return env.ASSETS ? env.ASSETS.fetch(req) : new Response('not found', { status: 404 });
     const site = req.headers.get('sec-fetch-site');
     const origin = req.headers.get('origin');
@@ -34,6 +34,7 @@ export default {
       if (len > 512 * 1024) return json({ error: '請求太大' }, 400);
       let body;
       try { body = await req.json(); } catch { return json({ error: '請求格式錯誤' }, 400); }
+      if (p === '/ytm') return await ytm(body || {});
       return json(await aiRoute(p, body || {}));
     } catch (err) {
       return json({ error: err.message || String(err) });
@@ -79,6 +80,24 @@ async function raw(target, yt) {
       'Cache-Control': 'no-store',
     },
   });
+}
+
+// YouTube Music 的內部介面（youtubei/v1）：手機上的 web.js 組好要送的內容（ytparse.js 的 musicPayload），
+// 這裡只轉送、不解析。只開放 next／browse／search 三種，也不帶任何登入資料。
+async function ytm({ ep, payload }) {
+  if (!/^(next|browse|search)$/.test(ep || '') || !payload || typeof payload !== 'object') return json({ error: 'bad request' }, 400);
+  const body = JSON.stringify(payload);
+  if (body.length > 8000) return json({ error: '請求太大' }, 400);
+  const r = await fetch(`https://music.youtube.com/youtubei/v1/${ep}?alt=json&prettyPrint=false`, {
+    method: 'POST', body,
+    headers: {
+      'User-Agent': BROWSER_UA, 'Content-Type': 'application/json',
+      Origin: 'https://music.youtube.com', Referer: 'https://music.youtube.com/',
+      'Accept-Language': 'ja,zh-TW;q=0.9', Cookie: 'SOCS=CAI; CONSENT=YES+1',
+    },
+    signal: AbortSignal.timeout(15000),
+  });
+  return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 
 // ============ AI（Claude / Gemini / DeepSeek，使用者自己的 API 金鑰） ============

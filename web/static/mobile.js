@@ -54,7 +54,7 @@
   header.appendChild(libBtn);
   $('#loadBtn').textContent = '🔍';
   $('#loadBtn').title = '搜尋';
-  $('#url').placeholder = '搜尋歌名、歌手，或貼 YouTube 網址';
+  $('#url').placeholder = '搜尋歌名、歌手，或貼 YouTube／YT Music 網址';
 
   // ---------------- 下拉面板（從畫面下方滑上來） ----------------
   const shade = el('div', { id: 'mShade' });
