@@ -262,6 +262,7 @@ async function musicInfo(id, call) {
 //   2. 都找不到歌名、歌手都對得上的歌，再「只用歌名」搜
 //   3. 歌名對得上的依序打開（最多 4 首），用日文介面回來的歌手名（漢字）再比一次歌手：
 //      有歌詞、歌手也對上的就用它；都對不上，就用第一首有歌詞的。翻唱、Remix、伴奏排最後。
+//   4. 還是沒有：YouTube Music 的搜尋結果每次不太一樣（有的歌只在某些地區搜得到），換「歌手 歌名」的順序再搜一次
 // 回傳格式同 musicInfo；找不到有歌詞的回 null
 const SONGS_ONLY = 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D';
 const COVER = /cover|remix|karaoke|instrumental|off\s*vocal|music\s*box|カバー|カラオケ|オルゴール|歌ってみた|翻唱|伴奏/i;
@@ -272,23 +273,33 @@ async function musicFind(track, artist, call) {
   const nameOk = (x) => { const t = mnorm(x.title); return !!t && (t === nt || t.includes(nt) || nt.includes(t)); };
   const artOk = (x) => !na || [x.artist, ...String(x.artist || '').split('、')].some(a => { const n = mnorm(a); return n && (n.includes(na) || na.includes(n)); });
   const params = decodeURIComponent(SONGS_ONLY);
-  const search = (query, tw) => call('search', musicPayload({ query: query.slice(0, 150), params }, false, tw)).then(musicSongs).catch(() => []);
-  const q = `${track} ${artist}`.trim();
-  let lists = await Promise.all([search(q), search(q, true)]);
-  if (na && !lists.some(l => l.slice(0, 10).some(x => nameOk(x) && artOk(x)))) lists = lists.concat(await Promise.all([search(track), search(track, true)]));
-  // 幾份結果交錯合併（各自的前幾名優先），只留歌名對得上的
-  const seen = new Set(), cands = [];
-  for (let i = 0; i < 20; i++) for (const l of lists) { const x = l[i]; if (x && nameOk(x) && !seen.has(x.id)) { seen.add(x.id); cands.push(x); } }
-  cands.sort((a, b) => (artOk(b) - artOk(a)) || (COVER.test(a.title) - COVER.test(b.title)));
+  const search = ([query, tw]) => call('search', musicPayload({ query: query.slice(0, 150), params }, false, tw)).then(musicSongs).catch(() => []);
+  const tried = new Set();
   let fallback = null;
-  for (const c of cands.slice(0, 4)) {
-    const info = await musicInfo(c.id, call).catch(() => null);
-    if (!info || !info.lyrics) continue;
-    if (!info.ok) Object.assign(info, { ok: true, id: c.id, title: c.title, artist: c.artist, album: c.album, length: lenSec(c.length) });
-    if (artOk(info) && !COVER.test(info.title)) return info;
-    if (!fallback) fallback = info;
-  }
-  return fallback;
+  // 幾份結果交錯合併（各自的前幾名優先），只留歌名對得上、還沒試過的；歌手對上的排前面，翻唱排後面
+  const pick = (lists) => {
+    const seen = new Set(), cands = [];
+    for (let i = 0; i < 20; i++) for (const l of lists) { const x = l[i]; if (x && nameOk(x) && !seen.has(x.id) && !tried.has(x.id)) { seen.add(x.id); cands.push(x); } }
+    return cands.sort((a, b) => (artOk(b) - artOk(a)) || (COVER.test(a.title) - COVER.test(b.title)));
+  };
+  const open = async (cands, max) => {
+    for (const c of cands.slice(0, max)) {
+      tried.add(c.id);
+      const info = await musicInfo(c.id, call).catch(() => null);
+      if (!info || !info.lyrics) continue;
+      if (!info.ok) Object.assign(info, { ok: true, id: c.id, title: c.title, artist: c.artist, album: c.album, length: lenSec(c.length) });
+      if (artOk(info) && !COVER.test(info.title)) return info;
+      if (!fallback) fallback = info;
+    }
+    return null;
+  };
+  const q = `${track} ${artist}`.trim();
+  let lists = await Promise.all([[q, false], [q, true]].map(search));
+  if (na && !lists.some(l => l.slice(0, 10).some(x => nameOk(x) && artOk(x)))) lists = lists.concat(await Promise.all([[track, false], [track, true]].map(search)));
+  const hit = await open(pick(lists), 4);
+  if (hit || !na) return hit || fallback;
+  const again = await Promise.all([[`${artist} ${track}`, false], [`${artist} ${track}`, true], [q, true]].map(search));
+  return (await open(pick(again), 3)) || fallback;
 }
 // 播放清單（list=PL…、OLAK5uy_…（專輯）、RDCLAK5uy_…）或專輯頁（browse/MPREb_…）→ { title, items, why }
 async function musicPlaylist({ list, browse }, call) {
