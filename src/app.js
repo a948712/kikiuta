@@ -807,8 +807,9 @@ function ytmGet(path) {
 }
 const ytmInfo = (id) => ytmGet('/yt/music/info?id=' + encodeURIComponent(id));
 const ytmFind = (track, artist) => ytmGet('/yt/music/find?' + new URLSearchParams({ track: track || '', artist: artist || '' }));
-// YouTube Music 認得這首歌（歌曲或官方 MV），歌名歌手就不用從影片標題猜
-const ytmClean = (m) => !!(m && m.title && m.artist && /^(ATV|OMV|OFFICIAL_SOURCE_MUSIC)$/.test(m.type || ''));
+// YouTube Music 認得這首歌（歌曲或官方 MV），歌名歌手就不用從影片標題猜。
+// 但官方上傳的動畫 OP、宣傳影片等，YouTube Music 給的「歌名」常常還是整串影片標題（括號、｜、「」很多）：這種還是交給 AI 認
+const ytmClean = (m) => !!(m && m.title && m.artist && /^(ATV|OMV|OFFICIAL_SOURCE_MUSIC)$/.test(m.type || '') && !LRCLIB.isLong(m.title));
 // 換成跟 LRCLIB 結果一樣的格式，才能放在同一個清單排序、套用
 function ytmEntry(m) {
   const ly = m.lyrics || {};
@@ -873,6 +874,8 @@ async function autoFind(title, author, duration) {
     $('#fTrack').value = want.track; $('#fArtist').value = want.artist;
     if (guessed) setInfo({ track: want.track, artist: want.artist });
   }
+  // AI 認出歌名歌手後，「只用歌名」找到的比較多（例如 LRCLIB 上歌手寫成羅馬拼音）：歌手欄留空，跟實際用的搜尋方式一樣
+  if (list.ai && list.ai.used === 'title') $('#fArtist').value = '';
   const i = LRCLIB.pick(list, want);
   if (i >= 0) applyFound(i, true);
   else if (list.length) $('#nowLine').textContent = `找到 ${list.length} 筆可能的歌詞，到「找歌詞」分頁選一個。`;
@@ -900,7 +903,7 @@ async function runFind(want, song) {
   $('#fResults').innerHTML = '';
   let aiNote = '';
   const id = videoId;
-  const ytmP = ytmCands(id, want);       // 跟 LRCLIB 同時找
+  if (id) ytmInfo(id);                   // 這部影片自己的 YouTube Music 歌詞：跟 LRCLIB 同時問
   let lrcErr = null;
   try {
     findResults = song ? await LRCLIB.findAi(song, want) : await LRCLIB.find(want);
@@ -918,7 +921,10 @@ async function runFind(want, song) {
     findResults = []; lrcErr = err;
   }
   // 加上 YouTube Music 的歌詞（放前面：排序條件都一樣時 YouTube Music 優先，因為它就是這部影片／這首歌的歌詞）
-  const extra = await ytmP;
+  // 找歌曲版用 LRCLIB 選中的那組歌名歌手（長標題拆出來最像的那組，或 AI 認出來的）
+  if (id === videoId) status.textContent = '🎵 在 YouTube Music 找歌詞…';
+  const w0 = findResults.want || want;
+  const extra = await ytmCands(id, { track: w0.track, artist: w0.artist });
   if (id !== videoId) return null;
   if (extra.length) {
     const w = findResults.want || want;

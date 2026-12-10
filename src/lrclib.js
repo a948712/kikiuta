@@ -255,6 +255,6 @@
     return -1;
   }
 
-  const api = { parseTitle, candidates, strip, find, findAi, rank, pick, jaRatio };
+  const api = { parseTitle, candidates, strip, find, findAi, rank, pick, jaRatio, isLong };
   if (typeof module !== 'undefined') module.exports = api; else root.LRCLIB = api;
 })(this);

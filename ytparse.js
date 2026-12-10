@@ -113,10 +113,12 @@ const isPremium = (html) => /"iconType"\s*:\s*"YOUTUBE_PREMIUM(_STANDALONE)?_LOG
 
 const ymd = () => new Date().toISOString().slice(0, 10).replace(/-/g, '');
 // 送出的內容：WEB_REMIX＝網頁版 YouTube Music；ANDROID_MUSIC＝手機 App（只有它會給歌詞時間軸）
-function musicPayload(body, mobile) {
+// 平常用日文介面（歌名、歌手是日文原名）；tw＝台灣中文介面，搜尋結果不一樣，有些歌只有這樣才搜得到
+function musicPayload(body, mobile, tw) {
+  const loc = tw ? { hl: 'zh-TW', gl: 'TW' } : { hl: 'ja', gl: 'JP' };
   const client = mobile
-    ? { clientName: 'ANDROID_MUSIC', clientVersion: '7.21.50', hl: 'ja', gl: 'JP' }
-    : { clientName: 'WEB_REMIX', clientVersion: `1.${ymd()}.01.00`, hl: 'ja', gl: 'JP' };
+    ? { clientName: 'ANDROID_MUSIC', clientVersion: '7.21.50', ...loc }
+    : { clientName: 'WEB_REMIX', clientVersion: `1.${ymd()}.01.00`, ...loc };
   return { context: { client, user: {} }, ...body };
 }
 
@@ -255,19 +257,38 @@ async function musicInfo(id, call) {
   return v;
 }
 // 用歌名＋歌手在 YouTube Music 找「歌曲」版本，拿它的歌詞（MV、翻唱影片通常沒有時間軸歌詞，歌曲版才有）
+// 找法（跟 LRCLIB 的「歌名＋歌手」／「只用歌名」比較同一個想法）：
+//   1. 「歌名 歌手」用日文、台灣中文兩種介面各搜一次（搜尋結果不一樣；中文介面的歌手名常是羅馬拼音，例如 Wasureranneyo）
+//   2. 都找不到歌名、歌手都對得上的歌，再「只用歌名」搜
+//   3. 歌名對得上的依序打開（最多 4 首），用日文介面回來的歌手名（漢字）再比一次歌手：
+//      有歌詞、歌手也對上的就用它；都對不上，就用第一首有歌詞的。翻唱、Remix、伴奏排最後。
+// 回傳格式同 musicInfo；找不到有歌詞的回 null
 const SONGS_ONLY = 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D';
+const COVER = /cover|remix|karaoke|instrumental|off\s*vocal|music\s*box|カバー|カラオケ|オルゴール|歌ってみた|翻唱|伴奏/i;
 async function musicFind(track, artist, call) {
   track = String(track || '').trim(); artist = String(artist || '').trim();
   if (!mnorm(track)) return null;
-  const list = musicSongs(await call('search', musicPayload({ query: `${track} ${artist}`.trim().slice(0, 150), params: decodeURIComponent(SONGS_ONLY) })));
   const nt = mnorm(track), na = mnorm(artist);
-  const nameOk = (x) => { const t = mnorm(x.title); return t && (t === nt || t.includes(nt) || nt.includes(t)); };
-  const artOk = (x) => !na || [x.artist, ...String(x.artist).split('、')].some(a => { const n = mnorm(a); return n && (n.includes(na) || na.includes(n)); });
-  const song = list.slice(0, 10).find(x => nameOk(x) && artOk(x)) || (!na ? null : list.slice(0, 5).find(x => mnorm(x.title) === nt));
-  if (!song) return null;
-  const info = await musicInfo(song.id, call);
-  if (!info.ok) Object.assign(info, { ok: true, id: song.id, title: song.title, artist: song.artist, album: song.album, length: lenSec(song.length) });
-  return info;
+  const nameOk = (x) => { const t = mnorm(x.title); return !!t && (t === nt || t.includes(nt) || nt.includes(t)); };
+  const artOk = (x) => !na || [x.artist, ...String(x.artist || '').split('、')].some(a => { const n = mnorm(a); return n && (n.includes(na) || na.includes(n)); });
+  const params = decodeURIComponent(SONGS_ONLY);
+  const search = (query, tw) => call('search', musicPayload({ query: query.slice(0, 150), params }, false, tw)).then(musicSongs).catch(() => []);
+  const q = `${track} ${artist}`.trim();
+  let lists = await Promise.all([search(q), search(q, true)]);
+  if (na && !lists.some(l => l.slice(0, 10).some(x => nameOk(x) && artOk(x)))) lists = lists.concat(await Promise.all([search(track), search(track, true)]));
+  // 幾份結果交錯合併（各自的前幾名優先），只留歌名對得上的
+  const seen = new Set(), cands = [];
+  for (let i = 0; i < 20; i++) for (const l of lists) { const x = l[i]; if (x && nameOk(x) && !seen.has(x.id)) { seen.add(x.id); cands.push(x); } }
+  cands.sort((a, b) => (artOk(b) - artOk(a)) || (COVER.test(a.title) - COVER.test(b.title)));
+  let fallback = null;
+  for (const c of cands.slice(0, 4)) {
+    const info = await musicInfo(c.id, call).catch(() => null);
+    if (!info || !info.lyrics) continue;
+    if (!info.ok) Object.assign(info, { ok: true, id: c.id, title: c.title, artist: c.artist, album: c.album, length: lenSec(c.length) });
+    if (artOk(info) && !COVER.test(info.title)) return info;
+    if (!fallback) fallback = info;
+  }
+  return fallback;
 }
 // 播放清單（list=PL…、OLAK5uy_…（專輯）、RDCLAK5uy_…）或專輯頁（browse/MPREb_…）→ { title, items, why }
 async function musicPlaylist({ list, browse }, call) {
