@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>Kikiuta 聴き歌</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header>
+  <span class="logo" lang="ja">聴</span>
+  <div id="song"><b id="sTitle">Kikiuta 聴き歌</b><span id="sSub">打開 YouTube 或 YouTube Music 的影片</span></div>
+</header>
+<nav>
+  <button data-tab="lyrics" class="on">歌詞</button>
+  <button data-tab="find" id="findTab">找歌詞</button>
+  <button data-tab="vocab" id="vocabTab">單字本</button>
+  <button data-tab="settings">⚙ 設定</button>
+</nav>
+
+<section id="lyrics" class="tab on">
+  <div class="bar">
+    <span class="lbl">時間</span>
+    <button data-off="-0.5">−0.5</button><button data-off="-0.1">−0.1</button>
+    <b id="offVal">0.0</b>
+    <button data-off="0.1">+0.1</button><button data-off="0.5">+0.5</button>
+    <button id="tapSync" title="按下後，在某一行開始唱的瞬間點那一行，整首歌詞就對準了">⏱ 對時</button>
+  </div>
+  <div class="bar">
+    <button id="zhBtn" title="在歌詞下面顯示中文翻譯">中文</button>
+    <button id="furiBtn" title="振假名">振假名</button>
+    <select id="rate" title="播放速度"><option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option></select>
+    <button id="ovBtn" title="在影片上顯示字幕">影片字幕</button>
+    <button id="aiZhBtn" title="用 AI 重新翻譯整首（歌詞的故事、語氣會比較通順）" hidden>🤖 AI 翻譯</button>
+  </div>
+  <p id="msg" class="muted"></p>
+  <ol id="list" lang="ja"></ol>
+</section>
+
+<section id="find" class="tab">
+  <div class="row"><input id="fTrack" placeholder="歌名"><input id="fArtist" placeholder="歌手（可空白）"></div>
+  <div class="row"><button id="fGo" class="primary">搜尋歌詞</button><span id="fStatus" class="muted"></span></div>
+  <ol id="fList"></ol>
+  <details id="pasteBox">
+    <summary>自己貼上歌詞（LRC 或純文字）</summary>
+    <textarea id="paste" rows="10" placeholder="[00:12.34]歌詞……&#10;沒有時間的純文字也可以，之後用「⏱ 對時」"></textarea>
+    <button id="pasteGo">套用</button>
+  </details>
+</section>
+
+<section id="vocab" class="tab">
+  <div class="row"><input id="vSearch" placeholder="搜尋單字本"><button id="vExport" title="匯出 Anki 可以匯入的 CSV">匯出 Anki</button></div>
+  <p id="vInfo" class="muted"></p>
+  <ol id="vList"></ol>
+</section>
+
+<section id="settings" class="tab">
+  <h3>影片上的字幕</h3>
+  <label><input type="checkbox" data-cfg="overlay"> 在影片上顯示字幕</label>
+  <label><input type="checkbox" data-cfg="ovFuri"> 字幕顯示振假名</label>
+  <label><input type="checkbox" data-cfg="ovZh"> 字幕顯示中文翻譯</label>
+  <label><input type="checkbox" data-cfg="jlptSub"> 字幕標 JLPT 顏色</label>
+  <label class="rng">字幕大小 <input type="range" min="16" max="60" step="2" data-cfg="subSize"></label>
+  <label class="rng">字幕背景 <input type="range" min="0" max="90" step="10" data-cfg="subBg"></label>
+  <label><input type="checkbox" data-cfg="pauseOnLookup"> 查字典時暫停影片</label>
+  <p class="muted">這些在影片播放器右下的「聴」按鈕裡也能調。字幕可以用左邊的 ⋮⋮ 上下拖曳，全螢幕也看得到。</p>
+  <h3>歌詞串</h3>
+  <label><input type="checkbox" data-cfg="listFuri"> 振假名</label>
+  <label><input type="checkbox" data-cfg="listZh"> 中文翻譯</label>
+  <label><input type="checkbox" data-cfg="jlptList"> 標 JLPT 顏色</label>
+  <label>JLPT 標哪些 <select data-cfg="jlptMode"><option value="all">N5～N1 全部</option><option value="n4">N4～N1</option><option value="n3">N3～N1</option></select></label>
+  <p class="legend"><span class="jl5">N5</span> <span class="jl4">N4</span> <span class="jl3">N3</span> <span class="jl2">N2</span> <span class="jl1">N1</span>（單字表僅供參考）</p>
+  <h3>AI（自己填 API 金鑰）</h3>
+  <label>使用 <select id="aiProv"><option value="gemini">Gemini（有免費額度）</option><option value="deepseek">DeepSeek（很便宜）</option><option value="claude">Claude</option></select></label>
+  <div class="row"><input id="aiKey" type="password" autocomplete="off" placeholder="貼上 API 金鑰"><button id="aiSave">儲存</button><button id="aiDel" title="刪除這把金鑰">刪除</button></div>
+  <label>模型 <select id="aiModel"></select></label>
+  <p id="aiState" class="muted"></p>
+  <label><input type="checkbox" data-cfg="aiSong"> AI 從影片標題認出歌名、歌手（找歌詞更準）</label>
+  <label><input type="checkbox" data-cfg="zhAi"> 中文翻譯優先用 AI（沒有才用 Google）</label>
+  <label><input type="checkbox" data-cfg="dictAi"> 查字典時請 AI 依照這句歌詞校驗</label>
+  <p class="muted">有金鑰後，歌詞每一行右邊會出現「文」按鈕：AI 文法解說。取得金鑰：<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Gemini</a>、<a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">DeepSeek</a>、<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Claude</a>。金鑰只存在這個瀏覽器，只會送到那家 AI 公司。</p>
+  <h3>其他</h3>
+  <label><input type="checkbox" data-cfg="autoFind"> 換歌時自動找歌詞</label>
+  <label><input type="checkbox" data-cfg="dictZh"> 字典顯示中文（Google 翻譯）</label>
+  <div class="row"><button id="bkExport">備份全部資料</button><button id="bkImport">還原備份</button><input type="file" id="bkFile" accept=".json" hidden></div>
+  <p class="muted">歌詞來源：YouTube Music、<a href="https://lrclib.net" target="_blank" rel="noopener">LRCLIB</a>。字典：Jisho／Jotoba（JMdict）。不會擋 YouTube 廣告，廣告時字幕會先藏起來。</p>
+</section>
+
+<div id="dict" hidden>
+  <div class="dh"><b id="dWord"></b><span id="dRead"></span><span class="sp"></span><button id="dAdd">＋單字本</button><button id="dClose">✕</button></div>
+  <div id="dMorph" class="muted"></div>
+  <div id="dAi" class="kk-ai" hidden></div>
+  <div id="dBody"></div>
+</div>
+
+<script src="lib/lrc.js"></script>
+<script src="lib/lyricclean.js"></script>
+<script src="lib/furigana.js"></script>
+<script src="lib/jlpt.js"></script>
+<script src="lib/kuromoji/build/kuromoji.js"></script>
+<script src="dictview.js"></script>
+<script src="engine.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>
