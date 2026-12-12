@@ -1,6 +1,6 @@
 {
   "name": "kikiuta-extension",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Kikiuta 聴き歌 瀏覽器擴充功能（Edge／Chrome／Firefox）",
   "scripts": {

@@ -7,7 +7,7 @@
 </head>
 <body>
 <header>
-  <img src="icons/icon-32.png" alt="" width="22" height="22">
+  <span class="logo" lang="ja">聴</span>
   <div id="song"><b id="sTitle">Kikiuta 聴き歌</b><span id="sSub">打開 YouTube 或 YouTube Music 的影片</span></div>
 </header>
 <nav>
@@ -33,7 +33,7 @@
     <button id="aiZhBtn" title="用 AI 重新翻譯整首（歌詞的故事、語氣會比較通順）" hidden>🤖 AI 翻譯</button>
   </div>
   <p id="msg" class="muted"></p>
-  <ol id="list"></ol>
+  <ol id="list" lang="ja"></ol>
 </section>
 
 <section id="find" class="tab">
@@ -59,9 +59,10 @@
   <label><input type="checkbox" data-cfg="ovFuri"> 字幕顯示振假名</label>
   <label><input type="checkbox" data-cfg="ovZh"> 字幕顯示中文翻譯</label>
   <label><input type="checkbox" data-cfg="jlptSub"> 字幕標 JLPT 顏色</label>
-  <label class="rng">字幕大小 <input type="range" min="16" max="56" data-cfg="subSize"></label>
+  <label class="rng">字幕大小 <input type="range" min="16" max="60" step="2" data-cfg="subSize"></label>
+  <label class="rng">字幕背景 <input type="range" min="0" max="90" step="10" data-cfg="subBg"></label>
   <label><input type="checkbox" data-cfg="pauseOnLookup"> 查字典時暫停影片</label>
-  <p class="muted">字幕可以用左邊的 ⇕ 上下拖曳。全螢幕也看得到。</p>
+  <p class="muted">這些在影片播放器右下的「聴」按鈕裡也能調。字幕可以用左邊的 ⋮⋮ 上下拖曳，全螢幕也看得到。</p>
   <h3>歌詞串</h3>
   <label><input type="checkbox" data-cfg="listFuri"> 振假名</label>
   <label><input type="checkbox" data-cfg="listZh"> 中文翻譯</label>
@@ -97,6 +98,7 @@
 <script src="lib/jlpt.js"></script>
 <script src="lib/kuromoji/build/kuromoji.js"></script>
 <script src="dictview.js"></script>
+<script src="engine.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

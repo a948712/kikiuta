@@ -26,13 +26,14 @@ function manifest(target) {
     version: pkg.version,
     description: '在 YouTube／YouTube Music 上看同步日文歌詞：振假名、點字查字典、單字本、中文翻譯、JLPT 顏色。',
     icons,
-    action: { default_title: 'Kikiuta 聴き歌：打開歌詞側邊欄', default_icon: icons },
+    action: { default_title: 'Kikiuta 聴き歌：完整面板（歌詞串、單字本、設定）', default_icon: icons },
     permissions: ['storage', 'unlimitedStorage', 'scripting', 'declarativeNetRequestWithHostAccess'],
     host_permissions: HOSTS,
-    content_scripts: [{ matches: PAGES, js: ['dictview.js', 'content.js'], run_at: 'document_idle' }],
+    content_scripts: [{ matches: PAGES, js: ['dictview.js', 'engine.js', 'content.js'], run_at: 'document_idle' }],
   };
   if (target === 'firefox') {
-    m.background = { scripts: ['lib/lrclib.js', 'lib/ytparse.js', 'lib/ai.js', 'api.js', 'background.js'] };
+    m.background = { scripts: ['lib/lrc.js', 'lib/lyricclean.js', 'lib/furigana.js', 'lib/jlpt.js', 'lib/kuromoji/build/kuromoji.js',
+      'lib/lrclib.js', 'lib/ytparse.js', 'lib/ai.js', 'api.js', 'engine.js', 'background.js'] };
     m.sidebar_action = { default_panel: 'panel.html', default_title: 'Kikiuta 聴き歌', default_icon: icons, open_at_install: false };
     m.browser_specific_settings = { gecko: { id: 'kikiuta@a948712.github.io', strict_min_version: '128.0', data_collection_permissions: { required: ['none'] } } };
   } else {
@@ -65,7 +66,11 @@ for (const target of TARGETS) {
   // 桌面版共用的程式（不修改，直接複製）
   const LIB = path.join(OUT, 'lib');
   fs.mkdirSync(LIB, { recursive: true });
-  for (const f of ['lrc.js', 'lrclib.js', 'lyricclean.js', 'furigana.js', 'jlpt.js']) fs.copyFileSync(path.join(ROOT, 'src', f), path.join(LIB, f));
+  for (const f of ['lrc.js', 'lrclib.js', 'lyricclean.js', 'furigana.js']) fs.copyFileSync(path.join(ROOT, 'src', f), path.join(LIB, f));
+  // JLPT 單字表寫的是 window.JLPT；背景程式（service worker）沒有 window，改成 self（網頁裡 self 就是 window）
+  const jl = fs.readFileSync(path.join(ROOT, 'src', 'jlpt.js'), 'utf8');
+  if (!jl.includes('window.JLPT =')) { console.error('src/jlpt.js 的格式變了，找不到 window.JLPT'); process.exit(1); }
+  fs.writeFileSync(path.join(LIB, 'jlpt.js'), jl.replace('window.JLPT =', 'self.JLPT ='));
   // YouTube 資料解析（桌面版在 main.js 用 require）：包成全域 YTParse
   const yt = fs.readFileSync(path.join(ROOT, 'ytparse.js'), 'utf8');
   fs.writeFileSync(path.join(LIB, 'ytparse.js'), `(() => { const module = { exports: {} };\n${yt}\nself.YTParse = module.exports; })();\n`);

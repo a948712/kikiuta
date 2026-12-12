@@ -1,6 +1,7 @@
-/* Kikiuta 擴充功能的側邊欄：找歌詞、斷詞與振假名、歌詞串、查字典、單字本、設定。
- * 影片頁上的 content.js 回報播放時間；這裡做好的字幕存到 storage 'ov:<影片ID>' 給 content.js 疊在影片上。 */
-/* global LRC, LyricClean, Furigana, kuromoji, KikiutaDict */
+/* Kikiuta 擴充功能的「完整面板」（側邊欄）：歌詞串、找歌詞／自己貼歌詞、對時、AI 文法、查字典、單字本、設定。
+ * 平常不用開：找歌詞、振假名由背景程式做（engine.js），影片上的「聴」按鈕就能調大部分設定。
+ * 影片頁上的 content.js 回報播放時間；這裡改過的歌詞（對時、貼上）重新做成字幕存到 storage 'ov:<影片ID>'。 */
+/* global LRC, kuromoji, KikiutaDict, KikiutaEngine */
 (() => {
   'use strict';
   const B = typeof browser !== 'undefined' ? browser : chrome;
@@ -16,9 +17,7 @@
   };
 
   // ---------- 設定 ----------
-  const DEF = { overlay: true, ovZh: false, ovFuri: true, subSize: 30, subY: 12, pauseOnLookup: true, dictZh: true,
-    listFuri: true, listZh: false, jlptList: false, jlptSub: false, jlptMode: 'all', autoFind: true,
-    aiSong: true, zhAi: true, dictAi: true };
+  const DEF = KikiutaEngine.DEF_CFG;
   let aiOn = false;                 // 有沒有填好 AI 金鑰（background.js 存在 storage 'aiOn'）
   let cfg = { ...DEF };
 
@@ -37,31 +36,12 @@
       tokenizer = tk; res(tk);
     });
   });
-  const JL_SKIP_POS = new Set(['助詞', '助動詞', '記号', '接頭詞', 'フィラー', 'その他', '感動詞']);
-  const JL_SKIP_DETAIL = new Set(['非自立', '接尾', '数', '代名詞', '固有名詞']);
-  const isKana = (s) => /^[ぁ-ゖァ-ヺー]+$/.test(s);
-  function jlptOf(t) {
-    if (!window.JLPT || JL_SKIP_POS.has(t.pos) || JL_SKIP_DETAIL.has(t.pos_detail_1)) return 0;
-    const base = t.basic_form && t.basic_form !== '*' ? t.basic_form : t.surface_form;
-    if (base.length < 2 && isKana(base)) return 0;
-    let n = JLPT.W[base] || JLPT.W[t.surface_form] || 0;
-    if (!n && isKana(base)) n = JLPT.K[Furigana.toHira(base)] || 0;
-    return n;
-  }
-  const jlShown = (n) => n && (cfg.jlptMode === 'all' || (cfg.jlptMode === 'n4' && n <= 4) || (cfg.jlptMode === 'n3' && n <= 3));
-  // 一行 → HTML：每個詞一個 <span class="w">（點了查字典），漢字加 <ruby>
-  function lineHtml(text, jl) {
+  // 一行 → HTML（每個詞一個 <span class="w">、漢字加 <ruby>、JLPT 等級 class；要不要上色由 CSS 決定）
+  const htmlCache = new Map();
+  function lineHtml(text) {
     if (!tokenizer || !text) return esc(text);
-    let out = '';
-    for (const t of tokenizer.tokenize(text)) {
-      const reading = t.reading && t.reading !== '*' ? t.reading : '';
-      const inner = Furigana.align(t.surface_form, reading)
-        .map(s => s.ruby ? `<ruby>${esc(s.text)}<rt>${esc(s.ruby)}</rt></ruby>` : esc(s.text)).join('');
-      if (t.pos === '記号' || !t.surface_form.trim()) { out += inner; continue; }
-      const basic = t.basic_form && t.basic_form !== '*' ? t.basic_form : t.surface_form;
-      const n = jl ? jlptOf(t) : 0;
-      out += `<span class="w${jlShown(n) ? ' jl' + n : ''}" data-b="${esc(basic)}" data-s="${esc(t.surface_form)}" data-r="${esc(Furigana.toHira(reading))}" data-p="${esc(t.pos)}">${inner}</span>`;
-    }
+    let out = htmlCache.get(text);
+    if (out === undefined) { out = KikiutaEngine.lineHtml(tokenizer, text); htmlCache.set(text, out); }
     return out;
   }
 
@@ -98,7 +78,7 @@
   }
   async function inject(id) {
     try {
-      await B.scripting.executeScript({ target: { tabId: id }, files: ['dictview.js', 'content.js'] });
+      await B.scripting.executeScript({ target: { tabId: id }, files: ['dictview.js', 'engine.js', 'content.js'] });
       connect(true);
     } catch (err) { $('#msg').textContent = '無法連到這個分頁，重新整理 YouTube 頁面試試。'; }
   }
@@ -121,143 +101,123 @@
   }
 
   // ---------- 換影片 ----------
-  let findTimer = null;
+  let mySaved = 0;                  // 自己存的版本（storage 有變動時分辨是不是別人改的）
   async function onVideo(m) {
     if (!m.id) { video = null; showIdle(); return; }
     const same = video && video.id === m.id;
     video = m;
-    if (same) { if (song) return; maybeFind(); return; }
-    cur = -2; lines = []; song = null; renderList();
+    if (same) { if (!song) $('#sTitle').textContent = m.title || m.id; return; }
+    cur = -2; lines = []; song = null; results = []; renderList();
     $('#sTitle').textContent = m.title || m.id;
     $('#sSub').textContent = m.author || '';
-    $('#fList').innerHTML = ''; $('#fStatus').textContent = '';
-    const saved = await get('song:' + m.id, null);
-    if (video.id !== m.id) return;
-    if (saved) { song = saved; await useSong(); return; }
+    $('#fList').replaceChildren(); $('#fStatus').textContent = ''; $('#findTab').textContent = '找歌詞';
     $('#fTrack').value = ''; $('#fArtist').value = '';
-    $('#msg').textContent = cfg.autoFind ? '' : '這首還沒有歌詞，到「找歌詞」搜尋。';
-    maybeFind();
+    $('#msg').textContent = '';
+    const saved = await get('song:' + m.id, null);
+    if (!video || video.id !== m.id) return;
+    if (saved && Array.isArray(saved.lines)) await loadSong(saved);
+    else $('#msg').textContent = cfg.autoFind ? '🔍 正在找歌詞…（找到會自動出現）' : '這首還沒有歌詞，到「找歌詞」搜尋。';
+    await showLastFound(!song);
   }
-  // 等影片時長知道了再找（自動套用時要比對時長），最多等 2 秒
-  function maybeFind() {
-    if (!cfg.autoFind || !video || song || autoDone === video.id) return;
-    clearTimeout(findTimer);
-    if (video.duration > 0) { autoFind(); return; }
-    findTimer = setTimeout(autoFind, 2000);
-  }
-  let autoDone = null;
-  async function autoFind() {
-    if (!video || song || autoDone === video.id) return;
-    autoDone = video.id;
-    await runFind({ id: video.id, title: video.title, author: video.author, duration: video.duration }, true);
+  // 找歌詞由影片頁（content.js）請背景程式做，結果存在 storage：這裡只要跟著顯示
+  // 背景程式上次找到的結果（同一部影片才顯示）
+  async function showLastFound(tell) {
+    const lf = await get('lastFound', null);
+    if (!video || !lf || lf.id !== video.id || !Array.isArray(lf.results)) return;
+    if (tell && !song && lf.pick < 0) $('#msg').textContent = lf.results.length ? `找到 ${lf.results.length} 份可能的歌詞，到「找歌詞」選一個。` : '沒有自動找到歌詞，到「找歌詞」換個關鍵字，或自己貼上。';
+    results = lf.results.map(KikiutaEngine.brief);
+    if (lf.want) { $('#fTrack').value = lf.want.track || ''; $('#fArtist').value = lf.want.artist || ''; }
+    renderResults(lf.applied ?? -1);
+    $('#findTab').textContent = results.length ? `找歌詞 (${results.length})` : '找歌詞';
+    if (!$('#fStatus').textContent) $('#fStatus').textContent = results.length ? `找到 ${results.length} 筆，點一筆套用。綠色「同步」代表有時間軸。` : '';
   }
 
-  // ---------- 找歌詞 ----------
+  // ---------- 找歌詞（背景程式搜尋，這裡只顯示） ----------
   let results = [];
-  async function runFind(args, auto) {
-    const id = video && video.id;
-    $('#fStatus').textContent = '搜尋中（YouTube Music、LRCLIB）…';
-    if (auto) $('#msg').textContent = '🔍 正在找歌詞…';
-    $('#fList').innerHTML = '';
+  async function runFind(args) {
+    if (!video) return;
+    const id = video.id;
+    $('#fStatus').textContent = cfg.aiSong && aiOn && !args ? '🤖 AI 正在從影片標題認出歌名、歌手，再搜尋…' : '搜尋中（YouTube Music、LRCLIB）…';
+    $('#fList').replaceChildren();
     let r;
-    if (cfg.aiSong && aiOn && !args.track) $('#fStatus').textContent = '🤖 AI 正在從影片標題認出歌名、歌手，再搜尋…';
-    try { r = await api('api:find', { args, aiSong: cfg.aiSong && aiOn }); }
-    catch (err) { $('#fStatus').textContent = '搜尋失敗：' + err.message; if (auto) $('#msg').textContent = '找歌詞失敗：' + err.message; return; }
+    try { r = await api('eng:find', { video, args }); }
+    catch (err) { $('#fStatus').textContent = '搜尋失敗：' + err.message; return; }
     if (!video || video.id !== id) return;
     results = r.results;
     $('#fTrack').value = r.want.track; $('#fArtist').value = r.want.artist;
     renderResults(-1);
-    const ytmN = results.filter(x => x.src === 'ytm').length;
+    const ytmN = results.filter(x => x.ytm).length;
     $('#fStatus').textContent = (r.note ? r.note + ' ' : '') + (r.error ? `LRCLIB 連不上（${r.error}）` : results.length
       ? `找到 ${results.length} 筆${ytmN ? `（${ytmN} 筆來自 YouTube Music）` : ''}，點一筆套用。綠色「同步」代表有時間軸。` : '沒找到。試試只填歌名、改用日文原名，或在下面自己貼歌詞。');
     $('#findTab').textContent = results.length ? `找歌詞 (${results.length})` : '找歌詞';
-    if (auto) {
-      if (r.pick >= 0) apply(r.pick, true);
-      else {
-        $('#msg').textContent = results.length ? `找到 ${results.length} 筆可能的歌詞，到「找歌詞」選一個。` : '沒有自動找到歌詞，到「找歌詞」換個關鍵字，或自己貼上。';
-        if (results.length) tab('find');
-      }
-    }
   }
   const mmss = (s) => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   function renderResults(applied) {
-    const ol = $('#fList'); ol.innerHTML = '';
-    results.forEach((r, i) => {
+    const ol = $('#fList');
+    ol.replaceChildren(...results.map((r, k) => {
       const li = document.createElement('li');
-      if (i === applied) li.className = 'applied';
+      if (r.i === applied) li.className = 'applied';
       const diff = r.diff === null || r.diff === undefined ? '' : r.diff === 0 ? '（時長相同）' : `（差 ${r.diff} 秒）`;
-      li.innerHTML = `<b>${esc(r.trackName || '?')}</b> <span class="meta">${esc(r.artistName || '')}${r.albumName ? ' · ' + esc(r.albumName) : ''} · ${mmss(r.duration)}${diff}</span>
-        <span class="tags">${r.src === 'ytm' ? '<span class="tag ytm">YT Music</span>' : ''}${r.syncedLyrics ? '<span class="tag sync">同步</span>' : '<span class="tag">純文字</span>'}${r.ja ? '' : '<span class="tag">非日文?</span>'}</span>
-        <div class="prev">${esc(String(r.plainLyrics || r.syncedLyrics || '').replace(/\[[^\]]*\]/g, '').split('\n').filter(Boolean).slice(0, 2).join(' / '))}</div>`;
-      li.onclick = () => apply(i, false);
-      ol.appendChild(li);
-    });
+      li.innerHTML = `<b>${esc(r.track || '?')}</b> <span class="meta">${esc(r.artist)}${r.album ? ' · ' + esc(r.album) : ''} · ${mmss(r.duration)}${diff}</span>
+        <span class="tags">${r.ytm ? '<span class="tag ytm">YT Music</span>' : ''}${r.synced ? '<span class="tag sync">同步</span>' : '<span class="tag">純文字</span>'}${r.ja ? '' : '<span class="tag">非日文?</span>'}</span>
+        <div class="prev">${esc(r.prev)}</div>`;
+      li.onclick = () => apply(k);
+      return li;
+    }));
   }
-  async function apply(i, auto) {
-    const r = results[i]; if (!r || !video) return;
-    song = { lrc: r.syncedLyrics || r.plainLyrics || '', track: r.trackName || '', artist: r.artistName || '',
-      src: r.src === 'ytm' ? 'YouTube Music' + (r.ytmSource ? `（${r.ytmSource}）` : '') : 'LRCLIB', offset: 0, zh: null };
-    renderResults(i);
-    await useSong(true);
-    $('#msg').textContent = `${auto ? '已自動套用' : '已套用'}：${song.track}${song.artist ? ' / ' + song.artist : ''}（${song.src}）`;
-    if (!auto) tab('lyrics');
+  async function apply(k) {
+    const r = results[k]; if (!r || !video) return;
+    const id = video.id;
+    try { await api('eng:apply', { id, index: r.i }); }
+    catch (err) { $('#fStatus').textContent = '套用失敗：' + err.message; return; }
+    if (!video || video.id !== id) return;
+    renderResults(r.i);
+    const saved = await get('song:' + id, null);
+    if (saved) await loadSong(saved);
+    $('#msg').textContent = `已套用：${song.track}${song.artist ? ' / ' + song.artist : ''}（${song.src}）` + (r.synced ? '' : '。這份沒有時間：按「⏱ 對時」後，在每一行開始唱時點那一行。');
+    tab('lyrics');
   }
   $('#fGo').onclick = () => {
     if (!video) return;
     const track = $('#fTrack').value.trim();
-    runFind(track ? { id: video.id, track, artist: $('#fArtist').value.trim(), duration: video.duration }
-      : { id: video.id, title: video.title, author: video.author, duration: video.duration }, false);
+    runFind(track ? { track, artist: $('#fArtist').value.trim() } : null);
   };
   $('#fTrack').onkeydown = $('#fArtist').onkeydown = (e) => { if (e.key === 'Enter') $('#fGo').click(); };
   $('#pasteGo').onclick = async () => {
     const text = $('#paste').value.trim();
     if (!text || !video) return;
-    song = { lrc: text, track: video.title, artist: video.author, src: '自己貼上', offset: 0, zh: null };
-    await useSong(true);
+    song = KikiutaEngine.prepare({ lrc: text, track: video.title, artist: video.author, src: '自己貼上', offset: 0, zh: null });
+    await loadSong(song, true);
     $('#paste').value = '';
     $('#msg').textContent = LRC.parse(text).some(l => l.time !== null) ? '已套用貼上的歌詞。' : '已套用（沒有時間）：按「⏱ 對時」後，在每一行開始唱時點那一行。';
     tab('lyrics');
   };
 
   // ---------- 套用歌詞 ----------
-  async function useSong(fresh) {
-    if (!Array.isArray(song.lines)) {   // 第一次套用：解析，拿掉附帶的其他語言，附的中文存成翻譯
-      let parsed = LRC.parse(song.lrc || '');
-      const c = LyricClean.clean(parsed);
-      parsed = c.lines;
-      if (Object.keys(c.zh).length) song.zh = { ...(song.zh || {}), ...c.zh };
-      song.lines = parsed.filter(l => (l.text || '').trim() || l.time !== null).map(l => ({ time: l.time, text: l.text || '' }));
-      delete song.lrc; delete song.clean;
-    }
+  // own＝這裡改的（貼上、對時）：要存起來、重新做影片字幕；別人（背景程式、影片上的按鈕）改的只要重畫
+  async function loadSong(s, own) {
+    song = s;
     lines = song.lines.map(l => ({ time: l.time, text: l.text }));
-    $('#sTitle').textContent = song.track || video.title;
-    $('#sSub').textContent = [song.artist, song.src].filter(Boolean).join(' · ');
+    $('#sTitle').textContent = song.track || (video && video.title) || '';
+    $('#sSub').textContent = [song.artist, song.src, song.zhSrc ? '翻譯：' + song.zhSrc : ''].filter(Boolean).join(' · ');
     renderList();
-    if (fresh) await saveSong();
+    if (own) await saveSong();
     await tkReady;
-    await refreshHtml();
-    if (cfg.listZh || cfg.ovZh) ensureZh();
+    for (const l of lines) l.h = lineHtml(l.text);
+    renderList();
+    if (own) await writeOv();
+    if (own && (cfg.listZh || cfg.ovZh)) ensureZh();
   }
   async function saveSong() {
     if (!video || !song) return;
     song.lines = lines.map(l => ({ time: l.time, text: l.text }));
-    await set('song:' + video.id, { ...song, title: video.title, saved: Date.now() });
-  }
-  // 斷詞、振假名、JLPT → 歌詞串與影片字幕
-  async function refreshHtml() {
-    if (!song) return;
-    for (const l of lines) { l.h = lineHtml(l.text, true); }
-    renderList();
-    await writeOv();
+    mySaved = Date.now();
+    await set('song:' + video.id, { ...song, title: song.title || video.title, saved: mySaved });
   }
   async function writeOv() {
     if (!video || !song) return;
-    const zh = song.zh || {};
-    const timed = lines.filter(l => l.time !== null && l.text.trim()).map(l => ({ t: l.time, p: l.text, z: zh[l.text.trim()] || '', h: lineHtml(l.text, cfg.jlptSub) }));
-    // 空白行（間奏）也要讓字幕消失
-    const gaps = lines.filter(l => l.time !== null && !l.text.trim()).map(l => ({ t: l.time, p: '', z: '', h: '' }));
-    const all = timed.concat(gaps).sort((a, b) => a.t - b.t);
-    await set('ov:' + video.id, { title: song.track || video.title, offset: song.offset || 0, lines: all });
+    await tkReady;
+    await set('ov:' + video.id, KikiutaEngine.buildOv({ ...song, lines }, tokenizer, htmlCache));
   }
 
   // ---------- 歌詞串 ----------
@@ -265,13 +225,15 @@
     const ol = $('#list'); ol.innerHTML = '';
     ol.classList.toggle('nofuri', !cfg.listFuri);
     ol.classList.toggle('jloff', !cfg.jlptList);
+    ol.classList.toggle('m-n4', cfg.jlptMode === 'n4');
+    ol.classList.toggle('m-n3', cfg.jlptMode === 'n3');
     const zh = (song && song.zh) || {};
     lines.forEach((l, i) => {
       const li = document.createElement('li');
       li.dataset.i = i;
       if (!l.text.trim()) li.className = 'gap';
       li.innerHTML = `<span class="t">${l.time === null ? '' : LRC.fmt(Math.max(0, l.time + (song.offset || 0))).slice(1, 6)}</span><span class="txt">${l.h || esc(l.text) || '♪'}</span>` +
-        (cfg.listZh && zh[l.text.trim()] ? `<span class="zh">${esc(zh[l.text.trim()])}</span>` : '') +
+        (cfg.listZh && zh[l.text.trim()] ? `<span class="zh" lang="zh-Hant">${esc(zh[l.text.trim()])}</span>` : '') +
         (aiOn && l.text.trim() ? '<button class="gbtn" title="AI 文法解說">文</button>' : '');
       ol.appendChild(li);
     });
@@ -345,40 +307,19 @@
   $('#furiBtn').onclick = () => flip('listFuri');
   $('#ovBtn').onclick = () => flip('overlay');
 
-  // ---------- 中文翻譯（歌詞附帶的優先 → AI（有金鑰）→ Google 翻譯） ----------
+  // ---------- 中文翻譯（背景程式做：歌詞附帶的優先 → AI（有金鑰）→ Google 翻譯；結果存回歌曲，這裡跟著重畫） ----------
   let zhBusy = false;
   async function ensureZh(forceAi) {
-    if (!song || zhBusy) return;
-    const zh = forceAi ? {} : (song.zh || {});
-    const need = [...new Set(lines.map(l => l.text.trim()).filter(t => t && !(t in zh)))];
-    if (!need.length) return;
+    if (!song || !video || zhBusy) return;
+    const zh = song.zh || {};
+    if (!forceAi && !lines.some(l => l.text.trim() && !(l.text.trim() in zh))) return;
     zhBusy = true;
-    const vid = video.id;
-    let note = '', aiUsed = false;
+    const id = video.id;
+    $('#msg').textContent = aiOn && (cfg.zhAi || forceAi) ? '🤖 AI 正在讀整首歌詞翻譯（約 10～60 秒）…' : '翻譯中…';
     try {
-      if (aiOn && (cfg.zhAi || forceAi)) {
-        $('#msg').textContent = '🤖 AI 正在讀整首歌詞翻譯（約 10～60 秒）…';
-        try {
-          const r = await api('api:ai', { path: '/ai/translate', body: { lines: need, title: song.track || video.title, artist: song.artist || '' } });
-          if (r && r.error) throw new Error(r.error);
-          need.forEach((t, i) => { if (r.lines[i]) zh[t] = r.lines[i]; });
-          note = `中文翻譯：AI（${r.model}${r.usage && r.usage.usd ? `，約 US$${r.usage.usd.toFixed(4)}` : ''}）。`;
-          song.zhSrc = 'AI ' + r.model; aiUsed = true;
-        } catch (err) { note = `AI 翻譯沒有成功（${err.message}），改用 Google 翻譯。`; }
-      }
-      const rest = need.filter(t => !(t in zh));
-      if (rest.length) {
-        if (!note) $('#msg').textContent = '翻譯中…';
-        const out = await api('api:zhLines', { lines: rest });
-        rest.forEach((t, i) => { if (out[i]) zh[t] = out[i]; });
-        if (!aiUsed && (!song.zhSrc || forceAi)) song.zhSrc = 'Google';
-        if (!note) note = '中文翻譯：Google 翻譯（僅供參考）。';
-      }
-      if (!video || video.id !== vid) return;
-      song.zh = zh;
-      await saveSong(); renderList(); await writeOv();
-      $('#msg').textContent = note;
-    } catch (err) { $('#msg').textContent = '翻譯失敗：' + err.message; }
+      const r = await api('eng:zh', { id, forceAi: !!forceAi });
+      if (video && video.id === id) $('#msg').textContent = (r && r.note) || '';
+    } catch (err) { if (video && video.id === id) $('#msg').textContent = '翻譯失敗：' + err.message; }
     finally { zhBusy = false; }
   }
   $('#aiZhBtn').onclick = async () => {
@@ -595,13 +536,20 @@
       const old = cfg;
       cfg = { ...DEF, ...(ch.cfg.newValue || {}) };
       showCfg();
-      const htmlChanged = old.jlptMode !== cfg.jlptMode;
-      if (htmlChanged) await refreshHtml();
-      else if (old.jlptSub !== cfg.jlptSub) await writeOv();
-      if (old.listFuri !== cfg.listFuri || old.listZh !== cfg.listZh || old.jlptList !== cfg.jlptList || old.overlay !== cfg.overlay) renderList();
+      if (['listFuri', 'listZh', 'jlptList', 'jlptMode', 'overlay'].some(k => old[k] !== cfg[k])) renderList();
       if ((cfg.listZh && !old.listZh) || (cfg.ovZh && !old.ovZh)) ensureZh();
-      if (cfg.autoFind && !old.autoFind) maybeFind();
     }
+    // 背景程式或影片上的按鈕改了這首（套用別份歌詞、時間微調、翻譯好了）
+    if (video && ch['song:' + video.id]) {
+      const nv = ch['song:' + video.id].newValue;
+      if (nv && Array.isArray(nv.lines) && nv.saved !== mySaved) {
+        const first = !song;
+        await loadSong(nv);
+        if (first) $('#msg').textContent = `已套用：${nv.track}${nv.artist ? ' / ' + nv.artist : ''}（${nv.src}）`;
+      }
+    }
+    if (ch.lastFound && video && ch.lastFound.newValue && ch.lastFound.newValue.id === video.id) showLastFound(true);
+    if (ch.panelTab && ch.panelTab.newValue) tab(ch.panelTab.newValue.tab);
   });
 
   // ---------- 開始 ----------
@@ -610,6 +558,10 @@
     aiOn = !!(await get('aiOn', false));
     showCfg();
     renderVocab();
+    // 從影片上的選單打開時，直接到要的分頁（單字本、找歌詞…）
+    const pt = await get('panelTab', null);
+    const want = location.hash.slice(1) || (pt && Date.now() - pt.at < 15000 ? pt.tab : '');
+    if (['lyrics', 'find', 'vocab', 'settings'].includes(want)) tab(want);
     pickTab();
   })();
 })();
