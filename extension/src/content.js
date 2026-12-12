@@ -36,8 +36,9 @@
   const isAd = () => { const p = playerEl(); return !!(p && p.classList.contains('ad-showing')); };
 
   // ---------- 設定 ----------
-  const DEF = { overlay: true, ovZh: false, ovFuri: true, subSize: 30, subY: 12, pauseOnLookup: true, dictZh: true };
+  const DEF = { overlay: true, ovZh: false, ovFuri: true, subSize: 30, subY: 12, pauseOnLookup: true, dictZh: true, dictAi: true };
   let cfg = { ...DEF };
+  let aiOn = false;          // 有填 AI 金鑰（金鑰本身這裡看不到）
   let ov = null;            // { lines:[{t, h, z}], offset }
   let vid = '';
 
@@ -80,11 +81,15 @@
     .kk-tag { font-size:11px; background:#3a3f52; border-radius:4px; padding:0 4px; margin-right:4px; }
     ol { margin:4px 0 0; padding-left:20px; } li { margin:2px 0; }
     .kk-zhs { margin-right:6px; } .kk-en { color:#8b94a8; font-size:12px; }
+    .kk-ai { border-left:3px solid #8a6cff; background:#241f38; border-radius:6px; padding:6px 8px; margin-bottom:8px; }
+    .kk-ai[hidden] { display:none; }
+    .kk-ait { font-size:12px; color:#b9a8ff; } .kk-aim { font-size:15px; margin:2px 0; }
+    .kk-ail { font-size:12.5px; color:#c4cbe0; } .kk-aix { font-size:13px; margin:3px 0; } .kk-warn { color:#ffb070; font-size:12.5px; }
   </style>
   <div class="box" hidden><span class="grip" title="拖曳調整字幕高度">⇕</span><div class="jp"></div><div class="zh"></div></div>
   <div class="pop" hidden>
     <div class="ph"><b class="wd"></b><span class="rd"></span><span class="sp"></span><button class="add">＋單字本</button><button class="x" title="關閉">✕</button></div>
-    <div class="morph"></div><div class="body"></div>
+    <div class="morph"></div><div class="kk-ai" hidden></div><div class="body"></div>
   </div>`;
   const box = shadow.querySelector('.box'), jpEl = shadow.querySelector('.jp'), zhEl = shadow.querySelector('.zh');
   const pop = shadow.querySelector('.pop');
@@ -156,7 +161,10 @@
     shadow.querySelector('.rd').textContent = word.reading && word.basic === word.surface ? word.reading : '';
     shadow.querySelector('.morph').textContent = word.surface !== word.basic ? `字幕裡是「${word.surface}」` : '';
     const body = shadow.querySelector('.body');
+    const aiBox = shadow.querySelector('.kk-ai');
     KikiutaDict.render(body, null);
+    KikiutaDict.renderAi(aiBox, null);
+    const li = shownIdx, lineOf = (k) => (ov && ov.lines[k] && ov.lines[k].p) || '';
     const { vocab = {} } = await B.storage.local.get('vocab');
     setAdd(!!vocab[word.basic]);
     pop.hidden = false;
@@ -173,6 +181,26 @@
     if (popWord !== word) return;
     popWord.res = res;
     KikiutaDict.render(body, res);
+    // AI 依照這句字幕校驗（設定裡打開、有金鑰時）
+    if (!cfg.dictAi || !aiOn || res.error) return;
+    const line = lineOf(li);
+    const key = word.surface + '|' + line;
+    const cached = await KikiutaDict.cacheGet(B, 'aiDict', key);
+    if (popWord !== word) return;
+    if (cached) { res.ai = cached.ai; KikiutaDict.renderAi(aiBox, { ...cached, cached: true }, word); return; }
+    KikiutaDict.renderAi(aiBox, { wait: true }, word);
+    const near = (d) => { for (let k = li + d; li >= 0 && k >= 0 && ov && k < ov.lines.length; k += d) if (lineOf(k)) return lineOf(k); return ''; };
+    let st;
+    try {
+      const r = await B.runtime.sendMessage({ type: 'api:ai', path: '/ai/dict', body: KikiutaDict.aiDictBody(word, res, line, near(-1), near(1)) });
+      if (!r || !r.ok) throw new Error((r && r.error) || '沒有回應');
+      if (r.res && r.res.error) throw new Error(r.res.error);
+      st = { ai: r.res.ai, model: r.res.model };
+      await KikiutaDict.cacheSet(B, 'aiDict', key, st);
+    } catch (err) { st = { error: err.message }; }
+    if (popWord !== word) return;
+    if (st.ai) res.ai = st.ai;
+    KikiutaDict.renderAi(aiBox, st, word);
   }
   function closePop() {
     if (pop.hidden) return;
@@ -210,10 +238,11 @@
     const got = await B.storage.local.get('ov:' + id);
     if (vid === id) ov = got['ov:' + id] || null;
   }
-  B.storage.local.get('cfg').then(({ cfg: c }) => { cfg = { ...DEF, ...(c || {}) }; });
+  B.storage.local.get(['cfg', 'aiOn']).then(({ cfg: c, aiOn: a }) => { cfg = { ...DEF, ...(c || {}) }; aiOn = !!a; });
   B.storage.onChanged.addListener((ch, area) => {
     if (area !== 'local') return;
     if (ch.cfg) { cfg = { ...DEF, ...(ch.cfg.newValue || {}) }; shownIdx = -2; }
+    if (ch.aiOn) aiOn = !!ch.aiOn.newValue;
     if (vid && ch['ov:' + vid]) { ov = ch['ov:' + vid].newValue || null; shownIdx = -2; }
   });
 

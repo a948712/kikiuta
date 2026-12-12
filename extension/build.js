@@ -12,6 +12,8 @@ const TARGETS = process.argv.slice(2).length ? process.argv.slice(2) : ['edge', 
 const HOSTS = [
   'https://www.youtube.com/*', 'https://music.youtube.com/*',
   'https://lrclib.net/*', 'https://jisho.org/*', 'https://jotoba.de/*', 'https://translate.googleapis.com/*',
+  // AI（使用者自己填金鑰才會用到）
+  'https://generativelanguage.googleapis.com/*', 'https://api.deepseek.com/*', 'https://api.anthropic.com/*',
 ];
 const PAGES = ['https://www.youtube.com/*', 'https://music.youtube.com/*'];
 
@@ -30,7 +32,7 @@ function manifest(target) {
     content_scripts: [{ matches: PAGES, js: ['dictview.js', 'content.js'], run_at: 'document_idle' }],
   };
   if (target === 'firefox') {
-    m.background = { scripts: ['lib/lrclib.js', 'lib/ytparse.js', 'api.js', 'background.js'] };
+    m.background = { scripts: ['lib/lrclib.js', 'lib/ytparse.js', 'lib/ai.js', 'api.js', 'background.js'] };
     m.sidebar_action = { default_panel: 'panel.html', default_title: 'Kikiuta 聴き歌', default_icon: icons, open_at_install: false };
     m.browser_specific_settings = { gecko: { id: 'kikiuta@a948712.github.io', strict_min_version: '128.0', data_collection_permissions: { required: ['none'] } } };
   } else {
@@ -67,6 +69,11 @@ for (const target of TARGETS) {
   // YouTube 資料解析（桌面版在 main.js 用 require）：包成全域 YTParse
   const yt = fs.readFileSync(path.join(ROOT, 'ytparse.js'), 'utf8');
   fs.writeFileSync(path.join(LIB, 'ytparse.js'), `(() => { const module = { exports: {} };\n${yt}\nself.YTParse = module.exports; })();\n`);
+  // AI（Gemini／DeepSeek／Claude）：直接沿用網頁版 worker.js 的 AI 段落（從「// ============ AI」到檔案結尾），包成全域 KikiutaAI
+  const worker = fs.readFileSync(path.join(ROOT, 'web', 'worker.js'), 'utf8');
+  const at = worker.indexOf('// ============ AI');
+  if (at < 0 || !worker.includes('async function aiRoute(')) { console.error('web/worker.js 的格式變了，找不到 AI 段落'); process.exit(1); }
+  fs.writeFileSync(path.join(LIB, 'ai.js'), `// 由 build.js 從 web/worker.js 複製，不要直接修改\n(() => {\n${worker.slice(at)}\nself.KikiutaAI = { aiRoute };\n})();\n`);
   // 振假名字典
   fs.mkdirSync(path.join(LIB, 'kuromoji', 'build'), { recursive: true });
   fs.mkdirSync(path.join(LIB, 'kuromoji', 'dict'), { recursive: true });

@@ -30,6 +30,7 @@
     <button id="furiBtn" title="振假名">振假名</button>
     <select id="rate" title="播放速度"><option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option></select>
     <button id="ovBtn" title="在影片上顯示字幕">影片字幕</button>
+    <button id="aiZhBtn" title="用 AI 重新翻譯整首（歌詞的故事、語氣會比較通順）" hidden>🤖 AI 翻譯</button>
   </div>
   <p id="msg" class="muted"></p>
   <ol id="list"></ol>
@@ -67,6 +68,15 @@
   <label><input type="checkbox" data-cfg="jlptList"> 標 JLPT 顏色</label>
   <label>JLPT 標哪些 <select data-cfg="jlptMode"><option value="all">N5～N1 全部</option><option value="n4">N4～N1</option><option value="n3">N3～N1</option></select></label>
   <p class="legend"><span class="jl5">N5</span> <span class="jl4">N4</span> <span class="jl3">N3</span> <span class="jl2">N2</span> <span class="jl1">N1</span>（單字表僅供參考）</p>
+  <h3>AI（自己填 API 金鑰）</h3>
+  <label>使用 <select id="aiProv"><option value="gemini">Gemini（有免費額度）</option><option value="deepseek">DeepSeek（很便宜）</option><option value="claude">Claude</option></select></label>
+  <div class="row"><input id="aiKey" type="password" autocomplete="off" placeholder="貼上 API 金鑰"><button id="aiSave">儲存</button><button id="aiDel" title="刪除這把金鑰">刪除</button></div>
+  <label>模型 <select id="aiModel"></select></label>
+  <p id="aiState" class="muted"></p>
+  <label><input type="checkbox" data-cfg="aiSong"> AI 從影片標題認出歌名、歌手（找歌詞更準）</label>
+  <label><input type="checkbox" data-cfg="zhAi"> 中文翻譯優先用 AI（沒有才用 Google）</label>
+  <label><input type="checkbox" data-cfg="dictAi"> 查字典時請 AI 依照這句歌詞校驗</label>
+  <p class="muted">有金鑰後，歌詞每一行右邊會出現「文」按鈕：AI 文法解說。取得金鑰：<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Gemini</a>、<a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">DeepSeek</a>、<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Claude</a>。金鑰只存在這個瀏覽器，只會送到那家 AI 公司。</p>
   <h3>其他</h3>
   <label><input type="checkbox" data-cfg="autoFind"> 換歌時自動找歌詞</label>
   <label><input type="checkbox" data-cfg="dictZh"> 字典顯示中文（Google 翻譯）</label>
@@ -77,6 +87,7 @@
 <div id="dict" hidden>
   <div class="dh"><b id="dWord"></b><span id="dRead"></span><span class="sp"></span><button id="dAdd">＋單字本</button><button id="dClose">✕</button></div>
   <div id="dMorph" class="muted"></div>
+  <div id="dAi" class="kk-ai" hidden></div>
   <div id="dBody"></div>
 </div>
 

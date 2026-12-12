@@ -17,7 +17,9 @@
 
   // ---------- 設定 ----------
   const DEF = { overlay: true, ovZh: false, ovFuri: true, subSize: 30, subY: 12, pauseOnLookup: true, dictZh: true,
-    listFuri: true, listZh: false, jlptList: false, jlptSub: false, jlptMode: 'all', autoFind: true };
+    listFuri: true, listZh: false, jlptList: false, jlptSub: false, jlptMode: 'all', autoFind: true,
+    aiSong: true, zhAi: true, dictAi: true };
+  let aiOn = false;                 // 有沒有填好 AI 金鑰（background.js 存在 storage 'aiOn'）
   let cfg = { ...DEF };
 
   // ---------- 狀態 ----------
@@ -158,15 +160,16 @@
     if (auto) $('#msg').textContent = '🔍 正在找歌詞…';
     $('#fList').innerHTML = '';
     let r;
-    try { r = await api('api:find', { args }); }
+    if (cfg.aiSong && aiOn && !args.track) $('#fStatus').textContent = '🤖 AI 正在從影片標題認出歌名、歌手，再搜尋…';
+    try { r = await api('api:find', { args, aiSong: cfg.aiSong && aiOn }); }
     catch (err) { $('#fStatus').textContent = '搜尋失敗：' + err.message; if (auto) $('#msg').textContent = '找歌詞失敗：' + err.message; return; }
     if (!video || video.id !== id) return;
     results = r.results;
     $('#fTrack').value = r.want.track; $('#fArtist').value = r.want.artist;
     renderResults(-1);
     const ytmN = results.filter(x => x.src === 'ytm').length;
-    $('#fStatus').textContent = r.error ? `LRCLIB 連不上（${r.error}）` : results.length
-      ? `找到 ${results.length} 筆${ytmN ? `（${ytmN} 筆來自 YouTube Music）` : ''}，點一筆套用。綠色「同步」代表有時間軸。` : '沒找到。試試只填歌名、改用日文原名，或在下面自己貼歌詞。';
+    $('#fStatus').textContent = (r.note ? r.note + ' ' : '') + (r.error ? `LRCLIB 連不上（${r.error}）` : results.length
+      ? `找到 ${results.length} 筆${ytmN ? `（${ytmN} 筆來自 YouTube Music）` : ''}，點一筆套用。綠色「同步」代表有時間軸。` : '沒找到。試試只填歌名、改用日文原名，或在下面自己貼歌詞。');
     $('#findTab').textContent = results.length ? `找歌詞 (${results.length})` : '找歌詞';
     if (auto) {
       if (r.pick >= 0) apply(r.pick, true);
@@ -268,12 +271,14 @@
       li.dataset.i = i;
       if (!l.text.trim()) li.className = 'gap';
       li.innerHTML = `<span class="t">${l.time === null ? '' : LRC.fmt(Math.max(0, l.time + (song.offset || 0))).slice(1, 6)}</span><span class="txt">${l.h || esc(l.text) || '♪'}</span>` +
-        (cfg.listZh && zh[l.text.trim()] ? `<span class="zh">${esc(zh[l.text.trim()])}</span>` : '');
+        (cfg.listZh && zh[l.text.trim()] ? `<span class="zh">${esc(zh[l.text.trim()])}</span>` : '') +
+        (aiOn && l.text.trim() ? '<button class="gbtn" title="AI 文法解說">文</button>' : '');
       ol.appendChild(li);
     });
     $('#zhBtn').classList.toggle('on', cfg.listZh);
     $('#furiBtn').classList.toggle('on', cfg.listFuri);
     $('#ovBtn').classList.toggle('on', cfg.overlay);
+    $('#aiZhBtn').hidden = !aiOn;
     $('#offVal').textContent = ((song && song.offset) || 0).toFixed(1);
     if (!lines.length && video && !$('#msg').textContent) $('#msg').textContent = '這首還沒有歌詞。';
     cur = -2; highlight();
@@ -302,6 +307,7 @@
     const li = e.target.closest('li');
     if (!li) return;
     const l = lines[+li.dataset.i];
+    if (e.target.closest('.gbtn')) { openGrammar(+li.dataset.i); return; }
     if (tapMode && l && l.time === null) {      // 沒有時間的歌詞：一行一行打拍，這一行「現在」開始唱
       l.time = Math.max(0, Math.round((nowT - (song.offset || 0)) * 100) / 100);
       const next = lines.findIndex((x, k) => k > +li.dataset.i && x.time === null);
@@ -339,25 +345,75 @@
   $('#furiBtn').onclick = () => flip('listFuri');
   $('#ovBtn').onclick = () => flip('overlay');
 
-  // ---------- 中文翻譯（歌詞附帶的優先，沒有就用 Google 翻譯整首） ----------
+  // ---------- 中文翻譯（歌詞附帶的優先 → AI（有金鑰）→ Google 翻譯） ----------
   let zhBusy = false;
-  async function ensureZh() {
+  async function ensureZh(forceAi) {
     if (!song || zhBusy) return;
-    const zh = song.zh || {};
+    const zh = forceAi ? {} : (song.zh || {});
     const need = [...new Set(lines.map(l => l.text.trim()).filter(t => t && !(t in zh)))];
     if (!need.length) return;
     zhBusy = true;
     const vid = video.id;
-    $('#msg').textContent = '翻譯中…';
+    let note = '', aiUsed = false;
     try {
-      const out = await api('api:zhLines', { lines: need });
+      if (aiOn && (cfg.zhAi || forceAi)) {
+        $('#msg').textContent = '🤖 AI 正在讀整首歌詞翻譯（約 10～60 秒）…';
+        try {
+          const r = await api('api:ai', { path: '/ai/translate', body: { lines: need, title: song.track || video.title, artist: song.artist || '' } });
+          if (r && r.error) throw new Error(r.error);
+          need.forEach((t, i) => { if (r.lines[i]) zh[t] = r.lines[i]; });
+          note = `中文翻譯：AI（${r.model}${r.usage && r.usage.usd ? `，約 US$${r.usage.usd.toFixed(4)}` : ''}）。`;
+          song.zhSrc = 'AI ' + r.model; aiUsed = true;
+        } catch (err) { note = `AI 翻譯沒有成功（${err.message}），改用 Google 翻譯。`; }
+      }
+      const rest = need.filter(t => !(t in zh));
+      if (rest.length) {
+        if (!note) $('#msg').textContent = '翻譯中…';
+        const out = await api('api:zhLines', { lines: rest });
+        rest.forEach((t, i) => { if (out[i]) zh[t] = out[i]; });
+        if (!aiUsed && (!song.zhSrc || forceAi)) song.zhSrc = 'Google';
+        if (!note) note = '中文翻譯：Google 翻譯（僅供參考）。';
+      }
       if (!video || video.id !== vid) return;
-      need.forEach((t, i) => { if (out[i]) zh[t] = out[i]; });
       song.zh = zh;
       await saveSong(); renderList(); await writeOv();
-      $('#msg').textContent = '中文翻譯：Google 翻譯（僅供參考）。';
+      $('#msg').textContent = note;
     } catch (err) { $('#msg').textContent = '翻譯失敗：' + err.message; }
     finally { zhBusy = false; }
+  }
+  $('#aiZhBtn').onclick = async () => {
+    if (!song) return;
+    if (!cfg.listZh) await set('cfg', { ...cfg, listZh: true });
+    ensureZh(true);
+  };
+
+  // ---------- AI 文法解說 ----------
+  let gramReq = null;
+  async function openGrammar(i) {
+    const l = lines[i]; if (!l || !l.text.trim()) return;
+    dictWord = null;
+    const me = { grammar: l.text };
+    gramReq = me;
+    $('#dWord').textContent = '📖 文法解說';
+    $('#dRead').textContent = '';
+    $('#dMorph').textContent = l.text;
+    $('#dAdd').hidden = true;
+    KikiutaDict.renderAi($('#dAi'), null);
+    $('#dict').hidden = false;
+    const key = l.text.trim();
+    const cached = await KikiutaDict.cacheGet(B, 'aiGrammar', key);
+    if (gramReq !== me) return;
+    if (cached) { KikiutaDict.renderGrammar($('#dBody'), { ...cached, cached: true }); return; }
+    KikiutaDict.renderGrammar($('#dBody'), { wait: true });
+    const near = (d) => { for (let k = i + d; k >= 0 && k < lines.length; k += d) if (lines[k].text.trim()) return lines[k].text; return ''; };
+    let st;
+    try {
+      const r = await api('api:ai', { path: '/ai/grammar', body: { line: l.text, prev: near(-1), next: near(1), title: song ? song.track : '' } });
+      if (r && r.error) throw new Error(r.error);
+      st = { g: r.g, model: r.model };
+      await KikiutaDict.cacheSet(B, 'aiGrammar', key, st, 300);
+    } catch (err) { st = { error: err.message }; }
+    if (gramReq === me) KikiutaDict.renderGrammar($('#dBody'), st);
   }
 
   // ---------- 字典 ----------
@@ -370,20 +426,47 @@
     $('#dMorph').textContent = w.surface !== w.basic ? `歌詞裡是「${w.surface}」` : '';
     KikiutaDict.render($('#dBody'), null);
     $('#dict').hidden = false;
+    $('#dAdd').hidden = false;
+    gramReq = null;
+    KikiutaDict.renderAi($('#dAi'), null);
     setAddBtn();
     let res;
     try { res = await api('api:lookup', { word: w, zh: cfg.dictZh }); } catch (err) { res = { error: err.message }; }
     if (dictWord !== me) return;
     me.res = res;
     KikiutaDict.render($('#dBody'), res);
+    if (cfg.dictAi && aiOn && !res.error) aiCheck(me, w, l);
   }
+  // AI 依照這句歌詞校驗字典（同桌面版 aiCheckDict）
+  async function aiCheck(me, w, l) {
+    const i = l ? lines.indexOf(l) : -1;
+    const line = l ? l.text : '';
+    const key = w.surface + '|' + line;
+    const box = $('#dAi');
+    const cached = await KikiutaDict.cacheGet(B, 'aiDict', key);
+    if (dictWord !== me) return;
+    if (cached) { me.res.ai = cached.ai; KikiutaDict.renderAi(box, { ...cached, cached: true }, w); return; }
+    KikiutaDict.renderAi(box, { wait: true }, w);
+    const near = (d) => { if (i < 0) return ''; for (let k = i + d; k >= 0 && k < lines.length; k += d) if (lines[k].text.trim()) return lines[k].text; return ''; };
+    let st;
+    try {
+      const r = await api('api:ai', { path: '/ai/dict', body: KikiutaDict.aiDictBody(w, me.res, line, near(-1), near(1)) });
+      if (r && r.error) throw new Error(r.error);
+      st = { ai: r.ai, model: r.model };
+      await KikiutaDict.cacheSet(B, 'aiDict', key, st);
+    } catch (err) { st = { error: err.message }; }
+    if (dictWord !== me) return;
+    if (st.ai) me.res.ai = st.ai;
+    KikiutaDict.renderAi(box, st, w);
+  }
+
   async function setAddBtn() {
     const v = await get('vocab', {});
     const on = !!(dictWord && v[dictWord.basic]);
     $('#dAdd').classList.toggle('on', on);
     $('#dAdd').textContent = on ? '✓ 已加入' : '＋單字本';
   }
-  $('#dClose').onclick = () => { $('#dict').hidden = true; dictWord = null; };
+  $('#dClose').onclick = () => { $('#dict').hidden = true; dictWord = null; gramReq = null; };
   $('#dAdd').onclick = async () => {
     if (!dictWord) return;
     const v = await get('vocab', {});
@@ -454,11 +537,42 @@
   };
   const alertMsg = (s) => { tab('lyrics'); $('#msg').textContent = s; };
 
+  // ---------- AI 設定（金鑰由背景程式存在這個瀏覽器，這裡只看得到末四碼） ----------
+  const AI_NAME = { gemini: 'Gemini', deepseek: 'DeepSeek', claude: 'Claude' };
+  async function aiUi(body = {}) {
+    let pub;
+    try { pub = await api('api:ai', { path: '/ai/config', body }); }
+    catch (err) { $('#aiState').textContent = '讀取 AI 設定失敗：' + err.message; return; }
+    const p = pub.provider, info = pub[p] || {};
+    $('#aiProv').value = p;
+    $('#aiKey').value = '';
+    $('#aiKey').placeholder = info.has ? `已儲存 ${info.hint}（要換就貼上新的）` : `貼上 ${AI_NAME[p]} API 金鑰`;
+    $('#aiDel').hidden = !info.has;
+    const sel = $('#aiModel'); sel.innerHTML = '';
+    for (const m of ['auto', ...((pub.models || {})[p] || [])]) {
+      const o = document.createElement('option'); o.value = m;
+      const pr = pub.prices && pub.prices[m];
+      o.textContent = m === 'auto' ? '自動（推薦，忙碌時自動換）' : m + (pr ? `（$${pr.in}／$${pr.out} 每百萬 tokens${pr.free ? '，有免費額度' : ''}）` : '');
+      sel.appendChild(o);
+    }
+    sel.value = info.model || 'auto';
+    if (!sel.value) sel.value = 'auto';
+    $('#aiState').textContent = info.has ? `✓ 已設定 ${AI_NAME[p]}，AI 功能已開啟。` : `還沒填 ${AI_NAME[p]} 金鑰，AI 功能關閉中（其他功能照常可用）。`;
+    $('#aiState').classList.toggle('ok', !!info.has);
+  }
+  $('#aiProv').onchange = () => aiUi({ provider: $('#aiProv').value });
+  $('#aiModel').onchange = () => aiUi({ [$('#aiProv').value + 'Model']: $('#aiModel').value });
+  $('#aiSave').onclick = () => { const k = $('#aiKey').value.trim(); if (k) aiUi({ provider: $('#aiProv').value, [$('#aiProv').value + 'Key']: k }); };
+  $('#aiKey').onkeydown = (e) => { if (e.key === 'Enter') $('#aiSave').click(); };
+  $('#aiDel').onclick = () => aiUi({ [$('#aiProv').value + 'Key']: '' });
+
   // ---------- 分頁與設定 ----------
   function tab(name) {
+    if (name !== 'lyrics') { $('#dict').hidden = true; dictWord = null; gramReq = null; }
     document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
     document.querySelectorAll('.tab').forEach(s => s.classList.toggle('on', s.id === name));
     if (name === 'vocab') renderVocab();
+    if (name === 'settings') aiUi();
   }
   document.querySelectorAll('nav button').forEach(b => { b.onclick = () => tab(b.dataset.tab); });
   function showCfg() {
@@ -476,6 +590,7 @@
   B.storage.onChanged.addListener(async (ch, area) => {
     if (area !== 'local') return;
     if (ch.vocab) { renderVocab(); setAddBtn(); }
+    if (ch.aiOn) { aiOn = !!ch.aiOn.newValue; renderList(); }
     if (ch.cfg) {
       const old = cfg;
       cfg = { ...DEF, ...(ch.cfg.newValue || {}) };
@@ -492,6 +607,7 @@
   // ---------- 開始 ----------
   (async () => {
     cfg = { ...DEF, ...(await get('cfg', {})) };
+    aiOn = !!(await get('aiOn', false));
     showCfg();
     renderVocab();
     pickTab();

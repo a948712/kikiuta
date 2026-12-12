@@ -16,6 +16,7 @@
 | 查字典 | 點字幕或歌詞裡的單字（Jisho／Jotoba＋Google 中文），可暫停影片 |
 | 單字本 | 加入單字（含例句、出處），「▶ 聽這句」回到那句；匯出 Anki 用的 CSV |
 | 中文翻譯 | 歌詞附帶的中文優先，沒有就用 Google 翻譯整首（僅供參考） |
+| AI（選用） | 在設定填 Gemini／DeepSeek／Claude 金鑰後：AI 從影片標題認歌名歌手、AI 翻譯整首、查字典時 AI 依照歌詞校驗、每行「文」按鈕的 AI 文法解說 |
 | 其他 | 播放速度、設定、備份／還原全部資料 |
 
 每首歌套用的歌詞、時間調整、翻譯都存在瀏覽器裡；**學過的歌下次就算沒開側邊欄，影片上也會直接出現字幕**。
@@ -51,7 +52,8 @@ extension/
   src/api.js          找歌詞流程、字典、翻譯（沿用桌面版 app.js／study.js／web.js 的做法）
   src/content.js      在 YouTube 頁面上：讀播放時間、疊字幕、字幕上的字典小視窗
   src/panel.*         側邊欄（Edge／Chrome 的 Side Panel；Firefox 的 sidebar）
-  src/dictview.js     字典結果畫面（側邊欄與影片上共用）
+  src/dictview.js     字典、AI 校驗、文法解說的畫面（側邊欄與影片上共用）
+  （建置產生）lib/ai.js  從 ../web/worker.js 的 AI 段落複製，跟網頁版同一套 AI 程式
   build.js            產生 dist/edge、dist/chrome、dist/firefox
 ```
 
@@ -59,8 +61,9 @@ extension/
 
 - 側邊欄是「大腦」：找歌詞、斷詞、振假名都在這裡做，做好的字幕存到 `storage.local` 的 `ov:<影片ID>`，影片頁的 content.js 讀它顯示。
 - YouTube Music 的內部介面會檢查 Origin：background.js 用 declarativeNetRequest 只替擴充功能自己送出的請求補上 `Origin: https://music.youtube.com`（不影響你瀏覽的分頁）。
+- AI 金鑰存在 `storage.local` 的 `aiCfg`，只有背景程式讀得到；畫面只看得到末四碼。Claude API 需要的 `anthropic-dangerous-direct-browser-access` 標頭也由 declarativeNetRequest 只加在擴充功能自己的請求上。
 - 測試用：`panel.html?tab=<分頁ID>` 可以把側邊欄頁面固定連到某個分頁。
 
 ## 之後可以加
 
-聽寫方塊、AI 文法解說、和桌面版互相匯入匯出單字本、上架 Edge 附加元件商店／Chrome 線上應用程式商店／Firefox Add-ons。
+聽寫方塊、影片字幕上的 AI 文法按鈕、和桌面版互相匯入匯出單字本、上架 Edge 附加元件商店／Chrome 線上應用程式商店／Firefox Add-ons。

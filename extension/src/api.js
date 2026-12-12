@@ -39,7 +39,8 @@
 
   // 自動找歌詞：流程同桌面版 autoFind／runFind（沒有 AI 認歌名）
   // 回傳 { want, results:[…排序好], pick: 自動套用的索引或 -1, note, error }
-  async function findLyrics({ id, title, author, duration, track, artist }) {
+  // opts.songFn(id, title, author)：AI 從影片標題認歌名歌手（有填 AI 金鑰才有）
+  async function findLyrics({ id, title, author, duration, track, artist }, opts = {}) {
     let want;
     let note = '';
     if (track) want = { track, artist: artist || '', duration: Math.round(duration) || 0 };
@@ -54,11 +55,25 @@
       want = { track: own.title, artist: own.artist, duration: want.duration };
       note = 'YouTube Music 認得這首歌。';
     }
-    // 2. LRCLIB
+    // 2. YouTube Music 不認得、標題要用猜的：有 AI 就請 AI 認歌名歌手
+    let song = null;
+    const orig = { ...want };
+    if (!track && !ytmClean(own) && opts.songFn) {
+      song = await timeout(opts.songFn(id, title, author).catch(() => null), 30000);
+      if (song && song.track) { want.track = song.track; want.artist = song.artist || ''; } else song = null;
+    }
+    // 3. LRCLIB
     let list = [], lrcErr = null;
-    try { list = await LRCLIB.find(want, lrclibFetch); } catch (err) { lrcErr = err; }
+    try {
+      list = song ? await LRCLIB.findAi(song, want, lrclibFetch) : await LRCLIB.find(want, lrclibFetch);
+      if (song) {
+        const a = list.ai;
+        note = `🤖 AI 認出「${song.track}${song.artist ? ' / ' + song.artist : ''}」` + (a ? `，歌名＋歌手找到 ${a.withArtist} 筆、只用歌名找到 ${a.titleOnly} 筆。` : '。');
+        if (!list.length) { note = `🤖 AI 認出「${song.track}」，但用它找不到歌詞，改用影片標題搜尋。`; list = await LRCLIB.find(orig, lrclibFetch); }
+      }
+    } catch (err) { lrcErr = err; }
     const w0 = list.want || want;
-    // 3. YouTube Music 的歌詞放前面；這部影片沒有時間軸歌詞時，用歌名歌手找歌曲版
+    // 4. YouTube Music 的歌詞放前面；這部影片沒有時間軸歌詞時，用歌名歌手找歌曲版
     const extra = [];
     if (own && own.lyrics) extra.push(ytmEntry(own));
     if (!(own && own.lyrics && own.lyrics.synced) && w0.track) {
