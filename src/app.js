@@ -246,7 +246,7 @@ window.addEventListener('unhandledrejection', (e) => { try { showNotice(`程式�
 // 讀不到學習資料：畫面最上面一直顯示（不會被換影片的提示蓋掉）
 if (dataBroken) {
   const w = document.createElement('div'); w.id = 'dataWarn'; w.setAttribute('role', 'alert');
-  w.textContent = `⚠ 讀不到學習資料（${dataBroken}）。為了不蓋掉已經存好的資料，這次開啟的修改都不會儲存。請關掉程式再開一次；一直這樣的話，到 ⚙設定 →「匯出與備份」從自動備份還原。`;
+  w.textContent = `⚠ 讀不到學習資料（${dataBroken}）。為了不蓋掉已經存好的資料，這次開啟的修改都不會儲存。請關掉程式再開一次；一直這樣的話，到「設定」→「匯出與備份」從自動備份還原。`;
   document.body.prepend(w);
 }
 

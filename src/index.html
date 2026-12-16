@@ -7,13 +7,13 @@
 </head>
 <body>
 <header>
-  <input id="url" placeholder="🔍 搜尋歌曲（歌名、歌手），或貼上 YouTube 網址" spellcheck="false" autocomplete="off">
+  <input id="url" placeholder="搜尋歌曲（歌名、歌手），或貼上 YouTube 網址" aria-label="搜尋歌曲或貼上 YouTube 網址" spellcheck="false" autocomplete="off">
   <button id="loadBtn" class="primary" title="打歌名就搜尋 YouTube；貼網址就直接播放">搜尋 / 載入</button>
   <div id="searchPop" hidden>
     <p id="sStatus" class="muted"></p>
     <ol id="sList"></ol>
   </div>
-  <select id="library"><option value="">— 已儲存的歌曲 —</option></select>
+  <select id="library" aria-label="已儲存的歌曲"><option value="">— 已儲存的歌曲 —</option></select>
   <button id="saveBtn" title="把目前影片與歌詞存到歌曲清單">儲存</button>
   <button id="deleteBtn" title="從清單刪除">刪除</button>
 </header>
@@ -24,10 +24,14 @@
     <div id="playerNotice" hidden></div>
     <div id="nowLine"></div>
     <div id="controls">
-      <span>歌詞時間微調</span>
-      <button data-off="-0.5" aria-label="歌詞提早 0.5 秒">−0.5</button><button data-off="-0.1" aria-label="歌詞提早 0.1 秒">−0.1</button>
-      <b id="offsetVal">0.0 秒</b>
-      <button data-off="0.1" aria-label="歌詞延後 0.1 秒">+0.1</button><button data-off="0.5" aria-label="歌詞延後 0.5 秒">+0.5</button>
+      <span class="grp" role="group" aria-label="歌詞時間微調">
+        <span class="glbl">歌詞時間微調</span>
+        <span class="seg">
+          <button data-off="-0.5" aria-label="歌詞提早 0.5 秒">−0.5</button><button data-off="-0.1" aria-label="歌詞提早 0.1 秒">−0.1</button>
+          <b id="offsetVal" aria-live="polite">0.0 秒</b>
+          <button data-off="0.1" aria-label="歌詞延後 0.1 秒">+0.1</button><button data-off="0.5" aria-label="歌詞延後 0.5 秒">+0.5</button>
+        </span>
+      </span>
       <button id="tapSync" title="按下後，在某一行開始唱的瞬間點右邊那一行歌詞，整首歌詞就對準了">⏱ 點行對時</button>
       <button id="lineAdj" title="個別調整某幾行歌詞的時間（整首都準、只有幾行早或晚的時候用）">✎ 逐行調時間</button>
       <button id="fsBtn" class="fsbtn" title="全螢幕（F），按 Esc 離開">⛶ 全螢幕</button>
@@ -45,37 +49,39 @@
       <button id="syncClose" class="link" title="關閉" aria-label="關閉">✕</button>
     </div>
     <div id="controls2">
-      <span>速度</span>
-      <select id="speed" title="播放速度">
-        <option value="0.5">0.5x</option><option value="0.75">0.75x</option>
-        <option value="1" selected>1x</option><option value="1.25">1.25x</option>
-      </select>
-      <span class="sep"></span>
-      <span>段落重複</span>
-      <button id="abA" title="把現在的時間設成重複的起點">A</button>
-      <button id="abB" title="把現在的時間設成重複的終點，開始重複">B</button>
-      <button id="abLine" title="重複目前這一行歌詞">這一行</button>
-      <button id="abOff" title="取消重複">取消</button>
-      <b id="abState" class="abstate"></b>
-      <span class="sep"></span>
-      <span>跟唱</span>
-      <select id="singMode" title="跟唱模式">
-        <option value="off">關</option>
-        <option value="kana">只顯示讀音</option>
-        <option value="hide">隱藏歌詞</option>
-      </select>
-      <span class="sep"></span>
+      <span class="grp">
+        <span class="glbl">速度</span>
+        <select id="speed" title="播放速度" aria-label="播放速度">
+          <option value="0.5">0.5x</option><option value="0.75">0.75x</option>
+          <option value="1" selected>1x</option><option value="1.25">1.25x</option>
+        </select>
+      </span>
+      <span class="grp" role="group" aria-label="段落重複">
+        <span class="glbl">段落重複</span>
+        <span class="seg">
+          <button id="abA" title="把現在的時間設成重複的起點">A</button><button id="abB" title="把現在的時間設成重複的終點，開始重複">B</button><button id="abLine" title="重複目前這一行歌詞">這一行</button><button id="abOff" title="取消重複">取消</button>
+        </span>
+        <b id="abState" class="abstate"></b>
+      </span>
+      <span class="grp">
+        <span class="glbl">跟唱</span>
+        <select id="singMode" title="跟唱模式" aria-label="跟唱模式">
+          <option value="off">關</option>
+          <option value="kana">只顯示讀音</option>
+          <option value="hide">隱藏歌詞</option>
+        </select>
+      </span>
       <button id="transBtn" title="把整首歌詞翻成中文（AI 翻譯；沒設定 AI 金鑰時用 Google 翻譯）">中文翻譯：關</button>
     </div>
     <dl id="songInfo" hidden></dl>
   </section>
 
   <section id="right">
-    <div id="tabs">
+    <div id="tabs" role="navigation" aria-label="分頁">
       <button class="tab active" data-tab="view">歌詞</button>
       <button class="tab" data-tab="find" id="findTab">找歌詞</button>
       <button class="tab" data-tab="study" id="studyTab" title="聽寫、單字本、學習紀錄">學習</button>
-      <button class="tab" data-tab="settings" id="setTab">⚙ 設定</button>
+      <button class="tab" data-tab="settings" id="setTab">設定</button>
     </div>
 
     <div id="view" class="panel active">
@@ -97,7 +103,7 @@
       <ol id="fResults"></ol>
 
       <h3 class="trh">中文翻譯來源</h3>
-      <p class="muted">打開「中文翻譯」時，如果找到的歌詞本身附有中文翻譯，就直接用它；沒有的話預設用 <b>AI 翻譯</b>整首歌（要先到 ⚙設定 填 AI 金鑰；沒填的話用 Google 翻譯）。
+      <p class="muted">打開「中文翻譯」時，如果找到的歌詞本身附有中文翻譯，就直接用它；沒有的話預設用 <b>AI 翻譯</b>整首歌（要先到「設定」填 AI 金鑰；沒填的話用 Google 翻譯）。
         也可以改用網路上的翻譯文章，或自己貼上。</p>
       <p id="trSrc" class="trsrc"></p>
       <div class="row">
@@ -249,13 +255,13 @@
       <section class="card">
       <h3>匯出與備份</h3>
       <div class="setrow">
-        <button id="setAnki" class="primary">⬇ 單字本匯出到 Anki</button>
+        <button id="setAnki">⬇ 單字本匯出到 Anki</button>
         <span id="setAnkiState" class="muted"></span>
         <span class="muted hint">把單字本全部存成 Anki 可以匯入的 .txt 檔。在 Anki 選「檔案 → 匯入」，筆記類型選「基本型（Basic）」就行。
           正面是單字和出現的那句歌詞，背面是讀音、意思、自己的筆記和出處。同一個字再匯入一次會更新原本的卡。</span>
       </div>
       <div class="setrow">
-        <button id="bkSave" class="primary">⬇ 備份到檔案</button>
+        <button id="bkSave">⬇ 備份到檔案</button>
         <button id="bkLoad">⬆ 從備份檔還原</button>
         <button id="bkAuto" title="程式每天第一次開啟時會自動備份一次學習資料，保留最近 7 天">↺ 從自動備份還原</button>
         <input type="file" id="bkFile" accept=".json" hidden>
@@ -269,11 +275,11 @@
       <section class="card">
       <h3>歌詞工具</h3>
       <div class="setrow">
-        <button data-goto="edit" class="primary">編輯／貼上歌詞</button>
+        <button data-goto="edit">編輯／貼上歌詞</button>
         <span class="muted">貼 LRC 或純歌詞（例如從巴哈複製），開啟／另存 .lrc 檔</span>
       </div>
       <div class="setrow">
-        <button data-goto="sync" class="primary">打拍對時</button>
+        <button data-goto="sync">打拍對時</button>
         <span class="muted">替沒有時間軸的歌詞，邊聽邊按空白鍵打上時間</span>
       </div>
       </section>
@@ -303,11 +309,11 @@
     </div>
 
     <div id="study" class="panel">
-      <div id="subtabs">
-        <button class="subtab" data-tab="dict">✍️ 聽寫</button>
-        <button class="subtab" data-tab="vocab" id="vocabTab">📚 單字本</button>
-        <button class="subtab" data-tab="stats">📈 紀錄</button>
-        <button class="subtab" data-tab="plist" title="播放清單與每首歌的學習進度">🎵 歌單</button>
+      <div id="subtabs" role="navigation" aria-label="學習">
+        <button class="subtab" data-tab="dict">聽寫</button>
+        <button class="subtab" data-tab="vocab" id="vocabTab">單字本</button>
+        <button class="subtab" data-tab="stats">紀錄</button>
+        <button class="subtab" data-tab="plist" title="播放清單與每首歌的學習進度">歌單</button>
       </div>
       <div id="dict" class="subpanel">
         <div class="row dhead">
@@ -340,7 +346,7 @@
         <div class="row vhead">
           <button id="vReview" class="primary">開始複習</button>
           <b id="vDue"></b>
-          <input id="vFilter" placeholder="搜尋單字本" spellcheck="false">
+          <input id="vFilter" placeholder="搜尋單字本" aria-label="搜尋單字本" spellcheck="false">
           <button id="vAnki" title="把單字本存成 Anki 可以匯入的檔案（有搜尋字時只匯出搜尋到的）">⬇ 匯出到 Anki</button>
         </div>
         <p class="muted">在歌詞上<b>按右鍵</b>查字典（漢字、平假名、片假名的詞都可以），按「加入單字本」收進來。複習時依記得的程度安排下次出現的日子（記得越牢，間隔越長）。</p>
@@ -370,7 +376,7 @@
 
       <div id="plist" class="subpanel">
         <div class="row plhead">
-          <select id="plSel" title="選擇歌單"></select>
+          <select id="plSel" title="選擇歌單" aria-label="選擇歌單"></select>
           <button id="plNew">＋ 新歌單</button>
           <button id="plRename">改名</button>
           <button id="plDel">刪除歌單</button>
@@ -415,7 +421,7 @@
     <button id="feSave" class="primary">儲存 (Enter)</button>
     <button id="feReset" title="刪掉修改，回到字典讀音">還原</button>
     <button id="feCancel">取消 (Esc)</button>
-    <button id="feLookup" title="查這個詞的意思">📖 查字典</button>
+    <button id="feLookup" title="查這個詞的意思">查字典</button>
   </div>
 </div>
 
@@ -429,12 +435,12 @@
     <button id="dpAdd" class="primary">＋ 加入單字本</button>
     <button id="dpJisho">Jisho 網頁</button>
     <button id="dpWeblio">Weblio 日中辭典</button>
-    <button id="dpGram" title="用 AI 講解這整句歌詞用到的文法句型">🧩 解釋整句文法</button>
+    <button id="dpGram" title="用 AI 講解這整句歌詞用到的文法句型">解釋整句文法</button>
   </div>
 </div>
 
 <div id="gramPop" role="dialog" aria-label="文法解說" hidden>
-  <div class="dphead"><b>🧩 文法解說</b><span id="gpModel" class="muted"></span><button id="gpClose" title="關閉 (Esc)" aria-label="關閉文法解說">✕</button></div>
+  <div class="dphead"><b>文法解說</b><span id="gpModel" class="muted"></span><button id="gpClose" title="關閉 (Esc)" aria-label="關閉文法解說">✕</button></div>
   <div id="gpLine" class="gpline"></div>
   <div id="gpBody"></div>
   <div class="row">

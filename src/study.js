@@ -534,7 +534,7 @@ export function dueCards() {
 }
 export function updateDueBadge() {
   const n = dueCards().length;
-  $('#vocabTab').textContent = n ? `📚 單字本 (${n})` : '📚 單字本';
+  $('#vocabTab').textContent = n ? `單字本 (${n})` : '單字本';
   $('#studyTab').textContent = n ? `學習 (${n})` : '學習';
   $('#studyTab').title = n ? `聽寫、單字本、學習紀錄｜有 ${n} 個單字該複習了` : '聽寫、單字本、學習紀錄';
 }
@@ -934,7 +934,7 @@ export function setTrans(on) {
   if (!on) abortAllAi();     // 關掉翻譯：正在跑的 AI 翻譯也停掉，不再花錢
   document.body.classList.toggle('trans-on', on);
   if (on) toast(aiReady() ? '已開啟整首歌詞中文翻譯：用 AI 翻譯整首歌（機器翻譯，僅供參考）。'
-    : '已開啟整首歌詞中文翻譯：還沒設定 AI 金鑰，先用 Google 機器翻譯（僅供參考）。到 ⚙設定 填金鑰可改用 AI 翻譯。');
+    : '已開啟整首歌詞中文翻譯：還沒設定 AI 金鑰，先用 Google 機器翻譯（僅供參考）。到「設定」填金鑰可改用 AI 翻譯。');
   transFor = null;          // 重新選翻譯來源
   setTransBtn(); paintTrans(); showSrc();
   checkTrans();
@@ -1337,7 +1337,7 @@ export function translateAI(manual) {
 async function runAI(job, manual) {
   const { vid, ac } = job;
   await aiConfig();
-  if (!aiReady()) { toast('還沒設定 AI 金鑰：請到 ⚙設定 →「中文翻譯」填入。'); return null; }
+  if (!aiReady()) { toast('還沒設定 AI 金鑰：請到「設定」→「中文翻譯」填入。'); return null; }
   if (ac.signal.aborted || vid !== videoId) return null;
   const src = lines;
   const texts = [...new Set(lyricTexts().map(t => t.trim()).filter(t => t && norm2(t)))];
@@ -1390,8 +1390,8 @@ async function runAI(job, manual) {
     }
     aiFailed[vid] = true;
     // 只在一個地方說：自己按的看「找歌詞」分頁的狀態列，自動翻的跳提示
-    if (manual) $('#trStatus').textContent = 'AI 翻譯失敗：' + r.error + '　可以再按一次重試，或到 ⚙設定 換別的模型（換了會自動重翻）。';
-    else toast('AI 翻譯失敗：' + r.error + '。先改用 Google 翻譯；到 ⚙設定 換別的模型會自動重翻。');
+    if (manual) $('#trStatus').textContent = 'AI 翻譯失敗：' + r.error + '　可以再按一次重試，或到「設定」換別的模型（換了會自動重翻）。';
+    else toast('AI 翻譯失敗：' + r.error + '。先改用 Google 翻譯；到「設定」換別的模型會自動重翻。');
     if (!manual && !Object.keys(transMap()).length) setTranslation({}, { type: 'google', label: 'Google 翻譯（機器翻譯，僅供參考）' });
     setTransBtn(); paintTrans();
     return null;
@@ -1667,7 +1667,7 @@ $('#tapSync').onclick = (e) => {
   blurSoon(e);
   if (tapMode) { setTap(false); hideSync(); return; }
   if (!videoId || !lines.length) { toast('先載入影片和歌詞。'); return; }
-  if (lines[0].time === null) { toast('這份歌詞沒有時間軸，請到 ⚙設定 →「打拍對時」。'); return; }
+  if (lines[0].time === null) { toast('這份歌詞沒有時間軸，請到「設定」→「打拍對時」。'); return; }
   setTap(true);
   if ($('#view') && !$('#view').classList.contains('active')) showTab('view');
   showSync('⏱ 播放歌曲，聽到某一行「開始唱」的瞬間，點右邊歌詞串裡的那一行（點錯了可以再按一次「點行對時」重來）。');

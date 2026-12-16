@@ -182,7 +182,7 @@ async function openGrammar(ctx, x, y, force) {
   await aiConfig();
   if (gramCtx !== ctx) return;
   if (!aiReady()) {
-    body.innerHTML = '<p class="aiwarn">文法解說要用 AI，請先到「⚙ 設定 → 中文翻譯 → AI 翻譯服務」填入金鑰。</p>';
+    body.innerHTML = '<p class="aiwarn">文法解說要用 AI，請先到「設定 → 中文翻譯 → AI 翻譯服務」填入金鑰。</p>';
     return;
   }
   body.innerHTML = `<p class="muted wait">${esc(AI_NAME[aiCfg.provider])} 正在分析這句的文法…（約 5～20 秒）</p>`;
@@ -565,7 +565,7 @@ function onSongEnd() {
   if (plPlaying.order[plPlaying.idx] !== videoId) { plPlaying = null; return false; }   // 中途自己換了別首
   plEndAt = performance.now();
   plPlaying.idx++;
-  if (plPlaying.idx >= plPlaying.order.length) { plPlaying = null; toast('🎵 歌單播完了。'); renderPlist(); return false; }
+  if (plPlaying.idx >= plPlaying.order.length) { plPlaying = null; toast('歌單播完了。'); renderPlist(); return false; }
   plPlayIdx();
   return true;
 }

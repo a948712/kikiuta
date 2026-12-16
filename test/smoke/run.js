@@ -92,7 +92,8 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     if (await p.$eval('#dictPop', e => e.hidden)) throw new Error('dict not shown');
   });
   await step('? 快捷鍵說明、對話框可用 Esc 關', async () => {
-    await p.click('body'); await p.keyboard.press('Escape');
+    // 點左邊欄的空白角落（不要點畫面正中間：那裡可能是影片，點了鍵盤焦點會跑進影片框）
+    await p.click('#left', { position: { x: 4, y: 4 } }); await p.keyboard.press('Escape');
     await p.keyboard.type('?'); await p.waitForSelector('.askBox', { timeout: 1000 });
     await p.keyboard.press('Escape'); await p.waitForTimeout(100);
     if (await p.$('.askBox')) throw new Error('still open');

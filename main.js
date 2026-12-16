@@ -1,6 +1,6 @@
 // Electron 主程式：用本機 http 伺服器提供畫面，
 // 因為 YouTube 內嵌播放器在 file:// 底下會拒絕播放（錯誤 152/153）。
-const { app, BrowserWindow, shell, session, dialog, safeStorage } = require('electron');
+const { app, BrowserWindow, shell, session, dialog, safeStorage, nativeTheme } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -180,7 +180,8 @@ if (!firstInstance) {
       width: 1280, height: 800, minWidth: 900, minHeight: 600,
       title: 'Kikiuta 聴き歌',
       icon: path.join(__dirname, 'build', 'icon.png'),
-      backgroundColor: '#14161c',
+      // 跟著系統的淺色／深色模式（介面也是），開視窗那一瞬間才不會閃一下別的顏色
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#161618' : '#f5f5f7',
       autoHideMenuBar: true,
       // backgroundThrottling: false：視窗縮小時計時器不要被降速（網頁模式偵測播完、歌單換下一首、聽歌時間都靠它）
       webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: true, backgroundThrottling: false },
