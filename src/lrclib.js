@@ -28,19 +28,23 @@
   // 標題裡常見、跟歌名歌手無關的字
   const NOISE = new RegExp([
     'official\\s*(music\\s*)?video', 'music\\s*video', 'lyrics?\\s*video', 'official\\s*audio', 'official',
-    'full\\s*ver(sion)?\\.?', 'short\\s*ver(sion)?\\.?', 'TV\\s*size', 'OP', 'ED', 'M\\/V', 'MV', 'PV', 'lyrics?', 'audio',
-    'covered\\s*by\\s*[^/|｜／\\-]*', 'cover(ed)?', 'remaster(ed)?', 'live', '4K', 'HD', 'HQ', 'THE\\s*FIRST\\s*TAKE',
+    'full\\s*ver(sion)?\\.?', 'short\\s*ver(sion)?\\.?', 'TV\\s*size', 'M\\/V', 'lyrics?', 'audio',
+    'covered\\s*by\\s*[^/|｜／\\-]*', 'cover(ed)?', 'remaster(ed)?', 'THE\\s*FIRST\\s*TAKE',
   ].map(s => `\\b${s}\\b`).join('|') + '|' + [
-    '歌ってみた', '弾いてみた', '踊ってみた', '歌詞付き?', '歌詞', '中日字幕', '中文字幕', '中日歌詞', '動態歌詞', '中字',
-    '日文歌詞', '羅馬拼音', '中文翻譯', '翻譯', '翻译', '字幕', '高音質', '高画質', '公式', 'ミュージックビデオ',
+    '歌ってみた', '弾いてみた', '踊ってみた', '歌詞付き?', '中日字幕', '中文字幕', '中日歌詞', '動態歌詞', '中字',
+    '日文歌詞', '羅馬拼音', '中文翻譯', '翻譯', '翻译', '字幕', '高音質', '高画質', 'ミュージックビデオ',
     'TV\\s*アニメ', 'アニメ', 'オープニング(テーマ)?', 'エンディング(テーマ)?', '主題歌', '挿入歌', 'テーマソング',
   ].join('|'), 'gi');
+
+  // 縮寫只比對全大寫（不分大小寫的話「Ed Sheeran」的 Ed、「Op」也會被刪掉）
+  const NOISE_UPPER = /\b(OP|ED|MV|PV|HD|HQ|4K)\d*\b/g;
 
   // 拿掉【】［］() 裡的 MV、Official 等雜訊
   function strip(s) {
     return String(s || '')
       .replace(BRACKETS, ' ')
       .replace(NOISE, ' ')
+      .replace(NOISE_UPPER, ' ')
       .replace(/\s*(feat\.|ft\.|feat\s).*$/i, '')
       .replace(/[\s　]+/g, ' ')
       .replace(/^[\s\-–—／/|｜:：~〜#＃"“”'「」『』]+|[\s\-–—／/|｜:：~〜#＃"“”'「」『』]+$/g, '')
@@ -56,7 +60,7 @@
     const add = (track, artist) => {
       track = strip(track); artist = strip(artist || '');
       const nt = norm(track);
-      if (!nt || nt.length < 2 && !/[㐀-鿿]/.test(nt)) return;
+      if (!nt || (nt.length < 2 && !/[㐀-鿿]/.test(nt))) return;
       if (norm(artist) === nt) artist = '';
       const key = nt + '|' + norm(artist);
       if (seen.has(key)) return;
@@ -88,7 +92,8 @@
   async function call(kind, params, fetchFn) {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v) qs.set(k, v);
-    const res = await (fetchFn || fetch)(`/lrclib/${kind}?${qs}`);
+    const fn = fetchFn || ((u) => fetch(u, { headers: { 'X-App': 'lyrics-player' } }));
+    const res = await fn(`/lrclib/${kind}?${qs}`);
     if (res.status === 404) return kind === 'get' ? null : [];
     if (!res.ok) throw new Error(`LRCLIB 回應 ${res.status}`);
     return res.json();
@@ -100,9 +105,7 @@
     return s.length > 22 || /[【】\[\]［］()（）「」『』／/|｜]|\s[-–—~〜]\s/.test(s);
   }
 
-  // 依多組關鍵字搜尋，合併結果，選出找到最多／最匹配的那組來排序。
-  // want: { track, artist, duration, title?, author? }（title 是影片原標題，有的話會拆分）
-  // 回傳排序好的陣列，另外掛 .want（選中的那組關鍵字）與 .tried（試過的組數）
+  // 依多組關鍵字搜尋，分批送出以免同時過多請求觸發限流
   async function find(want, fetchFn) {
     const { track, artist, duration } = want;
     const title = want.title || (isLong(track) ? track : '');
@@ -113,7 +116,6 @@
     cands = cands.filter(c => norm(c.track)).slice(0, 6);
     if (!cands.length) return Object.assign([], { want, tried: 0 });
 
-    // 要送出的查詢（去重複）
     const jobs = [], keys = new Set();
     const job = (p) => { const k = JSON.stringify(p); if (!keys.has(k)) { keys.add(k); jobs.push(p); } };
     cands.forEach((c, i) => {
@@ -124,13 +126,22 @@
     if (title) { const whole = strip(title).replace(/[「」『』"“”]/g, ' ').replace(/\s+/g, ' ').trim(); if (whole) job({ q: whole }); }
 
     const seen = new Map();
-    let firstErr = null, ok = 0;
-    const settled = await Promise.allSettled(jobs.slice(0, 12).map(p => call('search', p, fetchFn)));
-    for (const s of settled) {
-      if (s.status === 'rejected') { firstErr = firstErr || s.reason; continue; }
-      ok++;
-      for (const r of s.value || []) if (r && !seen.has(r.id)) seen.set(r.id, r);
-    }
+    let firstErr = null, ok = 0, tried = 0;
+    const runBatch = async (batch) => {
+      if (!batch.length) return;
+      tried += batch.length;
+      const settled = await Promise.allSettled(batch.map(p => call('search', p, fetchFn)));
+      for (const s of settled) {
+        if (s.status === 'rejected') { firstErr = firstErr || s.reason; continue; }
+        ok++;
+        for (const r of s.value || []) if (r && !seen.has(r.id)) seen.set(r.id, r);
+      }
+    };
+
+    const capped = jobs.slice(0, 12);
+    await runBatch(capped.slice(0, 4));
+    const hasSyncedJa = [...seen.values()].filter(r => r.syncedLyrics && !r.instrumental && isJa(r)).length;
+    if (hasSyncedJa < 2 && capped.length > 4) await runBatch(capped.slice(4));
     if (!ok && firstErr) throw firstErr;
     const all = [...seen.values()];
 
@@ -151,13 +162,13 @@
       if (s > bestScore) { bestScore = s; best = c; }
     });
     const chosen = { ...want, track: best.track, artist: best.artist, ...ctx };
-    return Object.assign(rank(all, chosen), { want: chosen, tried: jobs.length });
+    return Object.assign(rank(all, chosen), { want: chosen, tried });
   }
 
   function artistOk(r, { artist, title, author }) {
     const na = norm(r.artistName); if (!na) return false;
     const wa = norm(artist);
-    if (wa && (na.includes(wa) || wa.includes(na))) return true;
+    if (wa && (na === wa || (wa.length >= 2 && na.length >= 2 && (na.includes(wa) || wa.includes(na))))) return true;
     // 歌手名出現在影片標題或頻道名裡
     if (na.length >= 2) for (const s of [title, author]) { const n = norm(s); if (n && n.includes(na)) return true; }
     return false;
@@ -188,22 +199,33 @@
   }
   const isJa = (r) => jaRatio(r) >= 0.3;
 
-  // 排序：有歌詞的在前 → 歌名對得上的在前 → 日文歌詞在前 → 時長越接近越前面（同樣接近時有時間軸的優先）
-  // 不知道影片時長時，改用綜合分數
+  // 排序：有歌詞的在前 → 歌名對得上的在前 → 日文歌詞在前 → 有時間軸在前（若時長差在 15 秒內）→ 時長越接近越前面
   function rank(list, want) {
     const d = want.duration || 0;
-    return list.map(r => ({
-      ...r,
-      score: score(r, want),
-      nameOk: nameOk(r, want.track),
-      ja: isJa(r),
-      diff: d && r.duration ? Math.round(Math.abs(r.duration - d)) : null,
-    })).sort((a, b) =>
-      (hasLyrics(b) - hasLyrics(a)) ||
-      (b.nameOk - a.nameOk) ||
-      (b.ja - a.ja) ||
-      (a.diff !== null && b.diff !== null ? (a.diff - b.diff) || (!!b.syncedLyrics - !!a.syncedLyrics) : 0) ||
-      (b.score - a.score));
+    // 先算出一組固定的排序鍵再比（原本的比較函式在「時長差 15 秒內／外」用不同規則，排序結果會不穩定）
+    const rows = list.map(r => {
+      const diff = d && r.duration ? Math.round(Math.abs(r.duration - d)) : null;
+      return {
+        ...r,
+        score: score(r, want),
+        nameOk: nameOk(r, want.track),
+        ja: isJa(r),
+        diff,
+        _close: diff !== null && diff <= 15 ? 1 : 0,
+      };
+    });
+    const key = (r) => [
+      hasLyrics(r) ? 1 : 0, r.nameOk ? 1 : 0, r.ja ? 1 : 0,
+      r._close, r._close ? (r.syncedLyrics ? 1 : 0) : 0,
+      r.diff === null ? -1e6 : -r.diff,
+      r.syncedLyrics ? 1 : 0, r.score,
+    ];
+    const keys = new Map(rows.map(r => [r, key(r)]));
+    return rows.sort((a, b) => {
+      const ka = keys.get(a), kb = keys.get(b);
+      for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return kb[i] - ka[i];
+      return 0;
+    }).map(({ _close, ...r }) => r);
   }
 
   // 要自動套用哪一筆（排序後的索引），沒有夠可信的就回 -1：

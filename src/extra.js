@@ -1,6 +1,13 @@
-/* global LRC, Furigana, JLPT, $, store, lines, offset, videoId, now, seek, pause, tokenizer, repaintLyrics, setLines,
-   showTab, openSaved, mode, player, playerReady, info, currentIdx, toast, el, aiConfig, aiReady, aiCfg, AI_NAME, postAI,
-   logSpend, popCtx, closeDict, openDict, vocabAll, dictTotals, stats, statsDirty, flushStats, playStop, showSync, hideSync */
+import {
+  now, seek, repaintLyrics, showTab, openSaved, $, store, App,
+  player, playerReady, videoId, lines, offset, mode, pageState, tokenizer,
+  info,
+} from './app.js';
+import {
+  closeDict, cardMatches, locateWord, flushStats, reloadStats, dictTotals, aiConfig, aiReady,
+  logSpend, postAI, popCtx, vocabAll, stats, toast, aiCfg, AI_NAME,
+} from './study.js';
+// 跟 app.js／study.js 之間只透過 App 的事件（App.on）和掛鉤（App.xxx = …）溝通，不再覆寫別的檔案的函式或全域變數。
 // 進階學習功能（在 study.js 之後載入）：
 //  1. 單字本匯出到 Anki   2. 歌詞 JLPT 等級顏色   3. AI 解釋整句文法
 //  4. 逐行調整歌詞時間     5. 歌單與學習進度       6. 備份與還原
@@ -36,23 +43,41 @@ function jlptOfToken(t) {
   if (base.length < 2 && isKana(base)) return 0;        // 一個假名的詞太容易認錯
   return jlptOfWord(base, t.surface_form);
 }
+// jlpt.js（約 210KB）不在啟動時載入：有開 JLPT 顏色才馬上載，否則等程式閒下來再載（字典等級徽章、Anki 標籤要用）
+let jlptLoading = null;
+function ensureJlpt() {
+  if (window.JLPT) return Promise.resolve(true);
+  if (jlptLoading) return jlptLoading;
+  jlptLoading = new Promise((resolve) => {
+    const sc = document.createElement('script');
+    sc.src = 'jlpt.js';
+    sc.onload = () => { jlptCache.clear(); if (jlptOn || jlptSub) repaintLyrics(); resolve(true); };
+    sc.onerror = () => { jlptLoading = null; resolve(false); };
+    document.head.appendChild(sc);
+  });
+  return jlptLoading;
+}
 const jlptShown = (n) => n && (jlptMode === 'all' || (jlptMode === 'n4' && n <= 4) || (jlptMode === 'n3' && n <= 3));
 // 給 app.js 的 paintText 用：回傳每個字的 '等級:第幾個詞'，沒有等級的字是 ''
 function jlptChars(text) {
-  if ((!jlptOn && !jlptSub) || !tokenizer || !window.JLPT) return null;
+  if (!jlptOn && !jlptSub) return null;
+  if (!window.JLPT) { ensureJlpt(); return null; }
+  if (!tokenizer) return null;
   let r = jlptCache.get(text);
   if (r) return r;
   r = new Array(text.length).fill('');
   let pos = 0, k = 0, any = false;
   try {
-    for (const t of tokenizer.tokenize(text)) {
+    const toks = tokenizer.tokenize(text);
+    if (!toks.length) return null;   // 背景斷詞還沒好：先不快取，等斷好重畫時再算
+    for (const t of toks) {
       const len = t.surface_form.length, n = jlptOfToken(t);
       if (jlptShown(n)) { for (let i = 0; i < len; i++) r[pos + i] = n + ':' + k; any = true; }
       pos += len; k++;
     }
   } catch { return null; }
   if (!any) r = null;
-  if (jlptCache.size > 2000) jlptCache.clear();
+  App.trimCache(jlptCache, 2000);
   jlptCache.set(text, r);
   return r;
 }
@@ -65,33 +90,36 @@ function paintJlptSet() {
   document.body.classList.toggle('jlpt-no-list', !jlptOn);
   document.body.classList.toggle('jlpt-no-sub', !jlptSub);
 }
-$('#jlptOn').onchange = (e) => { jlptOn = e.target.checked; store.set('jlptOn', jlptOn); paintJlptSet(); jlptCache.clear(); repaintLyrics(); };
-$('#jlptSub').onchange = (e) => { jlptSub = e.target.checked; store.set('jlptSub', jlptSub); paintJlptSet(); jlptCache.clear(); repaintLyrics(); };
+$('#jlptOn').onchange = (e) => { jlptOn = e.target.checked; store.set('jlptOn', jlptOn); paintJlptSet(); jlptCache.clear(); ensureJlpt(); repaintLyrics(); };
+$('#jlptSub').onchange = (e) => { jlptSub = e.target.checked; store.set('jlptSub', jlptSub); paintJlptSet(); jlptCache.clear(); ensureJlpt(); repaintLyrics(); };
 $('#jlptMode').onchange = (e) => { jlptMode = e.target.value; store.set('jlpt', jlptMode); jlptCache.clear(); repaintLyrics(); };
 paintJlptSet();
-if (tokenizer && (jlptOn || jlptSub)) repaintLyrics();
+App.jlptChars = jlptChars;
+if (jlptOn || jlptSub) ensureJlpt();
+else setTimeout(() => (window.requestIdleCallback || setTimeout)(() => ensureJlpt()), 4000);
 
-// 字典小視窗加上 JLPT 等級
-const _openDict = openDict;
-openDict = function (w, ctx, x, y) {   // eslint-disable-line no-global-assign
-  _openDict(w, ctx, x, y);
+// 字典小視窗加上 JLPT 等級（study.js 打開字典時發出 'dictOpen'）
+App.on('dictOpen', async (w) => {
+  if (!window.JLPT) await ensureJlpt();
+  if (!popCtx || popCtx.word !== w) return;
   const n = jlptOfWord(w.basic, w.surface);
   const m = $('#dpMorph');
-  if (n) { const b = document.createElement('span'); b.className = 'jlbadge jl' + n; b.textContent = 'JLPT N' + n; m.prepend(b, ' '); }
-};
+  if (n && !m.querySelector('.jlbadge')) { const b = document.createElement('span'); b.className = 'jlbadge jl' + n; b.textContent = 'JLPT N' + n; m.prepend(b, ' '); }
+});
 
 // ============ 1. 單字本匯出到 Anki ============
 // 存成 Anki 能直接匯入的文字檔（Tab 分隔）。正面：單字＋歌詞例句；背面：讀音、意思、筆記、出處。
-function exportAnki(q) {
+async function exportAnki(q) {
+  await ensureJlpt();   // 等級標籤要用
   let cards = Object.values(vocabAll()).sort((a, b) => a.added - b.added);
-  if (q) cards = cards.filter(c => [c.w, c.r, c.m, c.note, c.line].some(v => v && v.includes(q)));
-  if (!cards.length) { alert(q ? '搜尋到的單字是空的。' : '單字本還是空的，先在歌詞上按右鍵查字典、加入單字本。'); return 0; }
+  if (q) cards = cards.filter(c => cardMatches(c, q));
+  if (!cards.length) { App.ask(q ? '搜尋到的單字是空的。' : '單字本還是空的，先在歌詞上按右鍵查字典、加入單字本。', ['知道了']); return 0; }
   const clean = (s) => esc(String(s || '').replace(/[\t\r\n]+/g, ' ').trim());
   const rows = cards.map(c => {
     let ex = '';
     if (c.line) {
-      const k = c.line.indexOf(c.w);
-      ex = k >= 0 ? clean(c.line.slice(0, k)) + '<b>' + clean(c.w) + '</b>' + clean(c.line.slice(k + c.w.length)) : clean(c.line);
+      const hit = locateWord(c.line, c.w);   // 歌詞裡常是活用形（踊っている），也要能加粗
+      ex = hit ? clean(c.line.slice(0, hit.k)) + '<b>' + clean(c.line.slice(hit.k, hit.k + hit.len)) + '</b>' + clean(c.line.slice(hit.k + hit.len)) : clean(c.line);
     }
     const front = `<div style="font-size:1.8em">${clean(c.w)}</div>` + (ex ? `<div style="margin-top:8px;color:#888">${ex}</div>` : '');
     const back = [
@@ -106,7 +134,7 @@ function exportAnki(q) {
   });
   const head = ['#separator:tab', '#html:true', '#tags column:3', '#deck:日文歌詞單字', '#notetype:Basic'];
   download(`anki-jp-lyrics-${stamp()}.txt`, head.join('\n') + '\n' + rows.join('\n') + '\n');
-  setTimeout(() => alert(`已匯出 ${cards.length} 個單字。\n\n匯入方法：打開 Anki →「檔案」→「匯入」→ 選這個 .txt 檔。\n筆記類型選「基本型（Basic）」、牌組會是「日文歌詞單字」（可以改），再按「匯入」。\n同一個單字重複匯入時，Anki 會更新原本那張卡，不會重複。`), 300);
+  setTimeout(() => App.ask(`已匯出 ${cards.length} 個單字。\n\n匯入方法：打開 Anki →「檔案」→「匯入」→ 選這個 .txt 檔。\n筆記類型選「基本型（Basic）」、牌組會是「日文歌詞單字」（可以改），再按「匯入」。\n同一個單字重複匯入時，Anki 會更新原本那張卡，不會重複。`, ['知道了']), 300);
   store.set('lastAnki', { at: Date.now(), n: cards.length });
   paintAnkiState();
   return cards.length;
@@ -163,6 +191,7 @@ async function openGrammar(ctx, x, y, force) {
     prev: i > 0 && lines[i - 1] ? lines[i - 1].text : '', next: i >= 0 && lines[i + 1] ? lines[i + 1].text : '',
   });
   if (gramCtx !== ctx) return;
+  if (!r.error && !r.g) r.error = 'AI 回傳的內容看不懂';
   if (r.error) { body.innerHTML = `<p class="aiwarn">沒有成功：${esc(r.error)}</p><p class="muted">可以按「↻ 重新解說」再試一次${aiCfg.provider === 'gemini' ? '，或到設定換成 DeepSeek／Claude（Gemini 失敗率較高）' : ''}。</p>`; return; }
   logSpend(r, 'call');
   gramCache(key, { g: r.g, model: r.model });
@@ -186,13 +215,14 @@ function renderGram(g, model) {
   h.push('<p class="muted gpwarn">AI 解說僅供參考，可能有錯。</p>');
   $('#gpBody').innerHTML = h.join('');
 }
+App.openGrammar = openGrammar;
 function closeGram() { $('#gramPop').hidden = true; gramCtx = null; }
 $('#gpClose').onclick = closeGram;
 $('#gpRetry').onclick = (e) => { e.target.blur(); if (gramCtx) { const r = $('#gramPop').getBoundingClientRect(); openGrammar(gramCtx, r.left + r.width / 2, r.top - 14, true); } };
 $('#gpPlay').onclick = (e) => {
   e.target.blur();
   if (!gramCtx || gramCtx.vid !== videoId || gramCtx.t === null) return;
-  seek(gramCtx.t); playStop = gramCtx.end || gramCtx.t + 8;   // eslint-disable-line no-global-assign
+  App.setPlayStop(gramCtx.t, gramCtx.end || gramCtx.t + 8);
 };
 $('#gpCopy').onclick = async (e) => {
   e.target.blur();
@@ -223,15 +253,14 @@ function addLineAdj() {
     if (lines[i].time === null || items[i].querySelector('.ladj')) continue;
     const box = document.createElement('span'); box.className = 'ladj';
     for (const [txt, act, tip] of [['−0.1', -0.1, '這行早 0.1 秒'], ['+0.1', 0.1, '這行晚 0.1 秒'], ['⏱', 'now', '把這行的開始時間設成「現在」（在這行開始唱的瞬間按）']]) {
-      const b = document.createElement('button'); b.textContent = txt; b.title = tip;
+      const b = document.createElement('button'); b.textContent = txt; b.title = tip; b.setAttribute('aria-label', tip);
       b.onclick = (e) => { e.stopPropagation(); e.preventDefault(); b.blur(); adjLine(i, act); };
       box.appendChild(b);
     }
     items[i].insertBefore(box, items[i].firstChild);
   }
 }
-const _setLines = setLines;
-setLines = function (nl) { _setLines(nl); addLineAdj(); };   // eslint-disable-line no-global-assign
+App.on('linesChange', addLineAdj);   // app.js 每次換歌詞（setLines）後發出
 addLineAdj();
 
 // 聽寫成績是用「時間|歌詞」記的，時間改了要一起搬過去，成績才不會不見
@@ -257,8 +286,9 @@ function applyTimes(times) {
     if (t && l.time !== null) t.textContent = LRC.fmt(l.time).slice(1, -1);
   });
   $('#lrcText').value = LRC.stringify(lines);
-  currentIdx = -2;   // eslint-disable-line no-global-assign
+  App.refreshCurrent();
   laMark(true);
+  App.markDirty();
 }
 function adjLine(i, act) {
   const l = lines[i];
@@ -301,14 +331,15 @@ function setLineAdj(on) {
   }
 }
 $('#lineAdj').onclick = (e) => { e.target.blur(); setLineAdj(!laOn); };
-$('#laDone').onclick = () => {
-  if (laDirty && videoId && store.get('library', {})[videoId] && confirm('要把調好的時間存進歌曲清單嗎？')) $('#saveBtn').click();
+$('#laDone').onclick = async () => {
+  if (laDirty && videoId && store.get('library', {})[videoId] && (await App.ask('要把調好的時間存進歌曲清單嗎？', ['儲存', '先不要'])) === 0) $('#saveBtn').click();
   laMark(false); setLineAdj(false);
 };
-$('#laSave').onclick = (e) => { e.target.blur(); $('#saveBtn').click(); if (videoId && store.get('library', {})[videoId]) { laMark(false); toast('已儲存。'); } };
+$('#laSave').onclick = (e) => { e.target.blur(); $('#saveBtn').click(); if (videoId && store.get('library', {})[videoId] && !laDirty) toast('已儲存。'); };
 $('#laUndo').onclick = (e) => { e.target.blur(); const t = laHist.pop(); if (t && t.length === lines.length) applyTimes(t); else toast('沒有可以復原的調整。'); };
-let laVid = null;
-setInterval(() => { if (laVid !== videoId) { laVid = videoId; laHist.length = 0; laMark(false); if (laOn) setLineAdj(false); } }, 700);
+App.on('videoChange', () => { laHist.length = 0; laMark(false); if (laOn) setLineAdj(false); });
+// 從最上面的「儲存」存檔也算存了，離開時不要再問
+App.on('save', (id) => { if (id === videoId) laMark(false); });
 
 // ============ 5. 歌單與學習進度 ============
 // 'playlists' = { lists: { 名稱: [影片ID] }, cur: 名稱或 '*'（全部已儲存的歌曲） }
@@ -321,11 +352,18 @@ function progressOf(id) {
   const d = store.get('dict:' + id, null);
   return d && Object.keys(d).length ? 'learning' : 'new';
 }
+App.progressName = (id) => PROGRESS_NAME[progressOf(id)];
+// 刪掉歌曲時一起清掉它的學習進度標記（app.js 已清翻譯、讀音、聽寫成績）
+App.on('deleteSong', (id) => {
+  const p = store.get('progress', {});
+  if (p[id]) { delete p[id]; store.set('progress', p); }
+});
+App.on('tabChange', (n) => { if (n === 'plist') renderPlist(); });
 function songScore(id, dt) {
   const r = dt[id];
   const n = r ? r.ok + r.retry + r.shown : 0;
   const total = (stats.songs[id] || {}).lines || 0;
-  return { n, total, rate: n ? Math.round(r.ok / n * 100) : null };
+  return { n: total ? Math.min(n, total) : n, total, rate: n ? Math.round(r.ok / n * 100) : null };
 }
 const libName = (s, id) => (s ? (s.info && s.info.track ? `${s.info.track}${s.info.artist ? ' / ' + s.info.artist : ''}` : s.title) : id);
 
@@ -370,7 +408,7 @@ function renderPlist() {
     if (real) {
       const tools = document.createElement('span'); tools.className = 'pltools';
       for (const [t, f, tip] of [['▲', -1, '往上移'], ['▼', 1, '往下移'], ['✕', 0, '從這個歌單拿掉']]) {
-        const b = document.createElement('button'); b.textContent = t; b.title = tip;
+        const b = document.createElement('button'); b.textContent = t; b.title = tip; b.setAttribute('aria-label', tip);
         b.onclick = () => plMove(k, f);
         tools.appendChild(b);
       }
@@ -406,7 +444,7 @@ $('#plNameOk').onclick = () => {
   const name = $('#plName').value.trim().slice(0, 30);
   if (!name || name === '*') return;
   const d = plData();
-  if (d.lists[name] && !(plNameFor === 'rename' && name === d.cur)) { alert('已經有同名的歌單了。'); return; }
+  if (d.lists[name] && !(plNameFor === 'rename' && name === d.cur)) { App.ask('已經有同名的歌單了。', ['知道了']); return; }
   if (plNameFor === 'rename' && d.cur !== '*') {
     const ids = d.lists[d.cur]; delete d.lists[d.cur]; d.lists[name] = ids;
   } else d.lists[name] = d.lists[name] || [];
@@ -414,9 +452,9 @@ $('#plNameOk').onclick = () => {
   $('#plNameBox').hidden = true;
   plSave(d);
 };
-$('#plDel').onclick = () => {
+$('#plDel').onclick = async () => {
   const d = plData(); if (d.cur === '*') return;
-  if (!confirm(`刪除歌單「${d.cur}」？（只刪歌單，歌曲和學習紀錄都會保留）`)) return;
+  if ((await App.ask(`刪除歌單「${d.cur}」？（只刪歌單，歌曲和學習紀錄都會保留）`, ['刪除', '取消'])) !== 0) return;
   delete d.lists[d.cur]; d.cur = '*'; plSave(d);
 };
 $('#plAdd').onclick = (e) => {
@@ -446,13 +484,45 @@ $('#plShuffle').onchange = (e) => store.set('plShuffle', e.target.checked);
 
 // 連續播放
 let plPlaying = null;   // { order:[影片ID], idx }
-function plPlayIdx() {
+async function plPlayIdx() {
+  await App.saveIfDirty();
   const id = plPlaying.order[plPlaying.idx];
-  openSaved(id);
-  showTab('plist');
-  // 載入後自動開始播（內嵌播放器 cue 之後要再按播放）
-  setTimeout(() => { if (mode === 'embed' && playerReady && videoId === id && player.playVideo) player.playVideo(); }, 1200);
+  const tab = App.currentTab;
+  openSaved(id);                       // openSaved 會切到歌詞頁
+  if (tab && tab !== 'view') showTab(tab);   // 留在原本看的分頁（在歌詞頁就不要被切走）
+  playWhenReady(id);
   renderPlist();
+}
+// 載入後自動開始播：內嵌播放器等它回報「已載入」（狀態 5）才按播放，不用固定等幾秒；
+// 網頁模式等影片長度出來（代表影片載好了），還是暫停就從頭播
+let plWait = null;
+function playWhenReady(id) {
+  if (plWait) plWait.cancel();
+  let done = false;
+  const t0 = performance.now();
+  const onState = (st) => tryPlay(st);
+  const finish = () => { done = true; plWait = null; App.off('playerState', onState); };
+  const timer = setTimeout(finish, 30000);   // 30 秒還沒好就放棄（網路太慢或影片不能播）
+  const tryPlay = (st) => {
+    if (done || videoId !== id) return finish();
+    if (mode === 'embed') {
+      if (!playerReady || !player.getPlayerState) return;
+      // 剛換影片時播放器回報的還是上一部的狀態：先等播放器事件，1.5 秒都沒事件才改用輪詢
+      if (st === undefined && performance.now() - t0 < 1500) return;
+      const cur = st ?? player.getPlayerState();
+      if (cur === 1) { clearTimeout(timer); return finish(); }
+      if (cur === 5) player.playVideo();   // 已載入（cued）才按；使用者自己按暫停（2）不要硬播
+    } else if (mode === 'page') {
+      if (!(pageState && isFinite(pageState.d) && pageState.d > 0)) return;
+      clearTimeout(timer); finish();
+      if (pageState.paused) seek(0);
+    }
+  };
+  App.on('playerState', onState);
+  // 網頁模式沒有播放器事件：每 0.5 秒檢查一次，最多 30 秒
+  const poll = setInterval(() => { if (done) return clearInterval(poll); tryPlay(); }, 500);
+  plWait = { cancel: () => { clearTimeout(timer); clearInterval(poll); finish(); } };
+  tryPlay();
 }
 function plStart(ids, from = 0) {
   const lib = store.get('library', {});
@@ -474,9 +544,10 @@ $('#plPlay').onclick = (e) => {
   const ids = d.cur === '*' ? Object.keys(lib).sort((a, b) => libName(lib[a], a).localeCompare(libName(lib[b], b))) : d.lists[d.cur];
   plStart(ids || [], 0);
 };
-$('#plStop').onclick = () => { plPlaying = null; renderPlist(); };
+$('#plStop').onclick = () => { plPlaying = null; if (plWait) plWait.cancel(); renderPlist(); };
 let plEndAt = 0;
-// app.js 在一首播完時呼叫；回傳 true 表示已經換下一首
+// app.js 在一首播完時呼叫（App.onSongEnd）；回傳 true 表示已經換下一首
+App.onSongEnd = onSongEnd;
 function onSongEnd() {
   if (!plPlaying || !store.get('plAuto', true)) return false;
   if (performance.now() - plEndAt < 3000) return true;   // 同一次播完只處理一次
@@ -494,7 +565,7 @@ $('#bkSave').onclick = (e) => {
   e.target.blur();
   flushStats();
   const data = {};
-  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k) data[k] = localStorage.getItem(k); }
+  for (const k of store.keys()) { const v = store.raw(k); if (v != null) data[k] = v; }
   const lib = store.get('library', {}), voc = vocabAll();
   const out = { app: BK_APP, ver: 1, at: new Date().toISOString(), songs: Object.keys(lib).length, words: Object.keys(voc).length, data };
   const d = new Date();
@@ -504,8 +575,19 @@ $('#bkSave').onclick = (e) => {
 };
 $('#bkLoad').onclick = (e) => { e.target.blur(); $('#bkFile').click(); };
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+// 只還原這個程式自己的資料（其他 key 一律略過，避免備份檔被改過塞進奇怪的東西）
+const BK_KEYS = new Set([
+  'library', 'vocab', 'stats', 'playlists', 'progress', 'aiSpend', 'aiDict', 'aiGram', 'lastAnki', 'lastBackup',
+  'speed', 'sing', 'furi', 'look', 'big', 'subPos', 'subXY', 'trans', 'dictZh', 'dictAi', 'jlptOn', 'jlptSub', 'jlpt',
+  'studySub', 'plAuto', 'plShuffle',
+]);
+const BK_PREFIX = ['zh:', 'zhsrc:', 'zhlrc:', 'zhai:', 'furiFix:', 'dict:'];
+const bkAllowed = (k) => BK_KEYS.has(k) || BK_PREFIX.some(p => k.startsWith(p) && k.length > p.length && k.length < 80);
+const DICT_RANK = { shown: 1, retry: 2, ok: 3 };
+// 同一筆資料兩邊都有時：有更新時間的取比較新的；沒有的話保留目前的（還原舊備份不要蓋掉剛做的進度）
+const newer = (cur, bak) => ((bak && (bak.upd || 0)) > (cur && (cur.upd || 0)) ? bak : cur);
 function mergeVal(key, cur, bak) {
-  if (!isObj(cur) || !isObj(bak)) return bak;
+  if (!isObj(cur) || !isObj(bak)) return cur == null ? bak : cur;
   if (key === 'stats') {   // 每日紀錄取比較大的數字；每首歌取聽比較久的那份
     const days = { ...(cur.days || {}) };
     for (const [d, v] of Object.entries(bak.days || {})) {
@@ -514,33 +596,42 @@ function mergeVal(key, cur, bak) {
       days[d] = m;
     }
     const songs = { ...(cur.songs || {}) };
-    for (const [id, s] of Object.entries(bak.songs || {})) if (!songs[id] || (s.listen || 0) >= (songs[id].listen || 0)) songs[id] = s;
-    return { ...cur, ...bak, days, songs };
+    for (const [id, s] of Object.entries(bak.songs || {})) if (!songs[id] || (s.listen || 0) > (songs[id].listen || 0)) songs[id] = { ...s, lines: s.lines || songs[id]?.lines };
+    return { ...bak, ...cur, days, songs };
   }
-  if (key === 'playlists') return { ...cur, ...bak, lists: { ...(cur.lists || {}), ...(bak.lists || {}) } };
-  return { ...cur, ...bak };
+  if (key === 'vocab' || key === 'library') {   // 一個單字／一首歌為單位，比更新時間（SM-2 進度、修好的時間軸）
+    const out = { ...cur };
+    for (const [k, v] of Object.entries(bak)) out[k] = k in cur ? newer(cur[k], v) : v;
+    return out;
+  }
+  if (key.startsWith('dict:')) {   // 聽寫成績：同一行取比較好的結果
+    const out = { ...bak };
+    for (const [k, v] of Object.entries(cur)) if (!out[k] || (DICT_RANK[v] || 0) >= (DICT_RANK[out[k]] || 0)) out[k] = v;
+    return out;
+  }
+  if (key === 'playlists') return { ...bak, ...cur, lists: { ...(bak.lists || {}), ...(cur.lists || {}) } };
+  return { ...bak, ...cur };   // 其他：補上備份裡有、目前沒有的，衝突時保留目前的
 }
 $('#bkFile').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
   let bk;
-  try { bk = JSON.parse(await f.text()); } catch { alert('這個檔案讀不懂，不是這個程式的備份檔。'); return; }
-  if (!bk || bk.app !== BK_APP || !isObj(bk.data)) { alert('這不是聴き歌的備份檔。'); return; }
+  try { bk = JSON.parse(await f.text()); } catch { App.ask('這個檔案讀不懂，不是這個程式的備份檔。', ['知道了']); return; }
+  if (!bk || bk.app !== BK_APP || !isObj(bk.data)) { App.ask('這不是聴き歌的備份檔。', ['知道了']); return; }
   const when = bk.at ? new Date(bk.at).toLocaleString() : '不明';
-  if (!confirm(`要從這個備份還原嗎？\n\n備份時間：${when}\n內容：${bk.songs ?? '?'} 首歌、${bk.words ?? '?'} 個單字\n\n備份檔裡有的歌、單字、紀錄會蓋過目前的；目前有、備份檔沒有的會保留。\n還原後程式畫面會重新整理。`)) return;
+  if ((await App.ask(`要從這個備份還原嗎？\n\n備份時間：${when}\n內容：${bk.songs ?? '?'} 首歌、${bk.words ?? '?'} 個單字\n\n目前沒有的歌、單字、紀錄會從備份補回來；兩邊都有的，保留比較新的那份（單字複習進度、歌詞時間軸不會被舊備份蓋掉）。\n還原後程式畫面會重新整理。`, ['還原', '取消'])) !== 0) return;
   flushStats();
-  let n = 0;
+  let n = 0, skipped = 0, failed = 0;
   for (const [k, raw] of Object.entries(bk.data)) {
-    if (typeof raw !== 'string') continue;
+    if (typeof raw !== 'string' || !bkAllowed(k)) { skipped++; continue; }
     let bak, cur;
     try { bak = JSON.parse(raw); } catch { continue; }
-    try { cur = JSON.parse(localStorage.getItem(k)); } catch { cur = null; }
-    try { localStorage.setItem(k, JSON.stringify(cur == null ? bak : mergeVal(k, cur, bak))); n++; } catch { /* 空間不夠 */ }
+    cur = store.get(k, null);
+    if (store.set(k, cur == null ? bak : mergeVal(k, cur, bak))) n++; else failed++;
   }
-  stats = store.get('stats', { days: {}, songs: {} });   // eslint-disable-line no-global-assign
-  stats.days = stats.days || {}; stats.songs = stats.songs || {};
-  statsDirty = false;   // eslint-disable-line no-global-assign
-  alert(`已還原 ${n} 項資料，畫面會重新整理。`);
+  await store.flush();   // 先確定寫進檔案再重新整理畫面
+  reloadStats();
+  await App.ask(`已還原 ${n} 項資料${skipped ? `，略過 ${skipped} 項不認得的資料` : ''}${failed ? `；有 ${failed} 項因為儲存空間不足沒有還原` : ''}，畫面會重新整理。`, ['好']);
   location.reload();
 };
 (() => {

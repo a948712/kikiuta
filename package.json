@@ -7,7 +7,10 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win nsis --x64"
+    "dist": "electron-builder --win nsis --x64",
+    "test": "node --test test/*.test.js",
+    "check": "node scripts/check.js",
+    "smoke": "node test/smoke/run.js"
   },
   "devDependencies": {
     "electron": "45.3.0",
@@ -23,13 +26,20 @@
     "executableName": "kikiuta",
     "electronVersion": "45.3.0",
     "electronDist": "node_modules/electron/dist",
+    "electronFuses": {
+      "enableCookieEncryption": true,
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false
+    },
     "directories": { "output": "release", "buildResources": "build" },
     "files": [
       "main.js",
-      "ytparse.js",
+      "lib/**/*",
       "src/**/*",
       "package.json",
       "build/icon.png",
+      "!test/**",
       "!**/*.map",
       "!**/*.md",
       "!**/{test,tests,__tests__,example,examples,docs}/**"

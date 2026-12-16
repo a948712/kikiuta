@@ -43,6 +43,9 @@ YouTube 影片 + 同步日文歌詞的桌面程式（Electron）。
 - 如果 Google 連這個視窗也擋，程式會自動改用一般模式重開登入視窗（設定頁上會有提示）：這時登入完成、看到 YouTube 首頁後，**請自己關掉那個視窗**，程式就會讀回登入狀態。
 - 用 **YouTube Premium** 帳號登入後，播放時就不會有廣告；一般帳號登入還是會有廣告（這個程式不會去擋廣告）。
 - 帳號密碼是在 Google 的網頁裡輸入，程式看不到、也不會存你的密碼；登入狀態跟一般瀏覽器一樣存成 cookie，只存在這台電腦。
+- 程式只帶回 **YouTube 自己的登入 cookie**（不帶回 google.com 的，那等於整個 Google 帳號）；安裝版會把 cookie 加密存放。
+  從舊版更新上來時，可能需要**重新登入一次** YouTube。
+- 登入時程式會讓 Chrome／Edge 不顯示「受自動化軟體控制」，這是為了不被 Google 擋；Google 哪天改了偵測方式，就會自動改用一般模式（見上一點）。
 - 按「登出」會清掉程式裡 YouTube／Google 的登入資料。**共用電腦用完請登出。**
 - 電腦上沒有 Chrome／Edge 時，才會用程式內建的登入視窗（Google 可能會擋）。
 
@@ -117,6 +120,30 @@ YouTube 影片 + 同步日文歌詞的桌面程式（Electron）。
 - **歌單與學習進度**：「學習 → 🎵 歌單」。可以建立多個歌單、加入目前這首（還沒儲存的會先存進歌曲清單）、上下移動、從第一首連續播（可隨機），播完自動下一首。
   每首顯示學習進度：**新歌**／**練習中**（開始聽寫後自動標上）／**學過**（自己標），以及聽寫練了幾行、一次就答對的比例、聽了多久。「全部已儲存的歌曲」可以看所有歌的進度；「紀錄」的每首歌表格也多了「進度」欄。
 - **備份與還原**：「⚙ 設定 → 匯出與備份」。「⬇ 備份到檔案」會把歌曲清單（歌詞和時間）、單字本、學習紀錄、聽寫成績、歌單、中文翻譯、改過的讀音、顯示設定存成一個 .json 檔；
-  「⬆ 從備份檔還原」讀回來（備份檔裡有的會蓋過目前的，備份檔沒有的保留）。AI 金鑰和 YouTube 登入不會放進備份檔。建議換電腦、重灌前，或每隔一陣子備份一次。
+  「⬆ 從備份檔還原」讀回來（目前沒有的從備份補回來；兩邊都有的保留比較新的那份，舊備份不會蓋掉新的單字複習進度和歌詞時間軸；只還原這個程式自己的資料）。AI 金鑰和 YouTube 登入不會放進備份檔。建議換電腦、重灌前，或每隔一陣子備份一次。
 
 
+
+## 資料存在哪裡
+
+- 學習資料（歌曲清單、單字本、聽寫成績、學習紀錄、翻譯、AI 快取）存在 `%APPDATA%\jp-lyrics-player\data\`，一個項目一個檔案。
+  舊版存在程式內建瀏覽器的 localStorage（有 5～10 MB 上限）；第一次開新版時會自動搬過來，舊的 localStorage 原封不動留著。
+- AI 金鑰存在 `%APPDATA%\jp-lyrics-player\ai.json`（用 Windows 的加密功能加密；電腦不能加密時設定頁會提醒）。
+- 程式用本機連接埠 47615 顯示畫面；被別的程式占用時，會自動改用 47616～47624。
+- 「⚙ 設定 → 備份」會把學習資料存成一個 .json 檔，建議偶爾備份一次。
+
+## 安裝檔的已知限制
+
+- 安裝檔沒有程式碼簽章（簽章憑證每年要付費），第一次執行時 Windows SmartScreen 會跳出「Windows 已保護您的電腦」：按「其他資訊 → 仍要執行」即可。
+- 沒有自動更新：GitHub 倉庫是私人的，程式讀不到新版本。要更新時重新執行 `build.bat` 產生新的安裝檔，直接安裝覆蓋即可（學習資料不會被刪）。
+  如果以後把倉庫改成公開，可以加上 electron-updater 從 GitHub Releases 自動更新。
+
+## 開發者檢查
+
+- `npm test`：跑單元測試（Node 內建 `node:test`，不用另外裝套件），涵蓋 LRC 解析、振假名、歌詞清理、翻譯對齊、聽寫切塊、LRCLIB 排序、後端 SSRF／AI 解析。
+- `npm run check`：每個 .js 檔做語法檢查，並檢查前端檔案沒有直接改別的檔案的頂層變數、呼叫本機 API 都有帶 `X-App` 標頭。
+- `npm run smoke`：畫面冒煙測試（要先 `npm i -D playwright` 和 `npx playwright install chromium`）。用假的 YouTube 播放器和假網路資料，把載入歌曲、找歌詞、聽寫、字典、翻譯、資料搬移等流程點一遍。
+- 推到 GitHub 後，`.github/workflows/test.yml` 會自動跑 `npm test` 和 `npm run check`。
+- 前端 `app.js`、`study.js`、`extra.js` 是 ES module（`<script type="module">`）：要用別的檔案的東西就 `import`，不能直接改別的檔案的變數（瀏覽器會直接報錯）；要改設定走 `App.setSpeed()` 這類掛鉤。
+  `lrc.js`、`lrclib.js`、`furigana.js`、`lyricclean.js`、`dictation.js`、`transalign.js` 是純函式，維持一般 script，讓 Node 測試可以直接 `require`。
+- 前端三個檔案（app.js、study.js、extra.js）之間用 `App.on('videoChange' | 'linesChange' | 'tick' | 'tabChange' | 'playerState' | 'save' | 'deleteSong' | 'dictOpen', …)` 事件和 `App.xxx` 掛鉤溝通。

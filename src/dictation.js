@@ -25,12 +25,16 @@
     return out;
   }
 
-  // 「取|って」→「取って」、「探|し|てる」→「探してる」：漢字後面接的平假名（不是助詞）併進前一塊
+  // 「取|って」→「取って」、「探|し|てる」→「探してる」、「飛|ん|で|る」→「飛んでる」
   function mergeOkurigana(toks) {
     const out = [];
-    for (const t of toks) {
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i];
+      const next = toks[i + 1] || '';
       const prev = out[out.length - 1];
-      const canJoin = prev && !PUNCT.test(prev) && HIRA.test(t) && !PARTICLES.has(t)
+      const isDeVerb = t === 'で' && prev && /[んいっ]$/.test(prev) && /^[るたいてみお]/.test(next);
+      const isNaNeg = t === 'な' && prev && /[一-鿿ぁ-ゖ]$/.test(prev) && /^い/.test(next);
+      const canJoin = prev && !PUNCT.test(prev) && HIRA.test(t) && (!PARTICLES.has(t) || isDeVerb || isNaNeg)
         && (KANJI_END.test(prev) || (HIRA.test(prev.slice(-1)) && /[一-鿿]/.test(prev)))
         && (prev + t).length <= 7;
       if (canJoin) out[out.length - 1] = prev + t; else out.push(t);
