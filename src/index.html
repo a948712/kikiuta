@@ -257,11 +257,13 @@
       <div class="setrow">
         <button id="bkSave" class="primary">⬇ 備份到檔案</button>
         <button id="bkLoad">⬆ 從備份檔還原</button>
+        <button id="bkAuto" title="程式每天第一次開啟時會自動備份一次學習資料，保留最近 7 天">↺ 從自動備份還原</button>
         <input type="file" id="bkFile" accept=".json" hidden>
         <span id="bkState" class="muted"></span>
       </div>
       <p class="muted hint">備份會存下歌曲清單（歌詞和時間）、單字本、學習紀錄、聽寫成績、歌單、中文翻譯、改過的讀音和顯示設定，存成一個 .json 檔。換電腦或重灌前先備份，之後用「還原」讀回來。
-        AI 金鑰和 YouTube 登入<b>不會</b>放進備份檔。還原時，備份檔裡有的歌、單字會蓋過目前的，備份檔裡沒有的會保留。</p>
+        AI 金鑰和 YouTube 登入<b>不會</b>放進備份檔。還原時，目前沒有的歌、單字會從備份補回來；兩邊都有的保留比較新的那份。
+        另外程式每天第一次開啟時會自動備份一次（保留最近 7 天，放在程式資料夾的 backups 裡），不小心刪掉或資料壞掉時可以用「從自動備份還原」。</p>
       </section>
 
       <section class="card">

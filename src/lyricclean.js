@@ -20,9 +20,13 @@
   const isForeign = (s) => ['zh', 'latin', 'ko'].includes(langOf(s));
   // 只有中文會用、日文幾乎不用的字（繁簡都算）。日文歌詞常有「愛してる 永遠」這種空格後面接純漢字詞，
   // 不能光看「有漢字沒假名」就當成中文翻譯
-    const ZH_ONLY_STRICT = /[你妳您們们這这說说沒没會么麼嗎吗吧呢讓让從从還还來裡對个的啊哪誰谁]/;
+  // 「誰」日文也很常用（君は誰）、「的」日文會接在詞後面（運命的），都不能單獨當成中文的證據：
+  // 「的」只有在句子中間（我的心、你的笑容）才算；「誰」不算（中文的「你是誰」本來就會有別的中文字）
+  const ZH_ONLY_STRICT = /[你妳您們们這这說说沒没會么麼嗎吗吧呢讓让從从還还來裡對个啊哪谁]/;
+  const core = (s) => String(s || '').replace(/[\s\p{P}\p{S}]+/gu, '');   // 去掉空白和標點後的字
+  const zhStrict = (s) => { const t = core(s); return ZH_ONLY_STRICT.test(t) || /的(?!$)/.test(t); };
   // 純漢字的一段像不像中文翻譯：有中文專用字，或夠長（日文歌詞空格後很少接 6 個字以上的純漢字）
-  const zhLike = (s) => { const t = String(s || '').replace(/\s+/g, ''); return ZH_ONLY_STRICT.test(t) || t.length >= 6; };
+  const zhLike = (s) => zhStrict(s) || core(s).length >= 6;
 
   // 這份歌詞的日文程度（0～1）：有假名的行佔多少
   function jaRatio(text) {
@@ -95,7 +99,7 @@
       if (!KANA.test(a.text || '') || !isForeign(b.text)) continue;
       if (a.time !== null && b.time !== null && Math.abs(b.time - a.time) > 1) continue;
       // 下一行是很短的純漢字（「永遠」「桜吹雪」）：多半是日文歌詞本身，不是翻譯
-      if (langOf(b.text) === 'zh' && b.text.trim().length <= 3 && !ZH_ONLY_STRICT.test(b.text)) continue;
+      if (langOf(b.text) === 'zh' && core(b.text).length <= 3 && !zhStrict(b.text)) continue;
       // 英文行：只有同一個時間點（翻譯標同一時間）或明顯是羅馬拼音才當成翻譯，避免刪掉正常的英文副歌
       if (langOf(b.text) === 'latin' && !isRomaji(b.text) &&
         !(a.time !== null && b.time !== null && Math.abs(b.time - a.time) < 0.05)) continue;

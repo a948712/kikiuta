@@ -105,6 +105,65 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     await p.click('[data-tab="view"]'); await p.hover('#lyrics'); await p.mouse.wheel(0, 200); await p.waitForTimeout(200);
     if (await p.$eval('#backToNow', e => e.hidden)) throw new Error('hidden');
   });
+  const dataAll = () => p.evaluate(async () => (await (await fetch('/data/all', { headers: { 'X-App': 'lyrics-player' } })).json()).data);
+  await step('單字本筆記：再打開時顯示原本的筆記，沒改就不會被清掉', async () => {
+    await p.click('[data-tab="view"]'); await p.waitForTimeout(200);
+    const rightClickWord = async () => {
+      const box = await p.$('#lyrics li .txt ruby');
+      const bb = await box.boundingBox();
+      await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height - 4, { button: 'right' });
+      await p.waitForTimeout(800);
+    };
+    await rightClickWord();
+    await p.fill('#dpNote', '我的筆記'); await p.press('#dpNote', 'Enter'); await p.waitForTimeout(200);
+    await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    await rightClickWord();
+    const v = await p.inputValue('#dpNote'); if (v !== '我的筆記') throw new Error('note box: ' + v);
+    await p.click('#dpAdd'); await p.waitForTimeout(400);
+    const voc = JSON.parse((await dataAll()).vocab);
+    if (!Object.values(voc).some(c => c.note === '我的筆記')) throw new Error(JSON.stringify(voc));
+    await p.keyboard.press('Escape');
+  });
+  await step('關視窗前：沒存進歌曲清單的修改會先問；存好的資料都寫進檔案', async () => {
+    await p.fill('#url', 'https://www.youtube.com/watch?v=eeeeeeeeeee'); await p.click('#loadBtn');
+    await p.waitForTimeout(1500);
+    await p.click('[data-off="0.5"]').catch(async () => { const b = await p.$('[data-off]'); await b.click(); });
+    const a = await p.evaluate(() => window.__kkBeforeClose());
+    if (a !== 'ask') throw new Error('first: ' + a);
+    const b2 = await p.evaluate(() => window.__kkBeforeClose('save'));
+    if (b2 !== 'ok') throw new Error('save: ' + b2);
+    const lib = JSON.parse((await dataAll()).library);
+    if (!lib.eeeeeeeeeee) throw new Error('not saved: ' + Object.keys(lib));
+  });
+  await step('刪除歌曲會先確認，按取消不會刪', async () => {
+    const before = await p.$$eval('#library option', o => o.length);
+    await p.selectOption('#library', 'eeeeeeeeeee'); await p.waitForTimeout(300);
+    await p.click('#deleteBtn'); await p.waitForSelector('.askBox', { timeout: 1000 });
+    await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    if (await p.$$eval('#library option', o => o.length) !== before) throw new Error('deleted without confirm');
+    await p.click('#deleteBtn'); await p.waitForSelector('.askBox', { timeout: 1000 });
+    await p.click('.askBox button >> nth=0'); await p.waitForTimeout(400);
+    if (await p.$$eval('#library option', o => o.length) !== before - 1) throw new Error('not deleted');
+  });
+  await step('從自動備份還原：還沒有備份時會說明', async () => {
+    await p.click('[data-tab="settings"]'); await p.waitForTimeout(200);
+    await p.click('#bkAuto'); await p.waitForSelector('.askBox', { timeout: 1500 });
+    const t = await p.textContent('.askBox'); if (!/自動備份/.test(t)) throw new Error(t);
+    await p.keyboard.press('Escape');
+  });
+  await step('讀不到學習資料時：顯示警告、不會寫入（不會蓋掉檔案裡的資料）', async () => {
+    const p2 = await ctx.newPage();
+    let posts = 0;
+    await p2.route('**/data/all', r => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"disk"}' }));
+    await p2.route('**/data/set', r => { posts++; r.continue(); });
+    await p2.goto('http://127.0.0.1:47615/'); await p2.waitForTimeout(1200);
+    if (!(await p2.$('#dataWarn'))) throw new Error('no warning');
+    await p2.click('[data-tab="settings"]'); await p2.waitForTimeout(300);
+    await p2.close();
+    if (posts) throw new Error('wrote ' + posts + ' times');
+    const lib = JSON.parse((await dataAll()).library);
+    if (!lib.aaaaaaaaaaa) throw new Error('library lost');
+  });
   const real = errs.filter(e => !/Failed to load resource/.test(e));
   console.log(real.length ? 'ERRORS:\n' + real.join('\n') : '✓ 沒有程式錯誤');
   await b.close();

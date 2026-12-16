@@ -1,10 +1,11 @@
 {
   "name": "kikiuta",
   "productName": "Kikiuta 聴き歌",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "聴き歌 Kikiuta：用 YouTube MV 與同步歌詞學日文",
   "author": "kuroneko",
   "main": "main.js",
+  "engines": { "node": ">=20.10" },
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win nsis --x64",
@@ -13,24 +14,25 @@
     "smoke": "node test/smoke/run.js"
   },
   "devDependencies": {
-    "electron": "45.3.0",
+    "electron": "45.7.0",
     "electron-builder": "26.18.1"
   },
   "dependencies": {
     "kuromoji": "0.1.2",
-    "@anthropic-ai/sdk": "1.14.0"
+    "@anthropic-ai/sdk": "1.21.0"
   },
   "build": {
     "appId": "local.jp-lyrics-player",
     "productName": "Kikiuta 聴き歌",
     "executableName": "kikiuta",
-    "electronVersion": "45.3.0",
+    "electronVersion": "45.7.0",
     "electronDist": "node_modules/electron/dist",
     "electronFuses": {
       "enableCookieEncryption": true,
       "runAsNode": false,
       "enableNodeOptionsEnvironmentVariable": false,
-      "enableNodeCliInspectArguments": false
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
     },
     "directories": { "output": "release", "buildResources": "build" },
     "files": [

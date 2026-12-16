@@ -122,19 +122,70 @@ test('搜尋結果解析：Bing、DuckDuckGo 的網頁格式', () => {
   assert.deepEqual(parseDdg(ddg).map(x => x[0]), ['https://example.net/c']);
 });
 
-test('學習資料存檔：一個 key 一個檔案、大小寫不同的影片 ID 不會撞名、刪除', () => {
+test('學習資料存檔：一個 key 一個檔案、大小寫不同的影片 ID 不會撞名、刪除', async () => {
   const { createDataStore } = require('../lib/datastore');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-data-'));
   const a = createDataStore({ getUserDataDir: () => dir });
-  a.apply({ set: { 'zh:abcDEF12345': '{"x":1}', 'zh:abcdef12345': '{"x":2}', 'furiFix:*': '{}' }, migrated: true });
+  const r = await a.apply({ set: { 'zh:abcDEF12345': '{"x":1}', 'zh:abcdef12345': '{"x":2}', 'furiFix:*': '{}' }, migrated: true });
+  assert.deepEqual(r.failed, []);
+  assert.equal(r.n, 3);
   const b = createDataStore({ getUserDataDir: () => dir });
   const m = b.load();
   assert.equal(m.get('zh:abcDEF12345'), '{"x":1}');
   assert.equal(m.get('zh:abcdef12345'), '{"x":2}');
   assert.equal(m.get('furiFix:*'), '{}');
   assert.equal(b.isMigrated(), true);
-  b.apply({ del: ['zh:abcdef12345'] });
+  await b.apply({ del: ['zh:abcdef12345'] });
   assert.equal(createDataStore({ getUserDataDir: () => dir }).load().has('zh:abcdef12345'), false);
+});
+
+test('學習資料存檔：長 key、格式不對的 key、殘留暫存檔、同一個 key 連續寫入的順序', async () => {
+  const { createDataStore } = require('../lib/datastore');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-data-'));
+  const a = createDataStore({ getUserDataDir: () => dir });
+  const long = 'zhsrc:' + '長'.repeat(60);
+  const r = await a.apply({ set: { [long]: '"L"', ['x'.repeat(300)]: '"too long"', ok: 5 } });
+  assert.deepEqual(r.failed, []);
+  assert.equal(r.bad.length, 2);
+  fs.writeFileSync(path.join(dir, 'data', 'deadbeef.json.123.tmp'), 'half');
+  await Promise.all([1, 2, 3, 4, 5].map(i => a.apply({ set: { seq: String(i) } })));
+  const b = createDataStore({ getUserDataDir: () => dir });
+  const m = b.load();
+  assert.equal(m.get(long), '"L"');
+  assert.equal(m.get('seq'), '5');
+  assert.equal(fs.readdirSync(path.join(dir, 'data')).some(n => n.endsWith('.tmp')), false);
+});
+
+test('學習資料存檔：檔案被短暫鎖住（EPERM）時會重試', async () => {
+  const { withRetry } = require('../lib/datastore');
+  let n = 0;
+  const v = await withRetry(async () => { if (++n < 3) { const e = new Error('locked'); e.code = 'EPERM'; throw e; } return 'ok'; });
+  assert.equal(v, 'ok');
+  assert.equal(n, 3);
+  await assert.rejects(withRetry(async () => { const e = new Error('no'); e.code = 'ENOSPC'; throw e; }), /no/);
+});
+
+test('學習資料：每天自動備份一次、保留 7 天、可以還原（還原前先另存目前的）', async () => {
+  const { createDataStore } = require('../lib/datastore');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-data-'));
+  let day = new Date(2026, 11, 1);
+  const a = createDataStore({ getUserDataDir: () => dir, now: () => day });
+  assert.equal(a.dailyBackup(), null);   // 還沒有資料
+  await a.apply({ set: { vocab: '{"夢":1}' } });
+  assert.equal(a.dailyBackup(), '2026-12-01');
+  assert.equal(a.dailyBackup(), null);   // 同一天只備份一次
+  for (let i = 2; i <= 10; i++) { day = new Date(2026, 11, i); a.dailyBackup(); }
+  const names = a.listBackups().map(b => b.name);
+  assert.equal(names.length, 7);
+  assert.equal(names[0], '2026-12-10');
+  await a.apply({ set: { vocab: '{}', extra: '1' } });
+  const r = await a.restoreBackup('2026-12-10');
+  assert.deepEqual(r.failed, []);
+  const m = createDataStore({ getUserDataDir: () => dir }).load();
+  assert.equal(m.get('vocab'), '{"夢":1}');
+  assert.equal(m.has('extra'), false);
+  assert.ok(a.listBackups().some(b => /before-restore/.test(b.name)));
+  await assert.rejects(a.restoreBackup('../etc'), /名稱/);
 });
 
 test('AI：自動模式不先用 Opus；補翻漏行的提示編號照原本行號', () => {
@@ -147,4 +198,28 @@ test('AI：自動模式不先用 Opus；補翻漏行的提示編號照原本行�
   const out = aiParse('5|做了夢\n10|往明天', 12, 0);
   assert.equal(out[4], '做了夢');
   assert.equal(out[9], '往明天');
+});
+
+test('網頁轉文字：一堆沒關的 <、<script、<rt> 不會讓程式卡住（以前 20 萬個 < 要 14 秒）', () => {
+  const t0 = Date.now();
+  htmlToLines('<'.repeat(400000));
+  htmlToLines('<script '.repeat(50000));
+  htmlToLines('<rt>a'.repeat(80000));
+  assert.ok(Date.now() - t0 < 2000, `花了 ${Date.now() - t0} 毫秒`);
+  const r = htmlToLines('<title>歌詞</title><p><ruby>夢<rt>ゆめ</rt></ruby>を<ruby>見<rp>(</rp><rt><span>み</span></rt><rp>)</rp></ruby>た</p><p>a < b</p>');
+  assert.equal(r.title, '歌詞');
+  assert.deepEqual(r.lines, ['夢を見た', 'a b']);
+});
+
+test('AI 花費：Claude 讀快取用各模型的快取價、Gemini 優惠期結束自動改價、DeepSeek 離峰價', () => {
+  const { costOf, priceOf } = require('../lib/ai');
+  // Sonnet 5.5：一般輸入 100 × $2 + 讀快取 50 × $0.10 + 輸出 20 × $10
+  assert.equal(Math.round(costOf('claude-sonnet-5-5', 150, 20, 50, 0) * 1e9), 405000);
+  assert.equal(priceOf('gemini-3.8-flash', new Date('2026-12-31T12:00:00Z')).in, 0.75);
+  assert.equal(priceOf('gemini-3.8-flash', new Date('2027-01-02T00:00:00Z')).in, 1.5);
+  const sat = new Date('2026-12-19T02:00:00Z');   // 星期六：離峰
+  assert.equal(priceOf('deepseek-flash', sat).in, 0.15);
+  assert.equal(priceOf('deepseek-flash', sat).cacheRead, 0.003);
+  assert.equal(priceOf('deepseek-flash', new Date('2026-12-16T02:00:00Z')).in, 0.30);   // 星期三 UTC 02:00：尖峰
+  assert.equal(priceOf('nope'), null);
 });

@@ -90,3 +90,10 @@ test('標題清理不會把 Ed、Op 這類名字當成雜訊；LRCLIB 排序穩�
   assert.deepEqual(a, b);
   assert.equal(a[0], 1);
 });
+
+test('標題拆歌名：Official髭男dism 不會被當成雜訊、全形冒號沒空白也拆得開、MUSiC CLiP 是雜訊', () => {
+  assert.deepEqual(LRCLIB.parseTitle('Official髭男dism - Pretender［Official Video］', 'Official髭男dism'), { track: 'Pretender', artist: 'Official髭男dism' });
+  assert.deepEqual(LRCLIB.parseTitle('Vaundy：踊り子', 'Vaundy'), { track: '踊り子', artist: 'Vaundy' });
+  assert.deepEqual(LRCLIB.parseTitle('King Gnu - 白日 MUSiC CLiP', 'King Gnu'), { track: '白日', artist: 'King Gnu' });
+  assert.equal(LRCLIB.parseTitle('Re:ゼロ Redo', '').track, 'Re:ゼロ Redo');
+});

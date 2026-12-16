@@ -16,7 +16,8 @@
   }
 
   const BRACKETS = /[【\[［(（][^】\]］)）]*[】\]］)）]/g;
-  const SEP = /\s+[-–—~〜×]\s+|\s+x\s+|[／/|｜]|\s+[:：]\s+/;
+  // 全形「：」前後不一定有空白（Vaundy：踊り子）；半形「:」要有空白才算（避免 Re:ゼロ、12:00）
+  const SEP = /\s+[-–—~〜×]\s+|\s+x\s+|[／/|｜]|\s+:\s+|\s*：\s*/;
 
   function cleanAuthor(a) {
     return String(a || '')
@@ -26,11 +27,12 @@
   }
 
   // 標題裡常見、跟歌名歌手無關的字
+  // 英文的雜訊字後面直接接假名／漢字時不算（「Official髭男dism」是團名，不是 Official）
   const NOISE = new RegExp([
-    'official\\s*(music\\s*)?video', 'music\\s*video', 'lyrics?\\s*video', 'official\\s*audio', 'official',
+    'official\\s*(music\\s*)?video', 'music\\s*video', 'music\\s*clip', 'lyrics?\\s*video', 'official\\s*audio', 'official',
     'full\\s*ver(sion)?\\.?', 'short\\s*ver(sion)?\\.?', 'TV\\s*size', 'M\\/V', 'lyrics?', 'audio',
     'covered\\s*by\\s*[^/|｜／\\-]*', 'cover(ed)?', 'remaster(ed)?', 'THE\\s*FIRST\\s*TAKE',
-  ].map(s => `\\b${s}\\b`).join('|') + '|' + [
+  ].map(s => `\\b${s}\\b(?![\\u3040-\\u30ff\\u3400-\\u9fff])`).join('|') + '|' + [
     '歌ってみた', '弾いてみた', '踊ってみた', '歌詞付き?', '中日字幕', '中文字幕', '中日歌詞', '動態歌詞', '中字',
     '日文歌詞', '羅馬拼音', '中文翻譯', '翻譯', '翻译', '字幕', '高音質', '高画質', 'ミュージックビデオ',
     'TV\\s*アニメ', 'アニメ', 'オープニング(テーマ)?', 'エンディング(テーマ)?', '主題歌', '挿入歌', 'テーマソング',

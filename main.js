@@ -119,9 +119,27 @@ if (!firstInstance) {
     if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); }
   });
 
+  // 網頁要求的權限：Electron 預設全部允許（通知、麥克風、位置…），只開播放和複製用得到的
+  const PERMS = new Set(['fullscreen', 'clipboard-sanitized-write', 'storage-access', 'top-level-storage-access', 'mediaKeySystem']);
+  const guardSession = (ses) => {
+    ses.setPermissionRequestHandler((_wc, perm, cb) => cb(PERMS.has(perm)));
+    ses.setPermissionCheckHandler((_wc, perm) => PERMS.has(perm));
+  };
+  app.on('session-created', guardSession);
+
+  // 網頁開新視窗：改用外部瀏覽器開，但 2 秒內最多一個（避免網頁自己一直跳視窗、打開一堆分頁）
+  let lastExternal = 0;
+  const openExternalLimited = (url) => {
+    if (!/^https?:\/\//.test(url)) return;
+    const t = Date.now();
+    if (t - lastExternal < 2000) return;
+    lastExternal = t;
+    shell.openExternal(url);
+  };
+
   app.on('web-contents-created', (_e, contents) => {
     contents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:\/\//.test(url)) shell.openExternal(url);
+      openExternalLimited(url);
       return { action: 'deny' };
     });
     contents.on('will-attach-webview', (event, webPreferences, params) => {
@@ -135,15 +153,24 @@ if (!firstInstance) {
       contents.on('will-navigate', (e, url) => {
         if (!WEBVIEW_OK.test(url)) e.preventDefault();
       });
+      // 伺服器重新導向到別的網站也要擋（will-navigate 管不到）
+      contents.on('will-redirect', (e, url, _inPlace, isMainFrame) => {
+        const u = (e && e.url) || url;
+        const main = e && typeof e.isMainFrame === 'boolean' ? e.isMainFrame : isMainFrame;
+        if (main !== false && !WEBVIEW_OK.test(u)) e.preventDefault();
+      });
     }
   });
 
   async function createWindow() {
     ytSvc.hideHintsForLogin(session.defaultSession);
+    for (const ses of [session.defaultSession, session.fromPartition('persist:youtube')]) guardSession(ses);
+    dataSvc.dailyBackup();   // 每天第一次開：先備份學習資料（保留 7 天）
     let port;
     try { port = await startServer(); } catch (err) {
+      const range = dataSvc.isMigrated() ? `${PORT}～${PORT + PORT_TRIES - 1}` : `${PORT}`;
       dialog.showErrorBox('Kikiuta 聴き歌', err && err.code === 'EADDRINUSE'
-        ? `程式需要的連接埠 ${PORT} 被占用了，可能另一個「聴き歌」（例如用 start.bat 開的舊版）還開著。請先關掉它再開一次。`
+        ? `程式需要的連接埠（${range}）都被占用了，可能另一個「聴き歌」（例如用 start.bat 開的舊版）還開著。請先關掉它再開一次。`
         : '程式啟動失敗：' + (err && err.message || err));
       app.quit();
       return;
@@ -165,6 +192,56 @@ if (!firstInstance) {
     });
     win.loadURL(home);
     win.on('closed', () => { mainWin = null; ytSvc.cleanup(); });
+
+    // 關視窗前先讓畫面把還沒寫進檔案的資料送出來、等主程式寫完才真的關（不然最後幾秒的修改會不見）
+    let allowClose = false, closing = false;
+    const runInPage = (code, ms) => Promise.race([
+      win.webContents.executeJavaScript(code, true).catch(() => 'error'),
+      new Promise((r) => setTimeout(() => r('timeout'), ms)),
+    ]);
+    win.on('close', async (e) => {
+      if (allowClose) return;
+      e.preventDefault();
+      if (closing) return;
+      closing = true;
+      let r = await runInPage('window.__kkBeforeClose ? window.__kkBeforeClose() : "ok"', 5000);
+      if (r === 'ask') {
+        const { response } = await dialog.showMessageBox(win, {
+          type: 'question', buttons: ['儲存', '不儲存', '取消'], defaultId: 0, cancelId: 2, noLink: true,
+          title: 'Kikiuta 聴き歌', message: '這首的歌詞或時間改過還沒儲存，要存進歌曲清單嗎？',
+        });
+        if (response === 2) { closing = false; return; }
+        r = await runInPage(`window.__kkBeforeClose(${response === 0 ? '"save"' : '"discard"'})`, 5000);
+      }
+      if (r === 'fail') {
+        const { response } = await dialog.showMessageBox(win, {
+          type: 'warning', buttons: ['仍要關閉', '取消'], defaultId: 1, cancelId: 1, noLink: true,
+          title: 'Kikiuta 聴き歌', message: '有些資料還沒寫進檔案（可能是硬碟被鎖住或空間不足）。',
+          detail: '按「取消」會繼續重試；仍要關閉的話，最後的修改可能會不見。',
+        });
+        if (response === 1) { closing = false; return; }
+      }
+      await dataSvc.idle().catch(() => {});
+      allowClose = true;
+      if (!win.isDestroyed()) win.close();
+    });
+
+    // Windows 關機／登出時不要擋（擋了會變成「這個程式阻止關機」）
+    win.on('session-end', () => { allowClose = true; });
+
+    // 畫面的程式當掉（不是正常關閉）：讓使用者選重新載入或關閉，不要留一個白畫面
+    win.webContents.on('render-process-gone', async (_e, d) => {
+      if (!d || d.reason === 'clean-exit' || win.isDestroyed()) return;
+      console.error('[render-process-gone]', d);
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'error', buttons: ['重新載入', '關閉程式'], defaultId: 0, cancelId: 1, noLink: true,
+        title: 'Kikiuta 聴き歌', message: `畫面的程式停止了（${d.reason}）。`,
+        detail: '已經存好的資料不受影響；當掉前最後幾秒的修改可能沒有存到。',
+      });
+      if (win.isDestroyed()) return;
+      if (response === 0) win.reload();
+      else { allowClose = true; win.close(); }
+    });
   }
 
   app.whenReady().then(() => { ytSvc.cleanLoginTemp(); return createWindow(); });

@@ -431,3 +431,6 @@ select.pg-learning { border-color:var(--accent2); } select.pg-done { border-colo
 /* 使用者自己捲動歌詞時出現：回到目前這行 */
 #backToNow { position:sticky; bottom:12px; left:100%; display:block; margin-left:auto; z-index:5; box-shadow:0 2px 10px rgba(0,0,0,.4); }
 #backToNow[hidden] { display:none; }
+
+/* 讀不到學習資料時的警告列 */
+#dataWarn { position: fixed; top: 0; left: 0; right: 0; z-index: 10000; background: #8a2424; color: #fff; padding: 8px 14px; font-size: 14px; line-height: 1.5; box-shadow: 0 2px 8px rgba(0,0,0,.4); }

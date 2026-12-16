@@ -36,8 +36,28 @@ function extract(zip) {
   }
 }
 
+// 開發模式（start.bat）也打開 cookie 加密，跟安裝版一樣：兩邊共用同一個資料夾，
+// 不一致的話輪流開會讀不到對方存的 YouTube 登入（看起來像被登出）。
+async function cookieFuse() {
+  try {
+    const { flipFuses, getCurrentFuseWire, FuseVersion, FuseV1Options } = require('@electron/fuses');
+    const exe = path.join(dist, platformPath);
+    const ENABLE = 49;   // FuseState.ENABLE
+    const cur = await getCurrentFuseWire(exe);
+    if (cur[FuseV1Options.EnableCookieEncryption] === ENABLE) return;
+    await flipFuses(exe, {
+      version: FuseVersion.V1,
+      resetAdHocDarwinSignature: process.platform === 'darwin',
+      [FuseV1Options.EnableCookieEncryption]: true,
+    });
+    console.log('Cookie encryption enabled (same as the installed app).');
+  } catch (e) {
+    console.warn('[warning] Could not enable cookie encryption for start.bat:', e.message);
+  }
+}
+
 (async () => {
-  if (installed()) return;
+  if (installed()) return cookieFuse();
   const { downloadArtifact } = require(require.resolve('@electron/get', { paths: [dir] }));
   console.log(`Downloading Electron ${pkg.version} (about 120 MB, first run only)...`);
   const zip = await downloadArtifact({
@@ -55,5 +75,6 @@ function extract(zip) {
   if (fs.existsSync(dts)) fs.renameSync(dts, path.join(dir, 'electron.d.ts'));
   fs.writeFileSync(path.join(dir, 'path.txt'), platformPath);
   if (!installed()) throw new Error('Electron files are incomplete after extraction.');
+  await cookieFuse();
   console.log('Electron is ready.');
 })().catch((e) => { console.error(e); process.exit(1); });

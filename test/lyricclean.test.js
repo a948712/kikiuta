@@ -85,3 +85,18 @@ test('空格後接純漢字詞的日文歌詞不會被當成中文翻譯刪掉',
   assert.equal(r2.removed, 3);
   assert.equal(r2.zh['愛してる'], '我愛你');
 });
+
+test('沒有時間軸的歌詞：「誰」「誰？」「永遠 愛」這種日文短行不會被當成中文翻譯刪掉', () => {
+  const lines = ['君は 誰', 'あなたは', '誰', '教えてよ', '誰？', '夢の中で', '永遠 愛'].map(text => ({ time: null, text }));
+  const res = LyricClean.clean(lines);
+  assert.deepEqual(res.lines.map(l => l.text), ['君は 誰', 'あなたは', '誰', '教えてよ', '誰？', '夢の中で', '永遠 愛']);
+  assert.equal(res.removed, 0);
+});
+
+test('中文翻譯行裡有「的」「你」照樣認得出來；日文的「〜的」不算', () => {
+  const lines = ['夜に駆ける', '奔向夜晚', '沈むように', '我的心', '君の声', '你是誰'].map(text => ({ time: null, text }));
+  const res = LyricClean.clean(lines);
+  assert.deepEqual(res.lines.map(l => l.text), ['夜に駆ける', '沈むように', '君の声']);
+  assert.equal(res.zh['沈むように'], '我的心');
+  assert.equal(LyricClean.splitTail('想いは 運命的'), null);
+});

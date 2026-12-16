@@ -15,12 +15,24 @@ export function showToast(msg) {
 export const API_HEADERS_APP = { 'X-App': 'lyrics-player' };
 export const DATA = new Map();
 export let dataOk = false;
+// 讀不到資料（主程式有回應但出錯）：不要默默改用 localStorage（那次的修改下次開程式會看不到），
+// 改成「唯讀」並在畫面上提示重新開啟。只有主程式根本沒有 /data（例如用很舊的方式開）才退回 localStorage。
+export let dataBroken = '';
 (() => {
-  try {
+  const getAll = () => {
     const x = new XMLHttpRequest();
     x.open('GET', '/data/all', false);   // 同步：後面所有程式一開始就要讀設定
     x.setRequestHeader('X-App', 'lyrics-player');
     x.send();
+    return x;
+  };
+  let x = null, lastErr = null;
+  for (let i = 0; i < 3 && !(x && x.status === 200); i++) {
+    try { x = getAll(); } catch (err) { lastErr = err; x = null; }
+  }
+  try {
+    if (!x) throw lastErr || new Error('沒有回應');
+    if (x.status === 404) { console.warn('[store] 主程式沒有 /data，改用 localStorage'); return; }
     if (x.status !== 200) throw new Error('HTTP ' + x.status);
     const j = JSON.parse(x.responseText);
     for (const [k, v] of Object.entries(j.data || {})) DATA.set(k, v);
@@ -39,37 +51,84 @@ export let dataOk = false;
       if (y.status !== 200) throw new Error('搬移舊資料失敗 HTTP ' + y.status);
     }
   } catch (err) {
-    // 主程式不支援（例如用舊的 start.bat 開）：退回 localStorage
     console.error('[store]', err);
-    dataOk = false;
+    dataBroken = (err && err.message) || String(err);
+    dataOk = true;   // 用記憶體裡的資料繼續（可能是空的），但不寫檔，避免蓋掉檔案裡的資料
   }
 })();
-export let pendingSet = {}, pendingDel = new Set(), flushTimer = 0, saveFailShown = false;
+export let pendingSet = {}, pendingDel = new Set(), flushTimer = 0, saveFailShown = false, frozen = false;
+let inflight = null, retryDelay = 3000, lastFlushOk = true;
+const schedule = (ms) => { if (!flushTimer) flushTimer = setTimeout(flushData, ms); };
+// 把待寫的資料送去主程式寫檔。回傳 Promise<true|false>：這一批有沒有全部寫成功。
+// 寫失敗的 key 放回待寫清單（只重送失敗的那幾個），隔一段時間再試（3 秒起、最長 1 分鐘）。
 export function flushData() {
-  if (flushTimer) clearTimeout(flushTimer);
-  flushTimer = 0;
+  if (flushTimer) { clearTimeout(flushTimer); flushTimer = 0; }
+  if (dataBroken) return Promise.resolve(false);
+  if (frozen) return Promise.resolve(true);
+  if (inflight) return inflight.then(() => flushData());   // 上一批還在寫：寫完再送這一批
   const set = pendingSet, del = [...pendingDel];
   pendingSet = {}; pendingDel = new Set();
-  if (!Object.keys(set).length && !del.length) return Promise.resolve();
+  if (!Object.keys(set).length && !del.length) return Promise.resolve(lastFlushOk);
   const body = JSON.stringify({ set, del });
-  return fetch('/data/set', {
+  const requeue = (keys) => {
+    for (const k of keys) {
+      if (k in pendingSet || pendingDel.has(k)) continue;   // 之後又改過了：用新的
+      if (k in set) pendingSet[k] = set[k]; else if (del.includes(k)) pendingDel.add(k);
+    }
+  };
+  inflight = fetch('/data/set', {
     method: 'POST', headers: { ...API_HEADERS_APP, 'Content-Type': 'application/json' },
     body, keepalive: body.length < 60000,   // 關視窗時小的寫入也要送得出去
-  }).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); saveFailShown = false; })
-    .catch((err) => {
-      // 沒寫成功：放回待寫清單，稍後再試
-      for (const [k, v] of Object.entries(set)) if (!(k in pendingSet) && !pendingDel.has(k)) pendingSet[k] = v;
-      for (const k of del) if (!(k in pendingSet)) pendingDel.add(k);
-      if (!flushTimer) flushTimer = setTimeout(flushData, 3000);
-      if (!saveFailShown) { saveFailShown = true; showToast('資料存檔失敗，稍後會再試：' + err.message); }
-    });
+  }).then(async (r) => {
+    let j = null;
+    try { j = await r.json(); } catch { /* 不是 JSON */ }
+    if (!r.ok && !(j && Array.isArray(j.failed))) throw new Error((j && j.error) || 'HTTP ' + r.status);
+    if (j && Array.isArray(j.bad) && j.bad.length) console.warn('[store] 不會儲存的資料：', j.bad);
+    const failed = j && Array.isArray(j.failed) ? j.failed.filter(k => k !== '.migrated') : [];
+    if (failed.length) {
+      requeue(failed);
+      const why = j.errors && j.errors[failed[0]] ? `（${j.errors[failed[0]]}）` : '';
+      const e = new Error(`${failed.length} 項沒寫進檔案${why}`);
+      e.partial = true;   // 已經只把失敗的放回去了
+      throw e;
+    }
+    return true;
+  }).catch((err) => {
+    if (!(err && err.partial)) requeue([...Object.keys(set), ...del]);
+    schedule(retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 60000);
+    if (!saveFailShown) { saveFailShown = true; showToast('資料存檔失敗，稍後會再試：' + err.message); }
+    return false;
+  }).then((ok) => {
+    inflight = null;
+    lastFlushOk = ok;
+    if (ok) {
+      retryDelay = 3000;
+      if (saveFailShown) { saveFailShown = false; showToast('資料已經存好了。'); }
+    }
+    return ok;
+  });
+  return inflight;
 }
+// 解析過的值的快取：只給「讀了不會改」的地方用（store.peek）。原始字串變了就重新解析。
+const parsedCache = new Map();
 export const store = {
   get(k, d) {
     try {
       const raw = dataOk ? DATA.get(k) : localStorage.getItem(k);
       return raw == null ? d : (JSON.parse(raw) ?? d);
     } catch { return d; }
+  },
+  // 跟 get 一樣，但回傳共用的物件（不要改它！要改請用 get 拿一份新的再 set）
+  peek(k, d) {
+    const raw = store.raw(k);
+    if (raw == null) { parsedCache.delete(k); return d; }
+    const c = parsedCache.get(k);
+    if (c && c.raw === raw) return c.val ?? d;
+    let val;
+    try { val = JSON.parse(raw); } catch { return d; }
+    parsedCache.set(k, { raw, val });
+    return val ?? d;
   },
   set(k, v) {
     const raw = JSON.stringify(v);
@@ -80,16 +139,22 @@ export const store = {
       }
     }
     if (raw === undefined) return store.remove(k);
+    if (frozen) return true;
+    if (DATA.get(k) === raw && !pendingDel.has(k)) return true;   // 沒變：不用再寫一次檔
     DATA.set(k, raw);
+    if (dataBroken) return false;
     pendingDel.delete(k); pendingSet[k] = raw;
-    if (!flushTimer) flushTimer = setTimeout(flushData, 0);
+    schedule(0);
     return true;
   },
   remove(k) {
     if (!dataOk) { try { localStorage.removeItem(k); } catch {} return true; }
+    if (frozen) return true;
+    if (!DATA.has(k) && !(k in pendingSet)) return true;
     DATA.delete(k);
+    if (dataBroken) return false;
     delete pendingSet[k]; pendingDel.add(k);
-    if (!flushTimer) flushTimer = setTimeout(flushData, 0);
+    schedule(0);
     return true;
   },
   keys() {
@@ -99,7 +164,11 @@ export const store = {
     return out;
   },
   raw(k) { return dataOk ? (DATA.has(k) ? DATA.get(k) : null) : localStorage.getItem(k); },
+  // 回傳 Promise<true|false>：待寫的資料是不是全部寫進檔案了
   flush: () => flushData(),
+  pending: () => Object.keys(pendingSet).length + pendingDel.size + (inflight ? 1 : 0),
+  // 主程式已經整個換掉資料（從自動備份還原）：畫面重新整理前不要再寫任何東西回去
+  freeze() { frozen = true; pendingSet = {}; pendingDel = new Set(); if (flushTimer) { clearTimeout(flushTimer); flushTimer = 0; } },
 };
 // pagehide 在所有 beforeunload（例如 study.js 存學習紀錄）之後才觸發：最後再送一次
 window.addEventListener('pagehide', () => { if (Object.keys(pendingSet).length || pendingDel.size) flushData(); });
@@ -174,6 +243,12 @@ export const App = window.App = {
 // 程式出錯時顯示在影片下方，方便回報問題
 window.addEventListener('error', (e) => { try { showNotice(`程式錯誤：${e.message}（${(e.filename || '').split('/').pop()}:${e.lineno}）`); } catch {} });
 window.addEventListener('unhandledrejection', (e) => { try { showNotice(`程式錯誤：${e.reason && e.reason.message || e.reason}`); } catch {} });
+// 讀不到學習資料：畫面最上面一直顯示（不會被換影片的提示蓋掉）
+if (dataBroken) {
+  const w = document.createElement('div'); w.id = 'dataWarn'; w.setAttribute('role', 'alert');
+  w.textContent = `⚠ 讀不到學習資料（${dataBroken}）。為了不蓋掉已經存好的資料，這次開啟的修改都不會儲存。請關掉程式再開一次；一直這樣的話，到 ⚙設定 →「匯出與備份」從自動備份還原。`;
+  document.body.prepend(w);
+}
 
 export let player = null, playerReady = false, pendingId = null;
 export let videoId = null;
@@ -311,14 +386,18 @@ export const PAGE_PROBE = `(() => {
   const p = document.querySelector('#movie_player'); const v = p && p.querySelector('video');
   if (!v) return null;
   const ad = p.classList.contains('ad-showing');
-  if (!ad && !v.paused && isFinite(v.duration) && v.duration > 1 && v.currentTime >= v.duration - 0.4) {
+  // 快播完（還在播），或兩次偵測之間已經播完停住（ended）：都算播完
+  if (!ad && isFinite(v.duration) && v.duration > 1 && ((!v.paused && v.currentTime >= v.duration - 0.4) || v.ended)) {
     v.pause(); v.currentTime = 0;
     return { t: 0, paused: true, rate: v.playbackRate, d: v.duration, ad: false, end: true };
   }
   return { t: v.currentTime, paused: v.paused, rate: v.playbackRate, d: v.duration, ad };
 })()`;
 export let probing = false;
-setInterval(async () => {
+// 播放中每 0.15 秒問一次（歌詞要跟得上）；暫停時放慢（0.4 秒，視窗縮小時 1.5 秒），不要一直耗 CPU
+const probeDelay = () => (mode !== 'page' || !webview ? 500 : !pageState.paused ? 150 : document.hidden ? 1500 : 400);
+(function probeLoop() { setTimeout(async () => { await probePage(); probeLoop(); }, probeDelay()); })();
+async function probePage() {
   if (mode !== 'page' || !webview || probing) return;   // 上一次還沒回來就不要再送，避免堆積
   probing = true;
   try {
@@ -331,7 +410,7 @@ setInterval(async () => {
     if (s && s.end && typeof App.onSongEnd === 'function') App.onSongEnd();
     else if (s && s.ad) pageState = { ...pageState, paused: true };
   } catch {} finally { probing = false; }
-}, 150);
+}
 
 export function now() {
   if (mode === 'page') {
@@ -582,7 +661,15 @@ export function paintText(el, text) {
 // ---------- 手動改讀音 ----------
 export const FIX_ALL = 'furiFix:*';
 export const fixKey = () => 'furiFix:' + (videoId || '');
-export function furiFixes() { return { ...store.get(FIX_ALL, {}), ...(videoId ? store.get(fixKey(), {}) : {}) }; }
+// 畫每一行都會用到：兩份資料都沒變就用上次合併好的（不要每行重新解析）
+let fixMemo = null;
+export function furiFixes() {
+  const a = store.raw(FIX_ALL), b = videoId ? store.raw(fixKey()) : null;
+  if (!fixMemo || fixMemo.a !== a || fixMemo.b !== b) {
+    fixMemo = { a, b, v: { ...store.peek(FIX_ALL, {}), ...(videoId ? store.peek(fixKey(), {}) : {}) } };
+  }
+  return fixMemo.v;
+}
 export function setFix(key, base, reading) {
   const m = store.get(key, {});
   if (reading) m[base] = reading; else delete m[base];
@@ -896,7 +983,7 @@ export async function pickVideo(id, opts) {
     await saveIfDirty();
     setLines([]);
   }
-  if (store.get('library', {})[id]) return openSaved(id);
+  if (store.peek('library', {})[id]) return openSaved(id);
   $('#library').value = '';
   loadVideo(id, opts);
 }
@@ -946,7 +1033,7 @@ export async function searchYT(q) {
 }
 export function renderSearch() {
   const ol = $('#sList'); ol.innerHTML = '';
-  const lib = store.get('library', {});
+  const lib = store.peek('library', {});
   sResults.forEach((v, i) => {
     const li = document.createElement('li');
     const th = document.createElement('div'); th.className = 'sthumb';
@@ -1016,6 +1103,12 @@ export function paintAcct(a) {
     el.className = 'muted';
     el.textContent = a && a.error ? '讀不到登入狀態：' + a.error : '讀不到登入狀態，請重新開啟程式';
     $('#ytLogin').hidden = !(a && a.error); $('#ytLogout').hidden = true;
+    return;
+  }
+  if (a.loggedIn && a.expired) {
+    $('#ytLogin').hidden = false; $('#ytLogout').hidden = false;
+    el.className = 'bad';
+    el.textContent = '⚠ YouTube 登入好像過期了（YouTube 不認得目前的登入）。請按「登入」重新登入一次。';
     return;
   }
   $('#ytLogin').hidden = a.loggedIn; $('#ytLogout').hidden = !a.loggedIn;
@@ -1132,7 +1225,7 @@ export async function autoFind(title, author, duration) {
   const sig0 = lyricSig();
   const want = LRCLIB.parseTitle(title, author);
   want.duration = Math.round(duration) || 0;
-  if (store.get('library', {})[id]) return;
+  if (store.peek('library', {})[id]) return;
   setInfo({ title, track: info.track || want.track, artist: info.artist || want.artist });
   $('#fTrack').value = want.track; $('#fArtist').value = want.artist;
   want.title = title; want.author = author || '';
@@ -1303,18 +1396,30 @@ document.addEventListener('keydown', (e) => {
 // 換歌前：改過的歌詞／時間還沒存。已在歌曲清單的直接更新；不在清單的問一次
 export async function saveIfDirty() {
   if (!songDirty || !videoId || !lines.length) { songDirty = false; return; }
-  const inLib = !!store.get('library', {})[videoId];
+  const inLib = !!store.peek('library', {})[videoId];
   if (inLib || await confirmAsk('這首的歌詞或時間改過還沒儲存，要存進歌曲清單嗎？（下次打開就不用重新找、重新調）', '儲存')) saveSong();
   songDirty = false;
 }
 App.saveIfDirty = saveIfDirty;
 window.addEventListener('beforeunload', () => {
-  if (songDirty && videoId && lines.length && store.get('library', {})[videoId]) saveSong();
+  if (songDirty && videoId && lines.length && store.peek('library', {})[videoId]) saveSong();
 });
+// 關視窗前主程式會先呼叫這個（main.js 的 close），等資料真的寫進檔案才關：
+//  - 改過、但不在歌曲清單的歌：回傳 'ask'，主程式問要不要存，再用 'save'／'discard' 呼叫一次
+//  - 回傳 'ok'（都寫好了）或 'fail'（有資料沒寫成功，主程式會問要不要照樣關）
+window.__kkBeforeClose = async (choice) => {
+  const unsaved = songDirty && videoId && lines.length;
+  if (!choice && unsaved && !store.peek('library', {})[videoId]) return 'ask';
+  if (unsaved && (choice === 'save' || store.peek('library', {})[videoId])) saveSong();
+  if (choice === 'discard') songDirty = false;
+  App.emit('beforeClose');   // 例如 study.js 存學習紀錄
+  if (!dataOk || dataBroken) return 'ok';
+  return (await flushData()) ? 'ok' : 'fail';
+};
 
 // ---------- 歌曲清單（存在本機） ----------
 export function refreshLibrary() {
-  const lib = store.get('library', {});
+  const lib = store.peek('library', {});
   const sel = $('#library');
   sel.innerHTML = '<option value="">— 已儲存的歌曲 —</option>';
   Object.entries(lib).sort((a, b) => String(a[1].title || '').localeCompare(String(b[1].title || ''))).forEach(([id, s]) => {
@@ -1345,15 +1450,23 @@ export function saveSong() {
   }
   return false;
 }
-$('#deleteBtn').onclick = () => {
+$('#deleteBtn').onclick = async () => {
   const id = $('#library').value; if (!id) return;
+  const s0 = store.peek('library', {})[id]; if (!s0) return;
+  const extra = ['zhai:', 'dict:', 'furiFix:'].some(p => store.raw(p + id) != null);
+  const pick = await askDialog(`從歌曲清單刪除「${shortName(s0)}」？\n\n` +
+    (extra ? '這首歌的 AI 翻譯、聽寫成績、改過的讀音會保留：之後再加回來還在。要連這些一起刪，請選「全部刪除」（不能復原）。' : '刪除後不能復原。'),
+  extra ? ['刪除歌曲', '全部刪除', '取消'] : ['刪除', '取消']);
+  const all = extra ? pick === 1 : pick === 0;
+  if (!(pick === 0 || all)) return;
   const lib = store.get('library', {});
   delete lib[id];
   store.set('library', lib);
-  // 清理該首歌的孤兒快取資料，避免長期累積
-  for (const prefix of ['zh:', 'zhsrc:', 'zhlrc:', 'zhai:', 'furiFix:', 'dict:']) store.remove(prefix + id);
-  App.emit('deleteSong', id);
+  // 網路翻譯的快取一定清掉（可以再找）；付費的 AI 翻譯、聽寫成績、改過的讀音只有選「全部刪除」才刪
+  for (const prefix of ['zh:', 'zhsrc:', 'zhlrc:', ...(all ? ['zhai:', 'furiFix:', 'dict:'] : [])]) store.remove(prefix + id);
+  App.emit('deleteSong', { id, all });
   refreshLibrary();
+  showToast(`已刪除「${shortName(s0)}」。`);
 };
 export const NAME_MAX = 26;
 export function shortName(s) {
@@ -1362,7 +1475,7 @@ export function shortName(s) {
   return name.length > NAME_MAX ? name.slice(0, NAME_MAX) + '…' : name;
 }
 export function openSaved(id) {
-  const s = store.get('library', {})[id]; if (!s) return;
+  const s = store.peek('library', {})[id]; if (!s) return;
   loadVideo(id); setLines(LRC.parse(s.lrc)); setOffset(s.offset || 0); songDirty = false; showTab('view');
   setInfo({ ...(s.info || {}), title: s.title, source: '歌曲清單' });
   $('#library').value = id;
