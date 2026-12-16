@@ -35,7 +35,23 @@ if (!firstInstance) {
 
   const aiSvc = createAiService({ getUserDataDir: () => app.getPath('userData'), safeStorage });
   const ytSvc = createYtService({ BrowserWindow, session, getMainWin: () => mainWin });
-  const dataSvc = createDataStore({ getUserDataDir: () => app.getPath('userData') });
+  const dataSvc = createDataStore({
+    getUserDataDir: () => app.getPath('userData'),
+    onChange: (k, raw) => { if (k === 'theme') applyTheme(raw); },   // 設定頁換了外觀：標題列、視窗底色馬上跟著換
+  });
+
+  // 外觀（設定 → 外觀）：system＝跟著 Windows、light／dark＝固定。
+  // nativeTheme.themeSource 會一起改標題列顏色和畫面的 prefers-color-scheme，所以開視窗前就要設好，才不會閃一下別的顏色。
+  const THEMES = new Set(['system', 'light', 'dark']);
+  const winBg = () => (nativeTheme.shouldUseDarkColors ? '#161618' : '#f5f5f7');
+  function applyTheme(raw) {
+    let v = 'system';
+    try { const p = raw == null ? null : JSON.parse(raw); if (THEMES.has(p)) v = p; } catch { /* 壞掉的值當成跟著系統 */ }
+    if (nativeTheme.themeSource !== v) nativeTheme.themeSource = v;
+    if (mainWin && !mainWin.isDestroyed()) mainWin.setBackgroundColor(winBg());
+  }
+  // 跟著系統時，Windows 換深淺色：視窗底色也跟著換
+  nativeTheme.on('updated', () => { if (mainWin && !mainWin.isDestroyed()) mainWin.setBackgroundColor(winBg()); });
 
   const CSP = [
     "default-src 'self'",
@@ -176,12 +192,13 @@ if (!firstInstance) {
       return;
     }
     const home = `http://127.0.0.1:${port}/`;
+    applyTheme(dataSvc.load().get('theme'));
     const win = mainWin = new BrowserWindow({
       width: 1280, height: 800, minWidth: 900, minHeight: 600,
       title: 'Kikiuta 聴き歌',
       icon: path.join(__dirname, 'build', 'icon.png'),
-      // 跟著系統的淺色／深色模式（介面也是），開視窗那一瞬間才不會閃一下別的顏色
-      backgroundColor: nativeTheme.shouldUseDarkColors ? '#161618' : '#f5f5f7',
+      // 跟介面一樣的淺色／深色（applyTheme 已經先設好），開視窗那一瞬間才不會閃一下別的顏色
+      backgroundColor: winBg(),
       autoHideMenuBar: true,
       // backgroundThrottling: false：視窗縮小時計時器不要被降速（網頁模式偵測播完、歌單換下一首、聽歌時間都靠它）
       webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: true, backgroundThrottling: false },

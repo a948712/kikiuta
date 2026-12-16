@@ -173,6 +173,22 @@ export const store = {
 // pagehide 在所有 beforeunload（例如 study.js 存學習紀錄）之後才觸發：最後再送一次
 window.addEventListener('pagehide', () => { if (Object.keys(pendingSet).length || pendingDel.size) flushData(); });
 
+// ---------- 外觀（設定 → 外觀：跟著系統／淺色／深色） ----------
+// 深色的顏色在 dark.css，這裡只改它什麼時候生效；主程式收到 'theme' 存檔時會一起換視窗標題列（main.js applyTheme）。
+const THEME_MEDIA = { system: '(prefers-color-scheme: dark)', light: 'not all', dark: 'all' };
+export function setTheme(v, save = true) {
+  if (!(v in THEME_MEDIA)) v = 'system';
+  const link = $('#darkCss');
+  if (link && link.media !== THEME_MEDIA[v]) link.media = THEME_MEDIA[v];
+  if (v === 'system') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = v;
+  const sel = $('#theme');
+  if (sel) sel.value = v;
+  if (save) store.set('theme', v);
+}
+setTheme(store.get('theme', 'system'), false);
+$('#theme').onchange = (e) => setTheme(e.target.value);
+
 // 程式內的對話框（取代會卡住整個畫面的 alert／confirm）：
 // askDialog('訊息', ['確定', '取消']) → Promise<按了第幾個按鈕>（按 Esc 或點外面 = 最後一個）
 export function askDialog(msg, buttons = ['確定']) {

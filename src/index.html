@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Kikiuta 聴き歌</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="dark.css" id="darkCss" media="(prefers-color-scheme: dark)">
 </head>
 <body>
 <header>
@@ -125,6 +126,19 @@
     </div>
 
     <div id="settings" class="panel">
+      <section class="card">
+      <h3>外觀</h3>
+      <div class="setrow">
+        <span class="lbl">淺色／深色</span>
+        <select id="theme" aria-label="淺色或深色">
+          <option value="system">跟著系統</option>
+          <option value="light">淺色</option>
+          <option value="dark">深色</option>
+        </select>
+        <span class="muted hint">「跟著系統」會隨 Windows 的設定（設定 → 個人化 → 色彩）自動切換。影片和影片下方的字幕不管選哪個都是深色。</span>
+      </div>
+      </section>
+
       <section class="card">
       <h3>YouTube 帳號</h3>
       <div class="setrow">

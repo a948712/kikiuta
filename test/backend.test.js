@@ -156,6 +156,18 @@ test('學習資料存檔：長 key、格式不對的 key、殘留暫存檔、同
   assert.equal(fs.readdirSync(path.join(dir, 'data')).some(n => n.endsWith('.tmp')), false);
 });
 
+test('學習資料存檔：改動會通知主程式（外觀設定要馬上套用），通知出錯不影響存檔', async () => {
+  const { createDataStore } = require('../lib/datastore');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-data-'));
+  const seen = [];
+  const a = createDataStore({ getUserDataDir: () => dir, onChange: (k, raw) => { seen.push([k, raw]); if (k === 'boom') throw new Error('x'); } });
+  const r = await a.apply({ set: { theme: '"dark"', boom: '1' }, del: ['nothing'] });
+  assert.deepEqual(r.failed, []);
+  await a.apply({ del: ['theme'] });
+  assert.deepEqual(seen, [['theme', '"dark"'], ['boom', '1'], ['theme', null]]);
+  assert.equal(createDataStore({ getUserDataDir: () => dir }).load().get('boom'), '1');
+});
+
 test('學習資料存檔：檔案被短暫鎖住（EPERM）時會重試', async () => {
   const { withRetry } = require('../lib/datastore');
   let n = 0;

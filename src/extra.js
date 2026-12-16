@@ -590,7 +590,7 @@ const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const BK_KEYS = new Set([
   'library', 'vocab', 'stats', 'playlists', 'progress', 'aiSpend', 'aiDict', 'aiGram', 'lastAnki', 'lastBackup',
   'speed', 'sing', 'furi', 'look', 'big', 'subPos', 'subXY', 'trans', 'dictZh', 'dictAi', 'jlptOn', 'jlptSub', 'jlpt',
-  'studySub', 'plAuto', 'plShuffle',
+  'studySub', 'plAuto', 'plShuffle', 'theme',
 ]);
 const BK_PREFIX = ['zh:', 'zhsrc:', 'zhlrc:', 'zhai:', 'furiFix:', 'dict:'];
 const bkAllowed = (k) => BK_KEYS.has(k) || BK_PREFIX.some(p => k.startsWith(p) && k.length > p.length && k.length < 80);
