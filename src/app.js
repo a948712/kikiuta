@@ -1279,6 +1279,18 @@ export async function autoFind(title, author, duration) {
   $('#fTrack').value = want.track; $('#fArtist').value = want.artist;
   want.title = title; want.author = author || '';
   autoWant = { id, want, userPicked: false };
+  // 長標題：先請 AI 分出歌名和歌手（沒設定 AI、關掉、失敗或逾時就照原本的規則拆）
+  if (LRCLIB.isLong(title)) {
+    const t = await askAiSongName(title, author, want.duration);
+    if (id !== videoId) return;
+    if (t) {
+      const guessed = info.track === want.track && info.artist === want.artist;
+      want.hints = aiHints(t);
+      want.track = t.track; want.artist = t.artist;
+      $('#fTrack').value = want.track; $('#fArtist').value = want.artist;
+      if (guessed) setInfo({ track: want.track, artist: want.artist });
+    }
+  }
   const list = await runFind(want);
   if (!list && id === videoId) {   // 連線失敗：之後播放狀態改變時再試（最多 3 次）
     const n = (autoFails.get(id) || 0) + 1; autoFails.set(id, n);
@@ -1296,6 +1308,33 @@ export async function autoFind(title, author, duration) {
   const untouched = !autoWant.userPicked && lyricSig() === sig0;
   if (i >= 0 && untouched) applyFound(i, true);
   else if (list.length && untouched) $('#nowLine').textContent = `找到 ${list.length} 筆可能的歌詞，到「找歌詞」分頁選一個。`;
+}
+
+// AI 認出的歌名／歌手 → 給 LRCLIB.find 的搜尋組合（正式名稱排前面，再加上其他寫法）
+export function aiHints(t) {
+  const h = [{ track: t.track, artist: t.artist || '' }];
+  if (t.artistAlt && t.artistAlt[0]) h.push({ track: t.track, artist: t.artistAlt[0] });
+  if (t.trackAlt && t.trackAlt[0]) h.push({ track: t.trackAlt[0], artist: t.artist || '' });
+  return h;
+}
+// 問 AI（最多等 20 秒）；換歌時取消
+let aiNameAbort = null;
+export async function askAiSongName(title, author, duration) {
+  if (typeof App.aiSongName !== 'function') return null;
+  if (aiNameAbort) aiNameAbort.abort();
+  const ac = aiNameAbort = new AbortController();
+  const stop = () => ac.abort();
+  const timer = setTimeout(stop, 20000);
+  App.on('videoChange', stop);
+  const status = $('#fStatus');
+  try { return await App.aiSongName(title, author, duration, ac.signal); }
+  catch { return null; }
+  finally {
+    clearTimeout(timer);
+    if (App.off) App.off('videoChange', stop);
+    if (aiNameAbort === ac) aiNameAbort = null;
+    if (status.textContent.startsWith('AI 正在')) status.textContent = '';
+  }
 }
 
 export function refineByDuration() {
@@ -1325,8 +1364,11 @@ export async function runFind(want) {
     return null;
   }
   renderFound();
-  const used = findResults.want && (findResults.want.track !== want.track || findResults.want.artist !== want.artist)
-    ? `（標題拆成 ${findResults.tried} 組關鍵字搜尋，採用「${findResults.want.track}${findResults.want.artist ? ' / ' + findResults.want.artist : ''}」）` : '';
+  const fw = findResults.want;
+  const used = fw && fw.byAi
+    ? `（AI 從影片標題認出「${fw.track}${fw.artist ? ' / ' + fw.artist : ''}」）`
+    : fw && (fw.track !== want.track || fw.artist !== want.artist || (want.hints && want.hints.length))
+      ? `（${want.hints && want.hints.length ? 'AI 認的歌名沒找到歌詞，改用' : `標題拆成 ${findResults.tried} 組關鍵字搜尋，採用`}「${fw.track}${fw.artist ? ' / ' + fw.artist : ''}」）` : '';
   status.textContent = findResults.length
     ? `找到 ${findResults.length} 筆${used}，${want.duration ? '依跟影片時長的接近程度排序，' : ''}點一筆套用（綠色「同步」代表有時間軸）。`
     : '沒找到。試試只填歌名、改用日文原名，或到「設定 → 編輯／貼上歌詞」自己貼。';
@@ -1384,10 +1426,21 @@ export function applyFound(i, auto) {
   if (!auto) showTab('view');
 }
 
-$('#fSearch').onclick = () => (autoWant && (autoWant.userPicked = true), runFind({
-  track: $('#fTrack').value.trim(), artist: $('#fArtist').value.trim(),
-  duration: Math.round(videoDuration()) || 0,
-}));
+$('#fSearch').onclick = async () => {
+  if (autoWant) autoWant.userPicked = true;
+  const want = { track: $('#fTrack').value.trim(), artist: $('#fArtist').value.trim(), duration: Math.round(videoDuration()) || 0 };
+  // 歌名欄貼的是整串長標題：也先請 AI 分出歌名和歌手
+  if (want.track && LRCLIB.isLong(want.track)) {
+    const id = videoId;
+    const t = await askAiSongName(want.track, want.artist, want.duration);
+    if (id !== videoId) return;
+    if (t) {
+      want.title = want.track; want.author = want.artist; want.hints = aiHints(t);
+      $('#fTrack').value = t.track; $('#fArtist').value = t.artist;
+    }
+  }
+  return runFind(want);
+};
 for (const el of ['#fTrack', '#fArtist']) $(el).onkeydown = (e) => { if (e.key === 'Enter') $('#fSearch').click(); };
 
 // ---------- 打拍對時 ----------

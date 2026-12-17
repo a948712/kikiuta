@@ -302,6 +302,28 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     await p.evaluate(() => import('/app.js').then(m => m.player._set(2)));
     await p.click('#autoPause');
   });
+  await step('找歌詞：長標題先請 AI 認歌名歌手（假的 AI 回應），同一標題第二次用存好的', async () => {
+    await p.evaluate(() => import('/study.js').then(m => m.aiConfig({ provider: 'deepseek', deepseekKey: 'sk-smoke-test' })));
+    let n = 0, body = null;
+    await p.route('**/ai/title', async (r) => {
+      n++; body = JSON.parse(r.request().postData());
+      await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ t: { track: 'アイドル', artist: 'YOASOBI', trackAlt: ['Idol'], artistAlt: [], cover: false, singer: '', tie: '推しの子', sure: 0.9 }, model: 'fake', usage: {} }) });
+    });
+    await p.click('[data-tab="find"]'); await p.waitForTimeout(200);
+    const long = 'TVアニメ「【推しの子】」OP｜YOASOBI「アイドル」 Official Music Video【中日字幕】';
+    await p.fill('#fTrack', long); await p.fill('#fArtist', '');
+    await p.click('#fSearch'); await p.waitForTimeout(800);
+    const st = await p.textContent('#fStatus');
+    if (!/AI 從影片標題認出「アイドル \/ YOASOBI」/.test(st)) throw new Error(st);
+    if (await p.inputValue('#fTrack') !== 'アイドル') throw new Error('fTrack ' + await p.inputValue('#fTrack'));
+    if (!body || body.title !== long) throw new Error('body ' + JSON.stringify(body));
+    await p.fill('#fTrack', long); await p.fill('#fArtist', ''); await p.click('#fSearch'); await p.waitForTimeout(500);
+    if (n !== 1) throw new Error('asked AI ' + n + ' times');
+    await p.fill('#fTrack', 'アイドル'); await p.click('#fSearch'); await p.waitForTimeout(400);   // 短歌名不問 AI
+    if (n !== 1) throw new Error('short title asked AI');
+    await p.unroute('**/ai/title');
+    await p.evaluate(() => import('/study.js').then(m => m.aiConfig({ deepseekKey: '' })));
+  });
   await step('讀不到學習資料時：顯示警告、不會寫入（不會蓋掉檔案裡的資料）', async () => {
     const p2 = await ctx.newPage();
     let posts = 0;
