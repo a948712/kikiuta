@@ -1,7 +1,7 @@
 {
   "name": "kikiuta",
   "productName": "Kikiuta 聴き歌",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "聴き歌 Kikiuta：用 YouTube MV 與同步歌詞學日文",
   "author": "kuroneko",
   "main": "main.js",

@@ -1,6 +1,6 @@
 <p align="center"><img src="build/icon.png" width="128" alt="Kikiuta icon"></p>
 
-# Kikiuta 聴き歌 1.0
+# Kikiuta 聴き歌 1.2
 
 > 聴き歌（ききうた）＝「聽歌」。邊看 YouTube MV 邊聽、邊讀、邊聽寫日文歌詞的學習軟體。
 
@@ -9,7 +9,7 @@ YouTube 影片 + 同步日文歌詞的桌面程式（Electron）。
 ## 怎麼開
 ### 安裝版（建議）
 1. 雙擊 `build.bat`，等它跑完（第一次要下載打包工具，約幾分鐘），會自動打開 `release` 資料夾。
-2. 執行裡面的 `Kikiuta-Setup-版本號.exe`（例如 `Kikiuta-Setup-1.1.0.exe`）安裝。之後從桌面或開始功能表的「Kikiuta 聴き歌」開啟，不用再開 start.bat。
+2. 執行裡面的 `Kikiuta-Setup-版本號.exe`（例如 `Kikiuta-Setup-1.2.0.exe`）安裝。之後從桌面或開始功能表的「Kikiuta 聴き歌」開啟，不用再開 start.bat。
    - Windows 可能跳出「Windows 已保護您的電腦」（因為安裝檔沒有付費的數位簽章）：按「其他資訊」→「仍要執行」。
    - 安裝版和 start.bat 開的版本共用同一份資料（歌曲清單、單字本、紀錄、AI 金鑰、YouTube 登入），兩個不能同時開。start.bat 也會跟安裝版一樣把 YouTube 登入加密存放，輪流開不會被登出。
    - 改了程式之後，重新執行 `build.bat` 再安裝一次就會更新（資料不會不見）。解除安裝也不會刪掉資料。
@@ -75,6 +75,11 @@ YouTube 影片 + 同步日文歌詞的桌面程式（Electron）。
    對的變綠鎖住，錯的變紅、稍後退回，再聽再填。答對自動跳下一行。
 4. 可以切「以詞切塊」或「一個字一塊」，也有 0.75 倍慢速。
 5. 上方小方塊是每行的成績（綠＝一次對、黃＝重試後對、紅＝看答案），點了可以跳到那行。成績會存在這台電腦。
+6. **難度**：「整行（專家）」每個方塊都要填；「挖空一半／25%／10%」每行只隨機挖掉一部分（優先挖實詞，不會只挖到助詞），其他的直接顯示。
+7. **自己打字**：作答方式選「自己打字」，空格變成輸入框，打出聽到的字。漢字可以只打讀音（例如「夜」打「よる」），平假名、片假名、全形半形都算對。
+   `Tab` 換下一格、`Enter` 對答案、`↑` 重播；打錯的格子會變紅，改好再按 Enter。
+8. **分數**：每格 10 分（打字 20 分），重試後答對減半，看答案 0 分；在這段還在播的時候就答對（搶答）每格再加 5 分。
+   同一行重做只取最高分。下方會顯示這次的分數和這首歌在這個難度／作答方式的最高分。
 
 ## 學習功能
 - **查字典**：在歌詞串或字幕上對著單字**按右鍵**（左鍵點漢字仍是改讀音；改讀音的小視窗裡也有「查字典」）。
@@ -131,6 +136,18 @@ YouTube 影片 + 同步日文歌詞的桌面程式（Electron）。
 
 
 
+## 2026-12-17 新增的學習功能
+- **每行暫停**（影片下方「每行暫停：關／開」）：打開後每唱完一行就自動停下來，按**空白鍵**繼續、按 **R** 重聽這一行（精聽用）。
+  聽寫中、段落重複中不會作用；自己按播放也會繼續。
+- **羅馬拼音**（「設定 → 字幕顯示 → 羅馬拼音」）：每行歌詞下面多一行羅馬字，可以選顯示在字幕和歌詞串、只在字幕或只在歌詞串。
+  長音照假名寫（東京 → toukyou），助詞「は／へ／を」寫成 wa／e／o，動詞活用連在一起（愛している → aishiteiru）。點振假名改過的讀音也會套用。
+- **單字熟悉度**（「設定 → 字幕顯示 → 單字熟悉度」）：把每個字分成**不會**（紅色底）、**學習中**（黃色底）、**已會**（不標）。
+  - 在歌詞上按右鍵查字典，視窗裡的「這個字我：不會／學習中／已會」可以自己標；再點一次同一個就取消，回到自動判斷。
+  - 沒自己標的字：在單字本裡的算學習中（複習間隔 21 天以上算已會）；可以設定「N5 的字當作已會」（預設）或 N4、N3 以下都當作已會；其他算不會。
+  - 歌詞串和影片字幕的標示可以分開開關（預設都不標示）。「清除自己標的熟悉度」會清掉自己標的，單字本不受影響。
+- **歌曲難度**：歌詞分頁上方顯示「難度約 N3・生字 6 個・學習中 1 個・已懂 36%」。難度是看這首歌裡有 JLPT 等級的詞，九成落在哪一級以下。
+  「其他字都標為已會」會把這首歌還是「不會」的字一次標成已會（會先列出來確認）。「學習 → 歌單」每首歌也會顯示難度和生字數（打開歌單時在背景計算）。
+
 ## 資料存在哪裡
 
 - 學習資料（歌曲清單、單字本、聽寫成績、學習紀錄、翻譯、AI 快取）存在 `%APPDATA%\jp-lyrics-player\data\`，一個項目一個檔案。
@@ -149,10 +166,10 @@ YouTube 影片 + 同步日文歌詞的桌面程式（Electron）。
 
 ## 開發者檢查
 
-- `npm test`：跑單元測試（Node 內建 `node:test`，不用另外裝套件），涵蓋 LRC 解析、振假名、歌詞清理、翻譯對齊、聽寫切塊、LRCLIB 排序、後端 SSRF／AI 解析。
+- `npm test`：跑單元測試（Node 內建 `node:test`，不用另外裝套件），涵蓋 LRC 解析、振假名、歌詞清理、翻譯對齊、聽寫切塊、聽寫挖空／打字比對／分數、羅馬拼音、LRCLIB 排序、後端 SSRF／AI 解析。
 - `npm run check`：每個 .js 檔做語法檢查，並檢查前端檔案沒有直接改別的檔案的頂層變數、呼叫本機 API 都有帶 `X-App` 標頭。
 - `npm run smoke`：畫面冒煙測試（要先 `npm i -D playwright` 和 `npx playwright install chromium`）。用假的 YouTube 播放器和假網路資料，把載入歌曲、找歌詞、聽寫、字典、翻譯、資料搬移等流程點一遍。
 - 推到 GitHub 後，`.github/workflows/test.yml` 會自動跑 `npm test` 和 `npm run check`。
-- 前端 `app.js`、`study.js`、`extra.js` 是 ES module（`<script type="module">`）：要用別的檔案的東西就 `import`，不能直接改別的檔案的變數（瀏覽器會直接報錯）；要改設定走 `App.setSpeed()` 這類掛鉤。
-  `lrc.js`、`lrclib.js`、`furigana.js`、`lyricclean.js`、`dictation.js`、`transalign.js` 是純函式，維持一般 script，讓 Node 測試可以直接 `require`。
-- 前端三個檔案（app.js、study.js、extra.js）之間用 `App.on('videoChange' | 'linesChange' | 'tick' | 'tabChange' | 'playerState' | 'save' | 'deleteSong' | 'dictOpen', …)` 事件和 `App.xxx` 掛鉤溝通。
+- 前端 `app.js`、`study.js`、`extra.js`、`learn.js` 是 ES module（`<script type="module">`）：要用別的檔案的東西就 `import`，不能直接改別的檔案的變數（瀏覽器會直接報錯）；要改設定走 `App.setSpeed()` 這類掛鉤。
+  `lrc.js`、`lrclib.js`、`furigana.js`、`lyricclean.js`、`dictation.js`、`romaji.js`、`transalign.js` 是純函式，維持一般 script，讓 Node 測試可以直接 `require`。
+- 前端四個檔案（app.js、study.js、extra.js、learn.js）之間用 `App.on('videoChange' | 'linesChange' | 'tick' | 'tabChange' | 'playerState' | 'save' | 'deleteSong' | 'dictOpen', …)` 事件和 `App.xxx` 掛鉤溝通。

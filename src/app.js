@@ -248,6 +248,8 @@ export const App = window.App = {
   ask: askDialog,
   onSongEnd: null,
   jlptChars: null,
+  famChars: null,
+  romajiOf: null,
   logDict: null,
   logTry: null,
   onDictOpen: null,
@@ -455,6 +457,15 @@ export function pause() {
   }
   if (playerReady) player.pauseVideo();
 }
+export function play() {
+  if (mode === 'page') {
+    if (webview) webview.executeJavaScript(`(() => { const v = document.querySelector('#movie_player video'); if (v) v.play(); })()`, true).catch(() => {});
+    pageState = { ...pageState, t: now(), paused: false, at: performance.now() };
+    scheduleTick();
+    return;
+  }
+  if (playerReady) { player.playVideo(); scheduleTick(); }
+}
 export function setRate(r) {
   if (mode === 'page') {
     if (webview) webview.executeJavaScript(`(() => { const v = document.querySelector('#movie_player video'); if (v) v.playbackRate = ${r}; })()`, true).catch(() => {});
@@ -616,17 +627,38 @@ export function queueTokenize(text) {
   }, 16);
 }
 
-export function appendPlain(el, s, pos, lv) {
-  if (!lv) { el.appendChild(document.createTextNode(s)); return; }
+// 每個字要加的 class：JLPT 等級（extra.js）＋單字熟悉度（learn.js）。回傳 ['class|第幾個詞', …]，沒有標示的字是 ''
+export function charMarks(text) {
+  const lv = typeof App.jlptChars === 'function' ? App.jlptChars(text) : null;
+  const fm = typeof App.famChars === 'function' ? App.famChars(text) : null;
+  if (!lv && !fm) return null;
+  const out = new Array(text.length);
+  for (let i = 0; i < text.length; i++) {
+    const a = lv && lv[i] ? lv[i].split(':') : null, b = fm && fm[i] ? fm[i].split(':') : null;
+    const cls = [a ? 'jl jl' + a[0] : '', b ? b[0] : ''].filter(Boolean).join(' ');
+    out[i] = cls ? cls + '|' + (a ? a[1] : '') + '/' + (b ? b[1] : '') : '';
+  }
+  return out;
+}
+const markCls = (m) => (m ? m.split('|')[0] : '');
+export function appendPlain(el, s, pos, marks) {
+  if (!marks) { el.appendChild(document.createTextNode(s)); return; }
   let i = 0;
   while (i < s.length) {
-    const key = lv[pos + i] || '';
+    const key = marks[pos + i] || '';
     let j = i + 1;
-    while (j < s.length && (lv[pos + j] || '') === key) j++;
-    if (key) { const sp = document.createElement('span'); sp.className = 'jl jl' + key.split(':')[0]; sp.textContent = s.slice(i, j); el.appendChild(sp); }
+    while (j < s.length && (marks[pos + j] || '') === key) j++;
+    if (key) { const sp = document.createElement('span'); sp.className = markCls(key); sp.textContent = s.slice(i, j); el.appendChild(sp); }
     else el.appendChild(document.createTextNode(s.slice(i, j)));
     i = j;
   }
+}
+// 羅馬拼音（learn.js 掛 App.romajiOf）：畫在這行文字下面
+function appendRomaji(el, text) {
+  const r = typeof App.romajiOf === 'function' ? App.romajiOf(text) : '';
+  if (!r) return;
+  const d = document.createElement('span'); d.className = 'roline'; d.textContent = r;
+  el.appendChild(d);
 }
 
 export function paintText(el, text) {
@@ -639,8 +671,8 @@ export function paintText(el, text) {
     queueTokenize(text);
     return;
   }
-  const lv = typeof App.jlptChars === 'function' ? App.jlptChars(text) : null;
-  if (!ruby && !lv) { el.textContent = text; return; }
+  const lv = charMarks(text);
+  if (!ruby && !lv) { el.textContent = text; appendRomaji(el, text); return; }
   let segs = furiCache.get(text);
   if (!segs) {
     try { segs = Furigana.annotate(tokenizer, text); } catch { segs = [{ text }]; }
@@ -653,7 +685,7 @@ export function paintText(el, text) {
     const at = pos; pos += seg.text.length;
     if (!seg.ruby || !ruby) { appendPlain(el, seg.text, at, lv); continue; }
     const reading = fixes[seg.text] || seg.ruby;
-    const jl = lv && lv[at] ? 'jl jl' + lv[at].split(':')[0] : '';
+    const jl = lv ? markCls(lv[at]) : '';
     if (kana) {
       const k = document.createElement('span');
       k.className = 'kana' + (jl ? ' ' + jl : ''); k.dataset.base = seg.text;
@@ -672,6 +704,7 @@ export function paintText(el, text) {
     r.appendChild(rt);
     el.appendChild(r);
   }
+  appendRomaji(el, text);
 }
 
 // ---------- 手動改讀音 ----------
@@ -1570,15 +1603,55 @@ export function flushWrong() {
   dict.wrong = null;
 }
 
+// 難度（每行挖空多少）與作答方式（點方塊／自己打字）
+export let dLevel = String(store.get('dLevel', '1'));
+if (!['1', '0.5', '0.25', '0.1'].includes(dLevel)) dLevel = '1';
+export let dInput = store.get('dInput', 'blocks') === 'type' ? 'type' : 'blocks';
+const D_LEVEL_NAME = { 1: '整行', 0.5: '挖空一半', 0.25: '挖空 25%', 0.1: '挖空 10%' };
+// 這次練習的分數（換歌、換難度或作答方式就重新算）；每首歌每種玩法的最高分存在 'dictBest'
+export let dPts = { key: '', lines: {} };
+const ptsKey = () => `${videoId || ''}|${dLevel}|${dInput}`;
+function lineReadingSegs(text) {
+  if (!tokenizer || !tkReady) return null;
+  try { const toks = tokenizer.tokenize(text); return toks && toks.length ? Furigana.annotate(toks, text) : null; } catch { return null; }
+}
 export function dictLoad(i, play = true) {
   if (wrongTimer) { clearTimeout(wrongTimer); wrongTimer = 0; }
-  const blocks = Dictation.split(lines[i].text, $('#dMode').value);
+  let blocks = Dictation.split(lines[i].text, $('#dMode').value);
+  blocks = Dictation.pickBlanks(blocks, parseFloat(dLevel));
+  const typing = dInput === 'type';
+  if (typing) {
+    const segs = lineReadingSegs(lines[i].text);
+    if (segs) blocks = Dictation.attachReadings(blocks, lines[i].text, segs);
+  }
   const pool = Dictation.shuffle(blocks.filter(b => !b.fixed).map(b => b.text)).map(text => ({ text, used: false }));
   const n = blocks.filter(b => !b.fixed).length;
-  dict = { idx: i, blocks, pool, answer: Array(n).fill(null), locked: Array(n).fill(false), tries: 0, done: false };
+  dict = { idx: i, blocks, pool, answer: Array(n).fill(null), locked: Array(n).fill(false), tries: 0, done: false, typing, typed: Array(n).fill('') };
   $('#dResult').textContent = ''; $('#dResult').className = '';
-  dictRender();
+  dictRender(true);
   if (play) playSeg();
+}
+// 答完一行：記分數（同一行重做只取最高分，不能刷分）
+export function dictScore(how) {
+  if (!dict || !videoId) return 0;
+  if (dPts.key !== ptsKey()) dPts = { key: ptsKey(), lines: {} };
+  const n = dict.blocks.filter(b => !b.fixed).length;
+  const early = segEnd !== null && segStarted && now() <= segEnd;
+  const pts = Dictation.linePoints(n, how, dict.typing, early);
+  const k = lines[dict.idx].time.toFixed(2) + '|' + lines[dict.idx].text;
+  dPts.lines[k] = Math.max(dPts.lines[k] || 0, pts);
+  const total = Object.values(dPts.lines).reduce((a, b) => a + b, 0);
+  const best = store.get('dictBest', {});
+  if (total > (best[dPts.key] || 0)) { best[dPts.key] = total; store.set('dictBest', best); }
+  dict.pts = pts; dict.early = early && how === 'ok';
+  return pts;
+}
+export function paintPoints() {
+  const el = $('#dPoints');
+  if (!videoId) { el.textContent = ''; return; }
+  const total = dPts.key === ptsKey() ? Object.values(dPts.lines).reduce((a, b) => a + b, 0) : 0;
+  const best = store.peek('dictBest', {})[ptsKey()] || 0;
+  el.textContent = `分數 ${total}　｜　${D_LEVEL_NAME[dLevel]}・${dInput === 'type' ? '打字' : '點方塊'}的最高分 ${best}`;
 }
 
 export function playSeg() {
@@ -1601,8 +1674,11 @@ export function dictTick() {
   if (t >= segEnd || (segStarted && t < segStart - 1)) { pause(); segEnd = null; }
 }
 
-export function dictRender() {
+export function dictRender(focus) {
   if (!dict) return;
+  $('#dPool').hidden = dict.typing;
+  $('#dHelpBlocks').hidden = dict.typing; $('#dHelpType').hidden = !dict.typing;
+  paintPoints();
   const list = playable();
   const pos = list.indexOf(dict.idx);
   $('#dLineNo').textContent = `第 ${pos + 1} / ${list.length} 行`;
@@ -1621,8 +1697,9 @@ export function dictRender() {
   const ans = $('#dAnswer'); ans.innerHTML = '';
   let k = 0;
   for (const b of dict.blocks) {
-    if (b.fixed) { const sp = document.createElement('span'); sp.className = 'fixed'; sp.textContent = b.text; ans.appendChild(sp); continue; }
+    if (b.fixed) { const sp = document.createElement('span'); sp.className = b.given ? 'fixed given' : 'fixed'; sp.textContent = b.text; ans.appendChild(sp); continue; }
     const slot = k++;
+    if (dict.typing) { ans.appendChild(typeSlot(b, slot)); continue; }
     const el = document.createElement('button');
     const p = dict.answer[slot];
     el.className = 'slot' + (p === null ? ' empty' : '') + (dict.locked[slot] ? ' good' : '') + (dict.wrong && dict.wrong[slot] ? ' bad' : '');
@@ -1646,11 +1723,34 @@ export function dictRender() {
     pl.appendChild(el);
   });
 
+  if (focus && dict.typing && !dict.done) {
+    const inp = [...ans.querySelectorAll('input.slot')].find(x => !x.disabled && (x.classList.contains('bad') || !x.value)) || ans.querySelector('input.slot:not([disabled])');
+    if (inp && $('#dict').classList.contains('active')) { inp.focus(); if (inp.classList.contains('bad')) inp.select(); }
+  }
   const vals = list.map(i => s[lines[i].time.toFixed(2) + '|' + lines[i].text]);
   const ok = vals.filter(v => v === 'ok').length, retry = vals.filter(v => v === 'retry').length, shown = vals.filter(v => v === 'shown').length;
   $('#dScore').textContent = `這首歌：一次就對 ${ok} 行、重試後答對 ${retry} 行、看答案 ${shown} 行，還沒練 ${list.length - ok - retry - shown} 行。`;
 }
 
+// 手打模式的一格：打字時不要整個重畫（會丟掉輸入法正在組的字和游標）
+function typeSlot(b, slot) {
+  const el = document.createElement('input');
+  el.className = 'slot typ' + (dict.locked[slot] ? ' good' : '') + (dict.wrong && dict.wrong[slot] ? ' bad' : '');
+  el.value = dict.typed[slot] || '';
+  el.disabled = dict.locked[slot] || dict.done;
+  el.spellcheck = false; el.autocomplete = 'off';
+  el.setAttribute('aria-label', `第 ${slot + 1} 格`);
+  el.style.width = `${Math.min(14, Math.max(2.2, Math.max([...b.text].length, [...(b.reading || '')].length) * 1.15 + 1))}em`;
+  el.oninput = () => { dict.typed[slot] = el.value; el.classList.remove('bad'); };
+  el.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.isComposing || e.keyCode === 229) return;   // 輸入法選字中按的 Enter 不算
+    if (e.key === 'Enter') { e.preventDefault(); dictCheck(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); playSeg(); }
+    else if (e.key === 'Escape') { e.preventDefault(); el.blur(); }
+  };
+  return el;
+}
 export function dictPick(pi) {
   flushWrong();
   if (!dict || dict.done || dict.pool[pi].used) return;
@@ -1662,7 +1762,7 @@ export function dictPick(pi) {
 }
 export function dictBack() {
   flushWrong();
-  if (!dict || dict.done) return;
+  if (!dict || dict.done || dict.typing) return;
   for (let s = dict.answer.length - 1; s >= 0; s--) {
     if (dict.answer[s] !== null && !dict.locked[s]) { dict.pool[dict.answer[s]].used = false; dict.answer[s] = null; dict.wrong = null; break; }
   }
@@ -1671,6 +1771,7 @@ export function dictBack() {
 export function dictCheck() {
   flushWrong();
   if (!dict || dict.done) return;
+  if (dict.typing) return dictCheckTyped();
   if (dict.answer.includes(null)) { $('#dResult').textContent = '還有空格沒填。'; $('#dResult').className = 'warn'; return; }
   dict.tries++;
   if (typeof App.logTry === 'function') App.logTry();
@@ -1678,7 +1779,8 @@ export function dictCheck() {
   if (res.every(Boolean)) {
     dict.done = true; dict.locked = res; dict.wrong = null;
     saveStat(dict.idx, dict.tries === 1 ? 'ok' : 'retry');
-    $('#dResult').textContent = dict.tries === 1 ? '◎ 一次就答對！' : `○ 答對了（第 ${dict.tries} 次）`;
+    dictScore(dict.tries === 1 ? 'ok' : 'retry');
+    $('#dResult').textContent = (dict.tries === 1 ? '◎ 一次就答對！' : `○ 答對了（第 ${dict.tries} 次）`) + ptsText();
     $('#dResult').className = 'good';
     dictRender();
     if ($('#dAuto').checked) setTimeout(() => { if (dict && dict.done && dictActive()) dictMove(1); }, 1300);
@@ -1697,10 +1799,45 @@ export function dictCheck() {
     dict.wrong = null; dictRender();
   }, 900);
 }
+const ptsText = () => (dict && dict.pts ? `　+${dict.pts} 分${dict.early ? '（搶答加分）' : ''}` : '');
+function dictCheckTyped() {
+  const slots = dict.blocks.filter(b => !b.fixed);
+  // 用畫面上輸入框的值（輸入法剛組好的字可能還沒觸發 input 事件）
+  $('#dAnswer').querySelectorAll('input.slot').forEach((el, i) => { if (!dict.locked[i]) dict.typed[i] = el.value; });
+  if (slots.some((b, i) => !dict.locked[i] && !Dictation.norm(dict.typed[i]))) {
+    $('#dResult').textContent = '還有空格沒填。'; $('#dResult').className = 'warn'; return;
+  }
+  dict.tries++;
+  if (typeof App.logTry === 'function') App.logTry();
+  const res = slots.map((b, i) => dict.locked[i] || Dictation.typedOk(dict.typed[i], b));
+  if (res.every(Boolean)) {
+    dict.done = true; dict.locked = res; dict.wrong = null;
+    dict.typed = slots.map(b => b.text);   // 打假名答對的，顯示回原本的寫法
+    const how = dict.tries === 1 ? 'ok' : 'retry';
+    saveStat(dict.idx, how); dictScore(how);
+    $('#dResult').textContent = (dict.tries === 1 ? '◎ 一次就答對！' : `○ 答對了（第 ${dict.tries} 次）`) + ptsText();
+    $('#dResult').className = 'good';
+    dictRender();
+    if ($('#dAuto').checked) setTimeout(() => { if (dict && dict.done && dictActive()) dictMove(1); }, 1300);
+    return;
+  }
+  dict.locked = res.map((r, i) => r || dict.locked[i]);
+  dict.wrong = res.map(r => !r);
+  $('#dResult').textContent = `× 有 ${res.filter(r => !r).length} 格不對（紅色），改好再按 Enter。聽不出來可以按 ↑ 重播。`;
+  $('#dResult').className = 'bad';
+  dictRender(true);
+}
 export function dictReveal() {
   flushWrong();
   if (!dict || dict.done) return;
   const slots = dict.blocks.filter(b => !b.fixed);
+  if (dict.typing) {
+    dict.typed = slots.map(b => b.text); dict.locked = slots.map(() => true); dict.wrong = null; dict.done = true;
+    saveStat(dict.idx, 'shown'); dictScore('shown');
+    $('#dResult').textContent = `答案：${lines[dict.idx].text}`; $('#dResult').className = 'warn';
+    dictRender();
+    return;
+  }
   dict.pool.forEach(p => { p.used = false; });
   dict.answer = slots.map(b => {
     const pi = dict.pool.findIndex(p => !p.used && p.text === b.text);
@@ -1708,7 +1845,7 @@ export function dictReveal() {
     return null;
   });
   dict.locked = slots.map(() => true); dict.wrong = null; dict.done = true;
-  saveStat(dict.idx, 'shown');
+  saveStat(dict.idx, 'shown'); dictScore('shown');
   $('#dResult').textContent = `答案：${lines[dict.idx].text}`; $('#dResult').className = 'warn';
   dictRender();
 }
@@ -1734,4 +1871,7 @@ $('#dPrev').onclick = () => dictMove(-1);
 $('#dNext').onclick = () => dictMove(1);
 $('#dSlow').onclick = () => { slow = !slow; $('#dSlow').classList.toggle('on', slow); setRate(wantRate()); };
 $('#dMode').onchange = () => { if (dict) dictLoad(dict.idx, false); };
+$('#dLevel').value = dLevel; $('#dInput').value = dInput;
+$('#dLevel').onchange = (e) => { dLevel = e.target.value; store.set('dLevel', dLevel); if (dict) dictLoad(dict.idx, false); else paintPoints(); e.target.blur(); };
+$('#dInput').onchange = (e) => { dInput = e.target.value; store.set('dInput', dInput); if (dict) dictLoad(dict.idx, false); else paintPoints(); e.target.blur(); };
 $('#dict').addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') e.target.blur(); });

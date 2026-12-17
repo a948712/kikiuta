@@ -175,6 +175,96 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     await p.waitForTimeout(300);
     if (JSON.parse((await dataAll()).theme || 'null') !== 'system') throw new Error('沒有存回跟著系統');
   });
+  // ===== 2026-12-17 新功能 =====
+  const appMod = () => p.evaluate(() => import('/app.js').then(m => ({ ok: true })));
+  await step('羅馬拼音：設定打開後歌詞下面有羅馬字，關掉就沒有', async () => {
+    await appMod();
+    await p.click('[data-tab="view"]');
+    await p.selectOption('#library', 'aaaaaaaaaaa'); await p.waitForTimeout(1500);
+    await p.click('[data-tab="settings"]'); await p.check('#roOn'); await p.waitForTimeout(300);
+    await p.click('[data-tab="view"]'); await p.waitForTimeout(200);
+    const t = await p.$$eval('#lyrics .roline', l => l.map(x => x.textContent).join('|'));
+    if (!t.includes('yume o miteita') || !t.includes('kimi no koe')) throw new Error(t);
+    // 查字典取字時不能把羅馬字算進去
+    const plain = await p.evaluate(() => import('/study.js').then(m => m.walkLine(document.querySelector('#lyrics li .txt')).text));
+    if (plain !== '夢を見ていた') throw new Error('walkLine ' + plain);
+    await p.click('[data-tab="settings"]'); await p.uncheck('#roOn'); await p.waitForTimeout(200);
+    if (await p.$$eval('#lyrics .roline', l => l.length)) throw new Error('still shown');
+  });
+  await step('單字熟悉度：不會／學習中上色、字典視窗可標已會、歌曲難度', async () => {
+    await p.click('[data-tab="settings"]');
+    await p.selectOption('#famAuto', 'off'); await p.check('#famOn'); await p.waitForTimeout(400);
+    await p.click('[data-tab="view"]'); await p.waitForTimeout(600);
+    const l = await p.$$eval('#lyrics .fam-l', x => x.map(e => e.textContent).join('|'));
+    if (!l.includes('夢')) throw new Error('learning: ' + l);
+    const u = await p.$$eval('#lyrics .fam-u', x => x.map(e => e.textContent).join('|'));
+    if (!u.includes('声')) throw new Error('unknown: ' + u);
+    const lvText = await p.textContent('#songLevel');
+    if (!/生字 \d+ 個/.test(lvText)) throw new Error('level: ' + lvText);
+    // 右鍵「声」→ 標成已會
+    const el = await p.$('#lyrics li:nth-child(2) .txt .fam-u');
+    const bb = await el.boundingBox();
+    await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2, { button: 'right' });
+    await p.waitForTimeout(600);
+    if (await p.$eval('#dpFam', e => e.hidden)) throw new Error('no fam buttons');
+    await p.click('#dpFam button[data-fam="known"]'); await p.waitForTimeout(400);
+    await p.keyboard.press('Escape');
+    const u2 = await p.$$eval('#lyrics .fam-u', x => x.map(e => e.textContent).join('|'));
+    if (u2.includes('声')) throw new Error('still unknown: ' + u2);
+    const ws = JSON.parse((await dataAll()).wordStatus || '{}');
+    if (ws['声'] !== 'known') throw new Error(JSON.stringify(ws));
+    await p.waitForTimeout(500);
+    const lvText2 = await p.textContent('#songLevel');
+    if (lvText2 === lvText) throw new Error('level not updated: ' + lvText2);
+    await p.click('[data-tab="settings"]'); await p.uncheck('#famOn'); await p.waitForTimeout(200);
+    await p.click('[data-tab="view"]');
+    if (await p.$$eval('#lyrics .fam-u', x => x.filter(e => getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)').length)) throw new Error('still colored');
+  });
+  await step('歌單顯示每首歌的難度', async () => {
+    await p.click('[data-tab="study"]'); await p.click('.subtab[data-tab="plist"]'); await p.waitForTimeout(1500);
+    const t = await p.textContent('#plList'); if (!/生字/.test(t)) throw new Error(t);
+  });
+  await step('聽寫：自己打字（打讀音也算對）、分數', async () => {
+    await p.click('.subtab[data-tab="dict"]'); await p.waitForTimeout(300);
+    await p.selectOption('#dLevel', '1'); await p.selectOption('#dInput', 'type'); await p.waitForTimeout(300);
+    if (await p.isVisible('#dPool')) throw new Error('pool shown');
+    const answers = await p.evaluate(() => import('/app.js').then(m => m.dict.blocks.filter(b => !b.fixed).map(b => b.reading || b.text)));
+    const inputs = await p.$$('#dAnswer input.slot');
+    if (inputs.length !== answers.length) throw new Error(`inputs ${inputs.length} vs ${answers.length}`);
+    // 第一次故意打錯一格
+    for (let i = 0; i < inputs.length; i++) await inputs[i].fill(i === 0 ? 'ぬ' : answers[i]);
+    await inputs[0].press('Enter'); await p.waitForTimeout(200);
+    if (!/不對/.test(await p.textContent('#dResult'))) throw new Error(await p.textContent('#dResult'));
+    const bad = await p.$('#dAnswer input.slot.bad'); await bad.fill(answers[0]); await bad.press('Enter'); await p.waitForTimeout(200);
+    const r = await p.textContent('#dResult'); if (!/答對/.test(r) || !/分/.test(r)) throw new Error(r);
+    if (!/分數 [1-9]/.test(await p.textContent('#dPoints'))) throw new Error(await p.textContent('#dPoints'));
+  });
+  await step('聽寫：挖空 10% 只要填一格，其他直接顯示', async () => {
+    await p.selectOption('#dInput', 'blocks'); await p.selectOption('#dLevel', '0.1'); await p.waitForTimeout(300);
+    const n = await p.$$eval('#dAnswer .slot', l => l.length);
+    const given = await p.$$eval('#dAnswer .given', l => l.length);
+    if (n !== 1 || !given) throw new Error(`slots ${n} given ${given}`);
+    await p.selectOption('#dLevel', '1');
+  });
+  await step('每行暫停：唱到下一行前自動暫停，空白鍵繼續', async () => {
+    await p.click('[data-tab="view"]'); await p.waitForTimeout(200);
+    await p.click('#autoPause');
+    await p.click('#left', { position: { x: 4, y: 4 } });
+    const st = () => p.evaluate(() => import('/app.js').then(m => m.player.getPlayerState()));
+    await p.evaluate(() => import('/app.js').then(m => { m.player.t = 1.2 + m.offset; m.player._set(1); }));
+    await p.waitForTimeout(200);
+    await p.evaluate(() => import('/app.js').then(m => { m.player.t = 4.95 + m.offset; }));
+    await p.waitForTimeout(300);
+    if (await st() !== 2) throw new Error('not paused, state ' + await st());
+    if (!/已暫停/.test(await p.textContent('#apState'))) throw new Error('no hint');
+    await p.keyboard.press(' '); await p.waitForTimeout(200);
+    if (await st() !== 1) throw new Error('not resumed');
+    await p.evaluate(() => import('/app.js').then(m => { m.player.t = 5.6 + m.offset; }));
+    await p.waitForTimeout(200);
+    if (await st() !== 1) throw new Error('paused again at the same line');
+    await p.evaluate(() => import('/app.js').then(m => m.player._set(2)));
+    await p.click('#autoPause');
+  });
   await step('讀不到學習資料時：顯示警告、不會寫入（不會蓋掉檔案裡的資料）', async () => {
     const p2 = await ctx.newPage();
     let posts = 0;

@@ -91,7 +91,7 @@ export function walkLine(el, stopAt) {
         if (stopAt && found < 0 && c === stopAt.node) found = text.length + stopAt.off;
         text += c.nodeValue;
       } else if (c.nodeType === 1) {
-        if (c.tagName === 'RT' || (c.classList && c.classList.contains('zhline'))) continue;
+        if (c.tagName === 'RT' || (c.classList && (c.classList.contains('zhline') || c.classList.contains('roline')))) continue;
         if (c.dataset && c.dataset.base !== undefined) {
           if (stopAt && found < 0 && (c === stopAt.node || c.contains(stopAt.node))) found = text.length;
           text += c.dataset.base;

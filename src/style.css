@@ -681,3 +681,41 @@ select.pg-learning { box-shadow: inset 0 0 0 1px var(--tint); } select.pg-done {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* ===== 2026-12-17：單字熟悉度、歌曲難度、聽寫打字與分數、羅馬拼音、每行暫停 ===== */
+:root { --fam-u: rgba(255, 59, 48, 0.16); --fam-l: rgba(255, 204, 0, 0.30); }
+.fam-u { background-color: var(--fam-u); border-radius: 3px; }
+.fam-l { background-color: var(--fam-l); border-radius: 3px; }
+#nowLine .fam-u { background-color: rgba(255, 105, 97, 0.34); }
+#nowLine .fam-l { background-color: rgba(255, 214, 10, 0.32); }
+body.fam-no-list #lyrics .fam-u, body.fam-no-list #lyrics .fam-l,
+body.fam-no-sub #nowLine .fam-u, body.fam-no-sub #nowLine .fam-l { background-color: transparent; }
+.famlegend { display: inline-flex; gap: 8px; font-size: 12.5px; }
+.famlegend span { padding: 0 4px; }
+
+.roline { display: block; font-family: var(--font-ui); font-size: .62em; font-weight: 400; color: var(--label-2); letter-spacing: .01em; line-height: 1.35; margin-top: 2px; }
+#nowLine .roline { color: rgba(255, 255, 255, 0.78); font-size: .5em; }
+body.ro-no-sub #nowLine .roline, body.ro-no-list #lyrics .roline { display: none; }
+
+#songLevel { font-size: 12.5px; color: var(--label-2); margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+#songLevel[hidden] { display: none; }
+#songLevel .lvbadge { font-size: 11.5px; }
+#songLevel .lvbadge:not(.jlbadge) { color: var(--label-2); font-weight: 600; }
+#songLevel button.link { font-size: 12.5px; padding: 0 4px; min-height: 0; }
+
+#dictPop .famrow { align-items: center; gap: 6px; margin: 6px 0; }
+#dictPop .famrow .seg > button { padding: 3px 10px; }
+#dictPop .famrow .seg > button[data-fam="unknown"].on { background: var(--red-soft); color: var(--red-text); }
+#dictPop .famrow .seg > button[data-fam="learning"].on { background: var(--fam-l); color: var(--label); }
+#dictPop .famrow .seg > button[data-fam="known"].on { background: var(--green-soft); color: var(--green-text); }
+#dictPop .famrow[hidden] { display: none; }
+
+.slots .fixed.given { font-family: var(--font-ja); font-size: 22px; color: var(--label); padding: 0 2px; }
+input.slot.typ { background: var(--field-bg); border: 1px solid var(--field-border); box-shadow: none; text-align: center; padding: 6px 8px; min-width: 2.2em; color: var(--label); }
+input.slot.typ:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+input.slot.typ.good { border-color: var(--green); color: var(--green-text); background: var(--green-soft); }
+input.slot.typ.bad { border-color: var(--red); color: var(--red-text); background: var(--red-soft); }
+#dPool[hidden] { display: none; }
+.dpoints { font-size: 13px; font-weight: 600; color: var(--tint-text); margin: 4px 0 0; }
+.dpoints:empty { display: none; }
+#dict .dhead select { max-width: 11em; }
