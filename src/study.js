@@ -1530,6 +1530,26 @@ export async function postAI(path, body, signal) {
     return { error: '連不到程式本身：' + err.message };
   }
 }
+// ---- 找歌詞：AI 從影片標題認出歌名、歌手（app.js 的 autoFind／手動搜尋會呼叫 App.aiSongName） ----
+export let titleAi = store.get('titleAi', true);
+$('#setTitleAi').checked = titleAi;
+$('#setTitleAi').onchange = (e) => { titleAi = e.target.checked; store.set('titleAi', titleAi); };
+export const AI_TITLE_MAX = 300;
+App.aiSongName = async (title, author, duration, signal) => {
+  if (!titleAi || !title) return null;
+  await aiConfig();
+  if (!aiReady() || (signal && signal.aborted)) return null;
+  const key = title + '|' + (author || '');
+  const cached = aiCacheGet('aiTitle', key, AI_TITLE_MAX);
+  if (cached) return { ...cached.t, model: cached.model, cached: true };
+  $('#fStatus').textContent = `${AI_NAME[aiCfg.provider] || 'AI'} 正在從影片標題認出歌名和歌手…`;
+  const r = await postAI('/ai/title', { title, author: author || '', duration: duration || 0 }, signal);
+  if (r.error || !r.t || !r.t.track) { if (!r.cancelled) console.warn('[AI 認歌名]', r.error || '沒有結果'); return null; }
+  logSpend(r, 'call');
+  aiCachePut('aiTitle', key, { t: r.t, model: r.model }, AI_TITLE_MAX);
+  return { ...r.t, model: r.model };
+};
+
 export let dictAi = store.get('dictAi', true);
 $('#setDictAi').checked = dictAi;
 $('#setDictAi').onchange = (e) => { dictAi = e.target.checked; store.set('dictAi', dictAi); };

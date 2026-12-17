@@ -112,10 +112,14 @@
     const { track, artist, duration } = want;
     const title = want.title || (isLong(track) ? track : '');
     const author = want.author !== undefined ? want.author : artist;
-    let cands = title && isLong(track) ? [] : [{ track, artist }];
-    if (title) for (const c of candidates(title, author))
-      if (!cands.some(x => norm(x.track) === norm(c.track) && norm(x.artist) === norm(c.artist))) cands.push(c);
-    cands = cands.filter(c => norm(c.track)).slice(0, 6);
+    // AI 從標題認出來的歌名／歌手（want.hints）排最前面，接著才是規則拆出來的
+    const hints = (Array.isArray(want.hints) ? want.hints : [])
+      .filter(h => h && norm(h.track)).map(h => ({ track: String(h.track), artist: String(h.artist || ''), ai: true }));
+    let cands = hints.slice(0, 4);
+    const addC = (c) => { if (!cands.some(x => norm(x.track) === norm(c.track) && norm(x.artist) === norm(c.artist))) cands.push(c); };
+    if (!(title && isLong(track))) addC({ track, artist });
+    if (title) for (const c of candidates(title, author)) addC(c);
+    cands = cands.filter(c => norm(c.track)).slice(0, hints.length ? 7 : 6);
     if (!cands.length) return Object.assign([], { want, tried: 0 });
 
     const jobs = [], keys = new Set();
@@ -123,7 +127,7 @@
     cands.forEach((c, i) => {
       if (c.artist) job({ track_name: c.track, artist_name: c.artist });
       if (i < 3) job({ q: [c.track, c.artist].filter(Boolean).join(' ') });
-      if (i === 0 || !c.artist) job({ track_name: c.track });
+      if (i === 0 || !c.artist || (c.ai && i < 2)) job({ track_name: c.track });
     });
     if (title) { const whole = strip(title).replace(/[「」『』"“”]/g, ' ').replace(/\s+/g, ' ').trim(); if (whole) job({ q: whole }); }
 
@@ -160,10 +164,11 @@
         if (artistOk(r, w)) s += 3;
         if (duration && r.duration && Math.abs(r.duration - duration) <= 4) s += 3;
       }
+      if (c.ai && s > 0) s += 6;   // AI 認的歌名有找到歌詞：優先（規則拆的常把動畫名當歌名，結果反而比較多）
       s -= i * 0.01;  // 同分時前面的（較可能）優先
       if (s > bestScore) { bestScore = s; best = c; }
     });
-    const chosen = { ...want, track: best.track, artist: best.artist, ...ctx };
+    const chosen = { ...want, track: best.track, artist: best.artist, ...ctx, byAi: !!best.ai };
     return Object.assign(rank(all, chosen), { want: chosen, tried });
   }
 
@@ -243,6 +248,6 @@
     return -1;
   }
 
-  const api = { parseTitle, candidates, strip, find, rank, pick, jaRatio };
+  const api = { parseTitle, candidates, strip, find, rank, pick, jaRatio, isLong };
   if (typeof module !== 'undefined') module.exports = api; else root.LRCLIB = api;
 })(this);
