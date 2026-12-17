@@ -246,6 +246,43 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     if (n !== 1 || !given) throw new Error(`slots ${n} given ${given}`);
     await p.selectOption('#dLevel', '1');
   });
+  await step('聽寫：四選一（選錯會變紅）、AI 講解答錯的字和整句', async () => {
+    await p.click('[data-tab="study"]'); await p.click('.subtab[data-tab="dict"]'); await p.waitForTimeout(200);
+    await p.selectOption('#dLevel', '1'); await p.selectOption('#dInput', 'choice'); await p.waitForTimeout(300);
+    if (await p.isVisible('#dPool')) throw new Error('pool shown');
+    const st = () => p.evaluate(() => import('/app.js').then(m => ({ opts: m.dict.opts, ans: m.dict.blocks.filter(b => !b.fixed).map(b => b.text), locked: m.dict.locked })));
+    let d = await st();
+    if (!d.opts.every(o => o.length === 4)) throw new Error('not 4 options ' + JSON.stringify(d.opts));
+    // 第一格先選錯一次
+    const wrongK = d.opts[0].findIndex(t => t !== d.ans[0]);
+    await p.click(`#dChoices button >> nth=${wrongK}`); await p.waitForTimeout(100);
+    if (!(await p.$('#dChoices button.bad'))) throw new Error('wrong not marked');
+    if (await p.$eval('#dExplain', b => b.disabled)) throw new Error('explain should be enabled after a miss');
+    for (let s2 = 0; s2 < d.ans.length; s2++) {
+      d = await st();
+      const k = d.opts[s2].indexOf(d.ans[s2]);
+      await p.keyboard.press(String(k + 1)); await p.waitForTimeout(80);
+    }
+    if (!/選對/.test(await p.textContent('#dResult'))) throw new Error(await p.textContent('#dResult'));
+    // AI 講解（用假的 AI 回應）
+    await p.evaluate(() => import('/study.js').then(m => m.aiConfig({ provider: 'deepseek', deepseekKey: 'sk-smoke-test' })));
+    let asked = null;
+    await p.route('**/ai/explain', async (r) => {
+      asked = JSON.parse(r.request().postData());
+      await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ e: { words: [{ word: asked.words[0].word, kana: 'x', meaning: '意思', explain: '說明', mistake: '錯在這裡' }], zh: '整句翻譯', parts: [], points: [{ pattern: '～て', jlpt: 'N5', explain: '連接' }], tip: '多聽幾次' }, model: 'fake', usage: {} }) });
+    });
+    await p.click('#dAuto'); // 不要自動跳下一行（講解框會被清掉）
+    await p.click('#dExplain'); await p.waitForTimeout(600);
+    const t = await p.textContent('#dExplainBox');
+    if (!/錯在這裡/.test(t) || !/整句翻譯/.test(t)) throw new Error(t);
+    if (!asked || !asked.words.length || !asked.words[0].wrong.length) throw new Error('沒有送錯的答案 ' + JSON.stringify(asked));
+    await p.click('#dExplain'); await p.waitForTimeout(200);    // 第二次用存好的，不再問 AI
+    if (!/之前問過/.test(await p.textContent('#dExplainBox'))) throw new Error('cache');
+    await p.click('#dNext'); await p.waitForTimeout(200);
+    if (await p.isVisible('#dExplainBox')) throw new Error('explain box not cleared on next line');
+    await p.click('#dAuto'); await p.selectOption('#dInput', 'blocks');
+    await p.evaluate(() => import('/study.js').then(m => m.aiConfig({ deepseekKey: '' })));
+  });
   await step('每行暫停：唱到下一行前自動暫停，空白鍵繼續', async () => {
     await p.click('[data-tab="view"]'); await p.waitForTimeout(200);
     await p.click('#autoPause');

@@ -376,6 +376,7 @@
           <select id="dInput" title="作答方式" aria-label="作答方式">
             <option value="blocks">點方塊</option>
             <option value="type">自己打字</option>
+            <option value="choice">選擇題（四選一）</option>
           </select>
           <label><input type="checkbox" id="dAuto" checked> 答對自動下一行</label>
         </div>
@@ -384,15 +385,20 @@
           <kbd>Backspace</kbd> 拿掉最後一塊，<kbd>Enter</kbd> 對答案，<kbd>←</kbd><kbd>→</kbd> 換行。點空格裡的方塊可以放回去。</p>
         <p class="muted" id="dHelpType" hidden>聽這一段，在空格裡打出聽到的字（漢字可以只打假名，平假名、片假名都算對）。
           <kbd>Tab</kbd> 換下一格，<kbd>Enter</kbd> 對答案，<kbd>↑</kbd> 重播，<kbd>Esc</kbd> 離開輸入框後可用 <kbd>←</kbd><kbd>→</kbd> 換行。</p>
+        <p class="muted" id="dHelpChoice" hidden>聽這一段，替閃爍的空格從四個選項選出正確的字（也可以按 <kbd>1</kbd>～<kbd>4</kbd>）。
+          選錯的會變紅，再選一次。<kbd>R</kbd> 或 <kbd>空白鍵</kbd> 重播，<kbd>←</kbd><kbd>→</kbd> 換行。</p>
         <div id="dAnswer" class="slots"></div>
         <div id="dPool" class="pool"></div>
+        <div id="dChoices" class="choices" hidden></div>
         <div class="row">
           <button id="dReplay">▶ 重播這段 (R)</button>
           <button id="dSlow" title="切換 0.75 倍速">慢速 0.75x</button>
           <button id="dCheck" class="primary">對答案 (Enter)</button>
           <button id="dReveal">看答案</button>
+          <button id="dExplain" title="請 AI 講解答錯的單字和整句歌詞（還沒答完會先顯示答案）" disabled>AI 講解</button>
         </div>
         <div id="dResult"></div>
+        <div id="dExplainBox" hidden></div>
         <p id="dPoints" class="dpoints"></p>
         <p id="dScore" class="muted"></p>
         <p id="dEmpty" class="muted">先載入影片、套用有時間軸的歌詞，才能聽寫。</p>

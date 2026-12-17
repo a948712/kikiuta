@@ -106,13 +106,64 @@
     });
   }
 
-  // 一行的分數：每格 10 分（手打 20 分），重試後答對減半，看答案 0 分；在這段還在播的時候答對（搶答）每格再加 5 分
+  // 一行的分數：每格 10 分（手打 20 分、四選一 5 分），重試後答對減半，看答案 0 分；在這段還在播的時候答對（搶答）每格再加 5 分
+  // typed：true／'type'＝手打，'choice'＝四選一，其他＝點方塊
   function linePoints(n, how, typed, early) {
     if (how === 'shown' || !n) return 0;
-    const per = typed ? 20 : 10;
+    const per = typed === 'choice' ? 5 : typed === true || typed === 'type' ? 20 : 10;
     return (how === 'ok' ? n * per : Math.round(n * per / 2)) + (how === 'ok' && early ? n * 5 : 0);
   }
 
-  const api = { split, shuffle, check, mergeOkurigana, pickBlanks, norm, typedOk, attachReadings, linePoints };
+  // ---- 四選一 ----
+  // 聽起來很像的假名（清濁音、半濁音、長短音、促音、拗音大小）：拿來做「聽力陷阱」選項
+  const SWAP = [
+    'かが', 'きぎ', 'くぐ', 'けげ', 'こご', 'さざ', 'しじ', 'すず', 'せぜ', 'そぞ', 'たど', 'てで', 'とど', 'ちじ', 'つず',
+    'はばぱ', 'ひびぴ', 'ふぶぷ', 'へべぺ', 'ほぼぽ', 'やゃ', 'ゆゅ', 'よょ', 'つっ', 'おう', 'えい', 'カガ', 'キギ', 'クグ', 'ケゲ', 'コゴ',
+    'サザ', 'シジ', 'スズ', 'タダ', 'テデ', 'トド', 'ハバパ', 'ヒビピ', 'フブプ', 'ヘベペ', 'ホボポ', 'ツッ', 'ヤャ', 'ユュ', 'ヨョ',
+  ];
+  const SWAP_OF = new Map();
+  for (const g of SWAP) for (const c of g) SWAP_OF.set(c, (SWAP_OF.get(c) || '') + g.replace(c, ''));
+  // 改一個字、拿掉／加上長音或促音，產生發音很接近但不一樣的寫法
+  function soundAlikes(text) {
+    const s = String(text || ''), out = new Set();
+    const ch = [...s];
+    ch.forEach((c, i) => {
+      for (const d of SWAP_OF.get(c) || '') out.add(ch.slice(0, i).join('') + d + ch.slice(i + 1).join(''));
+      if ((c === 'っ' || c === 'ッ' || c === 'ー' || c === 'う') && ch.length > 2) out.add(ch.slice(0, i).join('') + ch.slice(i + 1).join(''));
+    });
+    if (/^[ぁ-ゖ]+$/.test(s) && ch.length >= 2 && !/[っー]/.test(s)) out.add(ch.slice(0, -1).join('') + 'っ' + ch[ch.length - 1]);
+    out.delete(s);
+    return [...out].filter(x => /^[\s\S]+$/.test(x) && !/^[ぁぃぅぇぉゃゅょっァィゥェォャュョッー]/.test(x));
+  }
+  const hasKanji = (s) => /[一-鿿々]/.test(s);
+  const kind = (s) => (hasKanji(s) ? 'k' : /^[ァ-ヺー]+$/.test(s) ? 'K' : /^[ぁ-ゖー]+$/.test(s) ? 'h' : 'x');
+  // 正確答案＋3 個錯的選項（打亂順序）。others：這首歌其他方塊的文字（優先挑字數和寫法接近的）
+  function choicesFor(answer, others, rnd = Math.random) {
+    const ok = norm(answer);
+    const seen = new Set([ok]);
+    const take = (arr, n) => {
+      const got = [];
+      for (const x of arr) {
+        if (got.length >= n) break;
+        const k = norm(x);
+        if (!k || seen.has(k)) continue;
+        seen.add(k); got.push(x);
+      }
+      return got;
+    };
+    // 1～2 個聽起來很像的（只有假名的詞，或漢字後面有送假名的詞才做得出來）
+    const alike = take(shuffle(soundAlikes(answer), rnd), hasKanji(answer) ? 1 : 2);
+    const len = [...answer].length, kd = kind(answer);
+    const pool = shuffle([...new Set(others || [])], rnd)
+      .map(x => ({ x, d: Math.abs([...x].length - len) + (kind(x) === kd ? 0 : 2) }))
+      .sort((a, b) => a.d - b.d).map(o => o.x);
+    let wrong = [...alike, ...take(pool, 3 - alike.length)];
+    if (wrong.length < 3) wrong = wrong.concat(take(shuffle(soundAlikes(answer), rnd), 3 - wrong.length));
+    // 還是不夠（整首歌只有很少的字）：用常見的助詞、短詞補
+    if (wrong.length < 3) wrong = wrong.concat(take(shuffle(['の', 'に', 'を', 'が', 'で', 'と', 'も', 'から', 'まで', 'だけ', 'より', 'こそ'], rnd), 3 - wrong.length));
+    return shuffle([answer, ...wrong.slice(0, 3)], rnd);
+  }
+
+  const api = { split, shuffle, check, mergeOkurigana, pickBlanks, norm, typedOk, attachReadings, linePoints, soundAlikes, choicesFor };
   if (typeof module !== 'undefined') module.exports = api; else root.Dictation = api;
 })(this);

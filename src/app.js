@@ -1606,7 +1606,8 @@ export function flushWrong() {
 // 難度（每行挖空多少）與作答方式（點方塊／自己打字）
 export let dLevel = String(store.get('dLevel', '1'));
 if (!['1', '0.5', '0.25', '0.1'].includes(dLevel)) dLevel = '1';
-export let dInput = store.get('dInput', 'blocks') === 'type' ? 'type' : 'blocks';
+export let dInput = ['type', 'choice'].includes(store.get('dInput', 'blocks')) ? store.get('dInput', 'blocks') : 'blocks';
+const D_INPUT_NAME = { blocks: '點方塊', type: '打字', choice: '四選一' };
 const D_LEVEL_NAME = { 1: '整行', 0.5: '挖空一半', 0.25: '挖空 25%', 0.1: '挖空 10%' };
 // 這次練習的分數（換歌、換難度或作答方式就重新算）；每首歌每種玩法的最高分存在 'dictBest'
 export let dPts = { key: '', lines: {} };
@@ -1619,17 +1620,43 @@ export function dictLoad(i, play = true) {
   if (wrongTimer) { clearTimeout(wrongTimer); wrongTimer = 0; }
   let blocks = Dictation.split(lines[i].text, $('#dMode').value);
   blocks = Dictation.pickBlanks(blocks, parseFloat(dLevel));
-  const typing = dInput === 'type';
+  const typing = dInput === 'type', choice = dInput === 'choice';
   if (typing) {
     const segs = lineReadingSegs(lines[i].text);
     if (segs) blocks = Dictation.attachReadings(blocks, lines[i].text, segs);
   }
   const pool = Dictation.shuffle(blocks.filter(b => !b.fixed).map(b => b.text)).map(text => ({ text, used: false }));
   const n = blocks.filter(b => !b.fixed).length;
-  dict = { idx: i, blocks, pool, answer: Array(n).fill(null), locked: Array(n).fill(false), tries: 0, done: false, typing, typed: Array(n).fill('') };
+  dict = {
+    idx: i, blocks, pool, answer: Array(n).fill(null), locked: Array(n).fill(false), tries: 0, done: false,
+    typing, typed: Array(n).fill(''), choice, misses: {},
+  };
+  if (choice) {
+    const others = songBlockTexts();
+    dict.opts = blocks.filter(b => !b.fixed).map(b => Dictation.choicesFor(b.text, others));
+    dict.picked = dict.opts.map(() => new Set());   // 每格選錯過的選項
+  }
   $('#dResult').textContent = ''; $('#dResult').className = '';
+  App.emit('dictLoad', i);
   dictRender(true);
   if (play) playSeg();
+}
+// 四選一的錯誤選項：這首歌所有行的方塊（同一份歌詞只算一次）
+let blockTextMemo = { src: null, list: [] };
+function songBlockTexts() {
+  if (blockTextMemo.src !== lines) {
+    const set = new Set();
+    for (const l of lines) for (const b of Dictation.split(l.text || '')) if (!b.fixed) set.add(b.text);
+    blockTextMemo = { src: lines, list: [...set] };
+  }
+  return blockTextMemo.list;
+}
+// 記下答錯的字（給「AI 講解」用）：misses[第幾格] = [答過的錯答案…]
+function addMiss(slot, val) {
+  if (!dict) return;
+  const v = String(val || '').trim();
+  const arr = dict.misses[slot] || (dict.misses[slot] = []);
+  if (v && !arr.includes(v)) arr.push(v);
 }
 // 答完一行：記分數（同一行重做只取最高分，不能刷分）
 export function dictScore(how) {
@@ -1637,7 +1664,7 @@ export function dictScore(how) {
   if (dPts.key !== ptsKey()) dPts = { key: ptsKey(), lines: {} };
   const n = dict.blocks.filter(b => !b.fixed).length;
   const early = segEnd !== null && segStarted && now() <= segEnd;
-  const pts = Dictation.linePoints(n, how, dict.typing, early);
+  const pts = Dictation.linePoints(n, how, dict.choice ? 'choice' : dict.typing, early);
   const k = lines[dict.idx].time.toFixed(2) + '|' + lines[dict.idx].text;
   dPts.lines[k] = Math.max(dPts.lines[k] || 0, pts);
   const total = Object.values(dPts.lines).reduce((a, b) => a + b, 0);
@@ -1651,7 +1678,7 @@ export function paintPoints() {
   if (!videoId) { el.textContent = ''; return; }
   const total = dPts.key === ptsKey() ? Object.values(dPts.lines).reduce((a, b) => a + b, 0) : 0;
   const best = store.peek('dictBest', {})[ptsKey()] || 0;
-  el.textContent = `分數 ${total}　｜　${D_LEVEL_NAME[dLevel]}・${dInput === 'type' ? '打字' : '點方塊'}的最高分 ${best}`;
+  el.textContent = `分數 ${total}　｜　${D_LEVEL_NAME[dLevel]}・${D_INPUT_NAME[dInput]}的最高分 ${best}`;
 }
 
 export function playSeg() {
@@ -1676,8 +1703,10 @@ export function dictTick() {
 
 export function dictRender(focus) {
   if (!dict) return;
-  $('#dPool').hidden = dict.typing;
-  $('#dHelpBlocks').hidden = dict.typing; $('#dHelpType').hidden = !dict.typing;
+  $('#dPool').hidden = dict.typing || dict.choice;
+  $('#dHelpBlocks').hidden = dict.typing || dict.choice; $('#dHelpType').hidden = !dict.typing; $('#dHelpChoice').hidden = !dict.choice;
+  $('#dExplain').disabled = !(dict.done || Object.keys(dict.misses).length);
+  $('#dCheck').hidden = dict.choice;     // 四選一點了就算，不用「對答案」
   paintPoints();
   const list = playable();
   const pos = list.indexOf(dict.idx);
@@ -1700,6 +1729,14 @@ export function dictRender(focus) {
     if (b.fixed) { const sp = document.createElement('span'); sp.className = b.given ? 'fixed given' : 'fixed'; sp.textContent = b.text; ans.appendChild(sp); continue; }
     const slot = k++;
     if (dict.typing) { ans.appendChild(typeSlot(b, slot)); continue; }
+    if (dict.choice) {
+      const el = document.createElement('span');
+      const cur = !dict.done && slot === dict.locked.indexOf(false);
+      el.className = 'slot' + (dict.locked[slot] ? ' good' : ' empty') + (cur ? ' cur' : '');
+      el.textContent = dict.locked[slot] ? b.text : (cur ? '？' : '');
+      ans.appendChild(el);
+      continue;
+    }
     const el = document.createElement('button');
     const p = dict.answer[slot];
     el.className = 'slot' + (p === null ? ' empty' : '') + (dict.locked[slot] ? ' good' : '') + (dict.wrong && dict.wrong[slot] ? ' bad' : '');
@@ -1713,6 +1750,7 @@ export function dictRender(focus) {
     ans.appendChild(el);
   }
 
+  renderChoices();
   const pl = $('#dPool'); pl.innerHTML = '';
   dict.pool.forEach((p, pi) => {
     const el = document.createElement('button');
@@ -1732,6 +1770,53 @@ export function dictRender(focus) {
   $('#dScore').textContent = `這首歌：一次就對 ${ok} 行、重試後答對 ${retry} 行、看答案 ${shown} 行，還沒練 ${list.length - ok - retry - shown} 行。`;
 }
 
+// 四選一：目前這格（第一個還沒答對的）的四個選項
+function renderChoices() {
+  const box = $('#dChoices');
+  box.hidden = !dict.choice;
+  box.innerHTML = '';
+  if (!dict.choice || dict.done) return;
+  const slot = dict.locked.indexOf(false);
+  if (slot < 0) return;
+  dict.opts[slot].forEach((t, k) => {
+    const b = document.createElement('button');
+    const bad = dict.picked[slot].has(t);
+    b.className = 'choice' + (bad ? ' bad' : '');
+    b.disabled = bad;
+    b.innerHTML = `<kbd>${k + 1}</kbd> `;
+    b.appendChild(document.createTextNode(t));
+    b.onclick = () => dictChoose(k);
+    box.appendChild(b);
+  });
+}
+export function dictChoose(k) {
+  if (!dict || !dict.choice || dict.done) return;
+  const slot = dict.locked.indexOf(false);
+  if (slot < 0) return;
+  const t = dict.opts[slot][k];
+  if (t === undefined || dict.picked[slot].has(t)) return;
+  const slots = dict.blocks.filter(b => !b.fixed);
+  if (Dictation.norm(t) === Dictation.norm(slots[slot].text)) {
+    dict.locked[slot] = true;
+    if (dict.locked.every(Boolean)) {
+      dict.done = true;
+      dict.tries = Object.keys(dict.misses).length ? 2 : 1;
+      if (typeof App.logTry === 'function') App.logTry();
+      const how = dict.tries === 1 ? 'ok' : 'retry';
+      saveStat(dict.idx, how); dictScore(how);
+      $('#dResult').textContent = (how === 'ok' ? '◎ 全部一次選對！' : '○ 選對了（中間有選錯）') + ptsText();
+      $('#dResult').className = 'good';
+      dictRender();
+      if ($('#dAuto').checked) setTimeout(() => { if (dict && dict.done && dictActive()) dictMove(1); }, 1300);
+      return;
+    }
+    $('#dResult').textContent = ''; $('#dResult').className = '';
+  } else {
+    dict.picked[slot].add(t); addMiss(slot, t);
+    $('#dResult').textContent = `× 不是「${t}」，再聽一次試試。`; $('#dResult').className = 'bad';
+  }
+  dictRender();
+}
 // 手打模式的一格：打字時不要整個重畫（會丟掉輸入法正在組的字和游標）
 function typeSlot(b, slot) {
   const el = document.createElement('input');
@@ -1762,7 +1847,7 @@ export function dictPick(pi) {
 }
 export function dictBack() {
   flushWrong();
-  if (!dict || dict.done || dict.typing) return;
+  if (!dict || dict.done || dict.typing || dict.choice) return;
   for (let s = dict.answer.length - 1; s >= 0; s--) {
     if (dict.answer[s] !== null && !dict.locked[s]) { dict.pool[dict.answer[s]].used = false; dict.answer[s] = null; dict.wrong = null; break; }
   }
@@ -1772,6 +1857,7 @@ export function dictCheck() {
   flushWrong();
   if (!dict || dict.done) return;
   if (dict.typing) return dictCheckTyped();
+  if (dict.choice) return;
   if (dict.answer.includes(null)) { $('#dResult').textContent = '還有空格沒填。'; $('#dResult').className = 'warn'; return; }
   dict.tries++;
   if (typeof App.logTry === 'function') App.logTry();
@@ -1786,6 +1872,7 @@ export function dictCheck() {
     if ($('#dAuto').checked) setTimeout(() => { if (dict && dict.done && dictActive()) dictMove(1); }, 1300);
     return;
   }
+  res.forEach((r, i) => { if (!r) addMiss(i, dict.pool[dict.answer[i]].text); });
   dict.locked = res.map((r, i) => r || dict.locked[i]);
   dict.wrong = res.map(r => !r);
   $('#dResult').textContent = `× 有 ${res.filter(r => !r).length} 格不對，紅色的會退回去，再聽一次試試。`;
@@ -1810,6 +1897,7 @@ function dictCheckTyped() {
   dict.tries++;
   if (typeof App.logTry === 'function') App.logTry();
   const res = slots.map((b, i) => dict.locked[i] || Dictation.typedOk(dict.typed[i], b));
+  res.forEach((r, i) => { if (!r) addMiss(i, dict.typed[i]); });
   if (res.every(Boolean)) {
     dict.done = true; dict.locked = res; dict.wrong = null;
     dict.typed = slots.map(b => b.text);   // 打假名答對的，顯示回原本的寫法
@@ -1831,7 +1919,7 @@ export function dictReveal() {
   flushWrong();
   if (!dict || dict.done) return;
   const slots = dict.blocks.filter(b => !b.fixed);
-  if (dict.typing) {
+  if (dict.typing || dict.choice) {
     dict.typed = slots.map(b => b.text); dict.locked = slots.map(() => true); dict.wrong = null; dict.done = true;
     saveStat(dict.idx, 'shown'); dictScore('shown');
     $('#dResult').textContent = `答案：${lines[dict.idx].text}`; $('#dResult').className = 'warn';
@@ -1859,6 +1947,7 @@ export function dictKey(e) {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) return;
   const k = e.key;
   if (k === 'r' || k === 'R' || k === ' ') { e.preventDefault(); playSeg(); }
+  else if (dict && dict.choice && /^[1-4]$/.test(k)) { e.preventDefault(); dictChoose(Number(k) - 1); }
   else if (k === 'Enter') { e.preventDefault(); dictCheck(); }
   else if (k === 'Backspace') { e.preventDefault(); dictBack(); }
   else if (k === 'ArrowRight') { e.preventDefault(); dictMove(1); }

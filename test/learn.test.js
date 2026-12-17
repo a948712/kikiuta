@@ -65,3 +65,19 @@ test('分數：一次對、重試減半、看答案 0、搶答加分', () => {
   assert.strictEqual(D.linePoints(3, 'ok', false, true), 45);
   assert.strictEqual(D.linePoints(3, 'shown', true, true), 0);
 });
+
+test('四選一：正確答案＋3 個不重複的錯誤選項，含發音很像的陷阱', () => {
+  let seq = 7; const rnd = () => ((seq = (seq * 9301 + 49297) % 233280) / 233280);
+  const others = ['空', '広がる', '夜', '二人', '溶けて', '沈む', 'さよなら'];
+  for (const ans of ['だけ', '駆ける', '夢', 'がっこう']) {
+    const c = D.choicesFor(ans, others, rnd);
+    assert.strictEqual(c.length, 4, ans);
+    assert.ok(c.includes(ans), ans);
+    assert.strictEqual(new Set(c.map(D.norm)).size, 4, ans + ' ' + c.join(','));
+  }
+  assert.ok(D.soundAlikes('だけ').includes('だげ'));
+  assert.ok(D.soundAlikes('がっこう').includes('がこう'));
+  // 整首歌只有一兩個字也湊得滿四個
+  assert.strictEqual(D.choicesFor('夢', [], rnd).length, 4);
+  assert.strictEqual(D.linePoints(2, 'ok', 'choice', false), 10);
+});

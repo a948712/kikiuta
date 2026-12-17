@@ -235,3 +235,40 @@ test('AI 花費：Claude 讀快取用各模型的快取價、Gemini 優惠期結
   assert.equal(priceOf('deepseek-flash', new Date('2026-12-16T02:00:00Z')).in, 0.30);   // 星期三 UTC 02:00：尖峰
   assert.equal(priceOf('nope'), null);
 });
+
+test('AI 講解（/ai/explain）：把答錯的字送給 AI，回傳整理好的講解', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-explain-'));
+  const realFetch = globalThis.fetch;
+  let sent = null;
+  globalThis.fetch = async (url, init) => {
+    sent = { url: String(url), body: JSON.parse(init.body) };
+    const content = JSON.stringify({
+      words: [{ word: 'だけ', kana: 'だけ', meaning: '只有', explain: '副助詞', mistake: '「だげ」不是日文的詞，濁音聽錯了' }],
+      zh: '只有說了再見', parts: [{ jp: 'さよなら', kana: '', role: '再見' }], points: [{ pattern: '～だけ', jlpt: 'N5', explain: '只' }], tip: '注意清濁音',
+    });
+    return new Response(JSON.stringify({ model: 'deepseek-chat', choices: [{ message: { content } }], usage: { prompt_tokens: 10, completion_tokens: 20 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const svc = createAiService({ getUserDataDir: () => dir, safeStorage: null });
+    svc.aiSave({ provider: 'deepseek', deepseekKey: 'sk-test' });
+    const { EventEmitter } = require('events');
+    const req = new EventEmitter(); req.method = 'POST';
+    const res = new EventEmitter(); let out = '';
+    Object.assign(res, { writableEnded: false, destroyed: false, writeHead() {}, end(s) { out = s; this.writableEnded = true; } });
+    const p = svc.aiRoute('/ai/explain', req, res);
+    req.emit('data', Buffer.from(JSON.stringify({ line: 'さよならだけだった', words: [{ word: 'だけ', wrong: ['だげ'] }] })));
+    req.emit('end');
+    await p;
+    const j = JSON.parse(out);
+    assert.equal(j.error, undefined, j.error);
+    assert.equal(j.e.words[0].word, 'だけ');
+    assert.match(j.e.words[0].mistake, /だげ/);
+    assert.equal(j.e.zh, '只有說了再見');
+    assert.equal(j.e.points[0].jlpt, 'N5');
+    // 送出去的提示有帶學生的錯答案
+    assert.match(JSON.stringify(sent.body.messages), /學生答成：だげ/);
+  } finally {
+    globalThis.fetch = realFetch;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

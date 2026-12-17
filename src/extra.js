@@ -592,7 +592,7 @@ $('#bkLoad').onclick = (e) => { e.target.blur(); $('#bkFile').click(); };
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 // 只還原這個程式自己的資料（其他 key 一律略過，避免備份檔被改過塞進奇怪的東西）
 const BK_KEYS = new Set([
-  'library', 'vocab', 'stats', 'playlists', 'progress', 'aiSpend', 'aiDict', 'aiGram', 'lastAnki', 'lastBackup',
+  'library', 'vocab', 'stats', 'playlists', 'progress', 'aiSpend', 'aiDict', 'aiGram', 'aiExplain', 'lastAnki', 'lastBackup',
   'speed', 'sing', 'furi', 'look', 'big', 'subPos', 'subXY', 'trans', 'dictZh', 'dictAi', 'jlptOn', 'jlptSub', 'jlpt',
   'studySub', 'plAuto', 'plShuffle', 'theme',
   'dLevel', 'dInput', 'dictBest', 'wordStatus', 'songLevel', 'famOn', 'famSub', 'famAuto', 'romaji', 'roWhere', 'autoPause',
