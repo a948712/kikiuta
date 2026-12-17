@@ -57,6 +57,113 @@
     return slots.map((b, i) => answer[i] === b.text);
   }
 
-  const api = { split, shuffle, check, mergeOkurigana };
+  // 難度：只挖掉一部分的方塊（ratio 0～1，1＝整行都要填）。挖空優先選實詞（不是單獨的助詞、一個假名），
+  // 其他方塊直接顯示（given: true）。至少挖一格。
+  function pickBlanks(blocks, ratio, rnd = Math.random) {
+    const idx = blocks.map((b, i) => (b.fixed ? -1 : i)).filter(i => i >= 0);
+    if (!(ratio < 1) || idx.length <= 1) return blocks.map(b => ({ ...b }));
+    const n = Math.max(1, Math.min(idx.length, Math.round(idx.length * ratio)));
+    const weak = (t) => PARTICLES.has(t) || /^[ぁ-ゖァ-ヺー]$/u.test(t);
+    const strong = shuffle(idx.filter(i => !weak(blocks[i].text)), rnd);
+    const rest = shuffle(idx.filter(i => weak(blocks[i].text)), rnd);
+    const chosen = new Set([...strong, ...rest].slice(0, n));
+    return blocks.map((b, i) => (b.fixed || chosen.has(i) ? { ...b } : { ...b, fixed: true, given: true }));
+  }
+
+  // 手打模式：比對時不分平假名／片假名、全形／半形、大小寫，忽略空白和標點
+  const toHira = (s) => String(s || '').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+  function norm(s) {
+    return toHira(String(s || '').normalize('NFKC').toLowerCase()).replace(/[\s\p{P}\p{S}]/gu, '');
+  }
+  // 打的字對不對：寫法一樣，或打的是讀音（漢字可以只打假名）
+  function typedOk(typed, block) {
+    const t = norm(typed);
+    if (!t) return false;
+    return t === norm(block.text) || (!!block.reading && t === norm(block.reading));
+  }
+  // 幫每個方塊找讀音。segs 是 Furigana.annotate 的結果（[{text, ruby?}]，接起來就是整行）。
+  // 方塊的邊界剛好切在一個有振假名的詞中間時，那個方塊就沒有讀音（只能打原本的寫法）。
+  function attachReadings(blocks, text, segs) {
+    const src = String(text || '');
+    // 每個字對應的讀音片段：有振假名的整段算在第一個字上，其他字標成 null（不能從中間切）
+    const per = [];
+    let ok = true;
+    for (const sg of segs || []) {
+      if (sg.ruby) { per.push(toHira(sg.ruby)); for (let k = 1; k < sg.text.length; k++) per.push(null); }
+      else for (const ch of sg.text) per.push(toHira(ch));
+    }
+    if (per.length !== src.length) ok = false;
+    let at = 0;
+    return blocks.map((b) => {
+      const pos = src.indexOf(b.text, at);
+      if (pos < 0) return { ...b };
+      at = pos + b.text.length;
+      if (!ok) return { ...b };
+      const piece = per.slice(pos, pos + b.text.length);
+      if (piece[0] === null || per[pos + b.text.length] === null) return { ...b };   // 切在詞中間
+      const reading = piece.filter(x => x !== null).join('');
+      return reading && reading !== toHira(b.text) ? { ...b, reading } : { ...b };
+    });
+  }
+
+  // 一行的分數：每格 10 分（手打 20 分、四選一 5 分），重試後答對減半，看答案 0 分；在這段還在播的時候答對（搶答）每格再加 5 分
+  // typed：true／'type'＝手打，'choice'＝四選一，其他＝點方塊
+  function linePoints(n, how, typed, early) {
+    if (how === 'shown' || !n) return 0;
+    const per = typed === 'choice' ? 5 : typed === true || typed === 'type' ? 20 : 10;
+    return (how === 'ok' ? n * per : Math.round(n * per / 2)) + (how === 'ok' && early ? n * 5 : 0);
+  }
+
+  // ---- 四選一 ----
+  // 聽起來很像的假名（清濁音、半濁音、長短音、促音、拗音大小）：拿來做「聽力陷阱」選項
+  const SWAP = [
+    'かが', 'きぎ', 'くぐ', 'けげ', 'こご', 'さざ', 'しじ', 'すず', 'せぜ', 'そぞ', 'たど', 'てで', 'とど', 'ちじ', 'つず',
+    'はばぱ', 'ひびぴ', 'ふぶぷ', 'へべぺ', 'ほぼぽ', 'やゃ', 'ゆゅ', 'よょ', 'つっ', 'おう', 'えい', 'カガ', 'キギ', 'クグ', 'ケゲ', 'コゴ',
+    'サザ', 'シジ', 'スズ', 'タダ', 'テデ', 'トド', 'ハバパ', 'ヒビピ', 'フブプ', 'ヘベペ', 'ホボポ', 'ツッ', 'ヤャ', 'ユュ', 'ヨョ',
+  ];
+  const SWAP_OF = new Map();
+  for (const g of SWAP) for (const c of g) SWAP_OF.set(c, (SWAP_OF.get(c) || '') + g.replace(c, ''));
+  // 改一個字、拿掉／加上長音或促音，產生發音很接近但不一樣的寫法
+  function soundAlikes(text) {
+    const s = String(text || ''), out = new Set();
+    const ch = [...s];
+    ch.forEach((c, i) => {
+      for (const d of SWAP_OF.get(c) || '') out.add(ch.slice(0, i).join('') + d + ch.slice(i + 1).join(''));
+      if ((c === 'っ' || c === 'ッ' || c === 'ー' || c === 'う') && ch.length > 2) out.add(ch.slice(0, i).join('') + ch.slice(i + 1).join(''));
+    });
+    if (/^[ぁ-ゖ]+$/.test(s) && ch.length >= 2 && !/[っー]/.test(s)) out.add(ch.slice(0, -1).join('') + 'っ' + ch[ch.length - 1]);
+    out.delete(s);
+    return [...out].filter(x => /^[\s\S]+$/.test(x) && !/^[ぁぃぅぇぉゃゅょっァィゥェォャュョッー]/.test(x));
+  }
+  const hasKanji = (s) => /[一-鿿々]/.test(s);
+  const kind = (s) => (hasKanji(s) ? 'k' : /^[ァ-ヺー]+$/.test(s) ? 'K' : /^[ぁ-ゖー]+$/.test(s) ? 'h' : 'x');
+  // 正確答案＋3 個錯的選項（打亂順序）。others：這首歌其他方塊的文字（優先挑字數和寫法接近的）
+  function choicesFor(answer, others, rnd = Math.random) {
+    const ok = norm(answer);
+    const seen = new Set([ok]);
+    const take = (arr, n) => {
+      const got = [];
+      for (const x of arr) {
+        if (got.length >= n) break;
+        const k = norm(x);
+        if (!k || seen.has(k)) continue;
+        seen.add(k); got.push(x);
+      }
+      return got;
+    };
+    // 1～2 個聽起來很像的（只有假名的詞，或漢字後面有送假名的詞才做得出來）
+    const alike = take(shuffle(soundAlikes(answer), rnd), hasKanji(answer) ? 1 : 2);
+    const len = [...answer].length, kd = kind(answer);
+    const pool = shuffle([...new Set(others || [])], rnd)
+      .map(x => ({ x, d: Math.abs([...x].length - len) + (kind(x) === kd ? 0 : 2) }))
+      .sort((a, b) => a.d - b.d).map(o => o.x);
+    let wrong = [...alike, ...take(pool, 3 - alike.length)];
+    if (wrong.length < 3) wrong = wrong.concat(take(shuffle(soundAlikes(answer), rnd), 3 - wrong.length));
+    // 還是不夠（整首歌只有很少的字）：用常見的助詞、短詞補
+    if (wrong.length < 3) wrong = wrong.concat(take(shuffle(['の', 'に', 'を', 'が', 'で', 'と', 'も', 'から', 'まで', 'だけ', 'より', 'こそ'], rnd), 3 - wrong.length));
+    return shuffle([answer, ...wrong.slice(0, 3)], rnd);
+  }
+
+  const api = { split, shuffle, check, mergeOkurigana, pickBlanks, norm, typedOk, attachReadings, linePoints, soundAlikes, choicesFor };
   if (typeof module !== 'undefined') module.exports = api; else root.Dictation = api;
 })(this);

@@ -95,6 +95,8 @@ $('#jlptSub').onchange = (e) => { jlptSub = e.target.checked; store.set('jlptSub
 $('#jlptMode').onchange = (e) => { jlptMode = e.target.value; store.set('jlpt', jlptMode); jlptCache.clear(); repaintLyrics(); };
 paintJlptSet();
 App.jlptChars = jlptChars;
+App.ensureJlpt = ensureJlpt;     // learn.js（熟悉度依 JLPT 自動算已會、歌曲難度）要用
+App.jlptOfToken = jlptOfToken;
 if (jlptOn || jlptSub) ensureJlpt();
 else setTimeout(() => (window.requestIdleCallback || setTimeout)(() => ensureJlpt()), 4000);
 
@@ -378,6 +380,7 @@ function songScore(id, dt) {
 }
 const libName = (s, id) => (s ? (s.info && s.info.track ? `${s.info.track}${s.info.artist ? ' / ' + s.info.artist : ''}` : s.title) : id);
 
+App.renderPlist = () => renderPlist();
 function renderPlist() {
   flushStats();
   const d = plData(), lib = store.peek('library', {});
@@ -412,6 +415,7 @@ function renderPlist() {
     info2.textContent = [
       sc.n ? `聽寫 ${sc.n}${sc.total ? '/' + sc.total : ''} 行・一次對 ${sc.rate}%` : '還沒聽寫',
       listen ? `聽了 ${listen >= 3600 ? (listen / 3600).toFixed(1) + ' 小時' : Math.round(listen / 60) + ' 分'}` : '',
+      typeof App.songLevelText === 'function' ? App.songLevelText(id) : '',
     ].filter(Boolean).join('　');
     const bar = document.createElement('i'); bar.className = 'plbar';
     if (sc.n && sc.total) bar.style.setProperty('--p', Math.min(100, sc.n / sc.total * 100) + '%');
@@ -588,9 +592,10 @@ $('#bkLoad').onclick = (e) => { e.target.blur(); $('#bkFile').click(); };
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 // 只還原這個程式自己的資料（其他 key 一律略過，避免備份檔被改過塞進奇怪的東西）
 const BK_KEYS = new Set([
-  'library', 'vocab', 'stats', 'playlists', 'progress', 'aiSpend', 'aiDict', 'aiGram', 'lastAnki', 'lastBackup',
+  'library', 'vocab', 'stats', 'playlists', 'progress', 'aiSpend', 'aiDict', 'aiGram', 'aiExplain', 'lastAnki', 'lastBackup',
   'speed', 'sing', 'furi', 'look', 'big', 'subPos', 'subXY', 'trans', 'dictZh', 'dictAi', 'jlptOn', 'jlptSub', 'jlpt',
   'studySub', 'plAuto', 'plShuffle', 'theme',
+  'dLevel', 'dInput', 'dictBest', 'wordStatus', 'songLevel', 'famOn', 'famSub', 'famAuto', 'romaji', 'roWhere', 'autoPause',
 ]);
 const BK_PREFIX = ['zh:', 'zhsrc:', 'zhlrc:', 'zhai:', 'furiFix:', 'dict:'];
 const bkAllowed = (k) => BK_KEYS.has(k) || BK_PREFIX.some(p => k.startsWith(p) && k.length > p.length && k.length < 80);

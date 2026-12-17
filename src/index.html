@@ -72,6 +72,10 @@
           <option value="hide">隱藏歌詞</option>
         </select>
       </span>
+      <span class="grp">
+        <button id="autoPause" title="每唱完一行自動暫停，按空白鍵繼續、R 重聽這行（精聽用）" aria-pressed="false">每行暫停：關</button>
+        <b id="apState" class="abstate" aria-live="polite"></b>
+      </span>
       <button id="transBtn" title="把整首歌詞翻成中文（AI 翻譯；沒設定 AI 金鑰時用 Google 翻譯）">中文翻譯：關</button>
     </div>
     <dl id="songInfo" hidden></dl>
@@ -87,6 +91,7 @@
 
     <div id="view" class="panel active">
       <p id="trSrcView"></p>
+      <p id="songLevel" hidden></p>
       <ol id="lyrics" aria-label="歌詞"></ol>
       <button id="backToNow" hidden>↓ 回到目前唱到的這行</button>
       <p id="emptyMsg" class="muted">還沒有歌詞。到「找歌詞」搜尋，或到「設定 → 編輯／貼上歌詞」自己貼。</p>
@@ -165,6 +170,10 @@
       <div class="setrow">
         <label class="sw"><input type="checkbox" id="setDictAi"> 查字典時用 AI 依照歌詞校驗</label>
         <span class="muted hint">AI 會看這句歌詞，確認讀音、原形和在這句裡的意思，並指出字典哪裡不對。每查一次約幾秒、花費很少（要先填 AI 金鑰）。</span>
+      </div>
+      <div class="setrow">
+        <label class="sw"><input type="checkbox" id="setTitleAi"> 找歌詞時用 AI 從影片標題認出歌名和歌手</label>
+        <span class="muted hint">影片標題很長（有 MV、動畫名、中日字幕、翻唱等字）時，先請 AI 分出歌名和歌手、丟掉沒用的字，再去找歌詞；同一個標題只問一次。約多等 2～5 秒、花費很少（要先填 AI 金鑰，沒填就照原本的規則拆標題）。</span>
       </div>
 
       <h4>AI 翻譯服務 <span id="aiState" class="muted"></span></h4>
@@ -253,6 +262,30 @@
         <span id="furiState" class="muted"></span>
       </div>
       <div class="setrow">
+        <span class="lbl">羅馬拼音</span>
+        <label class="sw"><input type="checkbox" id="roOn"> 顯示羅馬拼音</label>
+        <select id="roWhere" title="羅馬拼音顯示在哪裡">
+          <option value="both">字幕和歌詞串</option>
+          <option value="sub">只在字幕</option>
+          <option value="list">只在歌詞串</option>
+        </select>
+        <span class="muted hint">每行歌詞下面多一行羅馬字（例如 kimi no namae o yondeita），長音照假名寫（toukyou），助詞「は／へ／を」寫成 wa／e／o。讀音是自動斷詞判斷的，偶爾會錯；點振假名改過的讀音也會套用。</span>
+      </div>
+      <div class="setrow">
+        <span class="lbl">單字熟悉度</span>
+        <label class="sw"><input type="checkbox" id="famOn"> 在右邊歌詞串標示不會／學習中的字</label>
+        <label class="sw"><input type="checkbox" id="famSub"> 影片字幕也標示</label>
+        <select id="famAuto" title="哪些字直接當作已經會了">
+          <option value="off">全部要自己標</option>
+          <option value="5">N5 的字當作已會</option>
+          <option value="4">N5～N4 的字當作已會</option>
+          <option value="3">N5～N3 的字當作已會</option>
+        </select>
+        <span class="famlegend"><span class="fam-u">不會</span><span class="fam-l">學習中</span></span>
+        <button id="famClear" title="清除自己標的「已會／學習中／不會」">清除自己標的熟悉度</button>
+        <span class="muted hint">在歌詞上按右鍵查字典，可以把字標成「不會／學習中／已會」。加進單字本的字自動算「學習中」，複習到間隔 21 天以上算「已會」。歌詞分頁上方會顯示這首歌的難度和生字數，學習 → 歌單也會列出每首歌的難度。</span>
+      </div>
+      <div class="setrow">
         <span class="lbl">JLPT 等級</span>
         <label class="sw"><input type="checkbox" id="jlptOn"> 在右邊歌詞串標示等級顏色</label>
         <label class="sw" title="影片下方／疊在影片上的字幕（含全螢幕）"><input type="checkbox" id="jlptSub"> 影片字幕也標示</label>
@@ -338,20 +371,39 @@
             <option value="word">以「詞」切塊</option>
             <option value="char">一個字一塊</option>
           </select>
+          <select id="dLevel" title="難度：每行要填幾個空格（其他的直接顯示）" aria-label="聽寫難度">
+            <option value="1">整行（專家）</option>
+            <option value="0.5">挖空一半（進階）</option>
+            <option value="0.25">挖空 25%（中級）</option>
+            <option value="0.1">挖空 10%（初級）</option>
+          </select>
+          <select id="dInput" title="作答方式" aria-label="作答方式">
+            <option value="blocks">點方塊</option>
+            <option value="type">自己打字</option>
+            <option value="choice">選擇題（四選一）</option>
+          </select>
           <label><input type="checkbox" id="dAuto" checked> 答對自動下一行</label>
         </div>
         <div id="dProgress"></div>
-        <p class="muted">聽這一段，把下面的方塊照順序點進空格。<kbd>R</kbd> 或 <kbd>空白鍵</kbd> 重播，
+        <p class="muted" id="dHelpBlocks">聽這一段，把下面的方塊照順序點進空格。<kbd>R</kbd> 或 <kbd>空白鍵</kbd> 重播，
           <kbd>Backspace</kbd> 拿掉最後一塊，<kbd>Enter</kbd> 對答案，<kbd>←</kbd><kbd>→</kbd> 換行。點空格裡的方塊可以放回去。</p>
+        <p class="muted" id="dHelpType" hidden>聽這一段，在空格裡打出聽到的字（漢字可以只打假名，平假名、片假名都算對）。
+          <kbd>Tab</kbd> 換下一格，<kbd>Enter</kbd> 對答案，<kbd>↑</kbd> 重播，<kbd>Esc</kbd> 離開輸入框後可用 <kbd>←</kbd><kbd>→</kbd> 換行。</p>
+        <p class="muted" id="dHelpChoice" hidden>聽這一段，替閃爍的空格從四個選項選出正確的字（也可以按 <kbd>1</kbd>～<kbd>4</kbd>）。
+          選錯的會變紅，再選一次。<kbd>R</kbd> 或 <kbd>空白鍵</kbd> 重播，<kbd>←</kbd><kbd>→</kbd> 換行。</p>
         <div id="dAnswer" class="slots"></div>
         <div id="dPool" class="pool"></div>
+        <div id="dChoices" class="choices" hidden></div>
         <div class="row">
           <button id="dReplay">▶ 重播這段 (R)</button>
           <button id="dSlow" title="切換 0.75 倍速">慢速 0.75x</button>
           <button id="dCheck" class="primary">對答案 (Enter)</button>
           <button id="dReveal">看答案</button>
+          <button id="dExplain" title="請 AI 講解答錯的單字和整句歌詞（還沒答完會先顯示答案）" disabled>AI 講解</button>
         </div>
         <div id="dResult"></div>
+        <div id="dExplainBox" hidden></div>
+        <p id="dPoints" class="dpoints"></p>
         <p id="dScore" class="muted"></p>
         <p id="dEmpty" class="muted">先載入影片、套用有時間軸的歌詞，才能聽寫。</p>
       </div>
@@ -444,6 +496,13 @@
   <div id="dpMorph" class="muted"></div>
   <div id="dpAi" hidden></div>
   <div id="dpBody"></div>
+  <div id="dpFam" class="row famrow" role="group" aria-label="這個字我…">
+    <span class="muted">這個字我：</span>
+    <span class="seg">
+      <button data-fam="unknown" title="還不會（歌詞裡會用紅色底標出來）">不會</button><button data-fam="learning" title="正在學（黃色底）">學習中</button><button data-fam="known" title="已經會了（不再標示）">已會</button>
+    </span>
+    <span id="dpFamAuto" class="muted"></span>
+  </div>
   <input id="dpNote" placeholder="自己的中文意思／筆記（可空白，會存進單字本）" spellcheck="false">
   <div class="row">
     <button id="dpAdd" class="primary">＋ 加入單字本</button>
@@ -469,11 +528,13 @@
 <script src="furigana.js"></script>
 <script src="lyricclean.js"></script>
 <script src="dictation.js"></script>
+<script src="romaji.js"></script>
 <script type="module" src="app.js"></script>
 <script src="transalign.js"></script>
 <script type="module" src="study.js"></script>
 <!-- jlpt.js 由 extra.js 需要時才載入 -->
 <script type="module" src="extra.js"></script>
+<script type="module" src="learn.js"></script>
 <script src="https://www.youtube.com/iframe_api"></script>
 </body>
 </html>
