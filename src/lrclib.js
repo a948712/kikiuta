@@ -6,12 +6,20 @@
     const artist = cleanAuthor(author);
     // 先拿掉【】[]() 裡的雜訊（MV、動畫名等）
     const t = String(title || '').replace(BRACKETS, ' ');
+    // 某一段剛好是「歌手「歌名」」（「」在那段的最後）：最可靠，直接用。
+    // 例：TVアニメ『ヤニねこ』ノンクレジットオープニング映像｜忘れらんねえよ「なんもねえ」
+    // （『』常是動畫名，不算；「」後面還有字的，例如 Aimer「鬼滅の刃」遊郭編OP，「」裡多半是作品名，也不算）
+    for (const seg of t.split(SEP)) {
+      const q = seg.replace(NOISE, ' ').trim().match(/^(.+?)\s*[「“"]([^」”"]+)[」”"]$/);
+      if (q && strip(q[1]) && strip(q[2]) && !/[『』]/.test(q[1])) return { track: strip(q[2]), artist: strip(q[1]) };
+    }
     // 歌手 - 歌名 | 其他…：有分隔符號時，第一段當歌手、第二段當歌名
     const segs = t.split(SEP).map(strip).filter(Boolean);
     if (segs.length >= 2) return { track: segs[1], artist: segs[0] };
-    // 歌手「歌名」／歌手『歌名』（日本 MV 最常見）
-    const q = t.match(/^(.*?)[「『“"]([^」』”"]+)[」』”"]/);
-    if (q && strip(q[2])) return { track: strip(q[2]), artist: strip(q[1]) || artist };
+    // 歌手「歌名」／歌手『歌名』（日本 MV 最常見）。「」優先（『』常是動畫名）；結尾有「by 歌手」就用它當歌手
+    const q = t.match(/^(.*?)[「“"]([^」”"]+)[」”"]/) || t.match(/^(.*?)『([^』]+)』/);
+    const by = t.match(/(?:^|[\s」』”"])by\s+([^「」『』]+?)\s*$/i);
+    if (q && strip(q[2])) return { track: strip(q[2]), artist: (by && strip(by[1])) || strip(q[1]) || artist };
     return { track: strip(t), artist };
   }
 
@@ -172,6 +180,42 @@
     return Object.assign(rank(all, chosen), { want: chosen, tried });
   }
 
+  // 用 AI 辨識出來的歌名、歌手搜尋。song: { track, artist, altTracks, altArtists }
+  // 「歌名＋歌手」和「只用歌名」兩種都搜，比較各找到幾筆對得上歌名的歌詞：
+  // 只用歌名找到的比較多（例如歌手名寫法跟 LRCLIB 不一樣），就改用只用歌名的結果。
+  // 回傳排序好的陣列，掛 .want、.tried、.ai = { withArtist, titleOnly, used: 'artist' | 'title' }
+  async function findAi(song, want, fetchFn) {
+    const tracks = [...new Set([song.track, ...(song.altTracks || [])].map(s => String(s || '').trim()).filter(s => norm(s)))].slice(0, 3);
+    const artists = [...new Set([song.artist, ...(song.altArtists || [])].map(s => String(s || '').trim()).filter(s => norm(s)))].slice(0, 2);
+    if (!tracks.length) return Object.assign([], { want, tried: 0, ai: null });
+    const A = [], B = [];
+    tracks.slice(0, 2).forEach((t, i) => artists.forEach((a, k) => { if (i === 0 || k === 0) A.push({ track_name: t, artist_name: a }); }));
+    if (artists[0]) A.push({ q: `${tracks[0]} ${artists[0]}` });
+    tracks.forEach((t, i) => { B.push({ track_name: t }); if (i === 0) B.push({ q: t }); });
+    const run = (jobs) => Promise.allSettled(jobs.slice(0, 6).map(p => call('search', p, fetchFn)));
+    const [ra, rb] = await Promise.all([run(A), run(B)]);
+    const collect = (settled) => {
+      const m = new Map(); let ok = 0, err = null;
+      for (const s of settled) {
+        if (s.status === 'rejected') { err = err || s.reason; continue; }
+        ok++;
+        for (const r of s.value || []) if (r && !m.has(r.id)) m.set(r.id, r);
+      }
+      return { m, ok, err };
+    };
+    const ca = collect(ra), cb = collect(rb);
+    if (!ca.ok && !cb.ok && (ca.err || cb.err)) throw ca.err || cb.err;
+    // 只算「有歌詞、歌名對得上」的筆數
+    const good = (m) => [...m.values()].filter(r => hasLyrics(r) && tracks.some(t => nameOk(r, t))).length;
+    const withArtist = good(ca.m), titleOnly = good(cb.m);
+    const used = artists.length && withArtist >= titleOnly ? 'artist' : 'title';
+    const merged = new Map(used === 'artist' ? ca.m : [...cb.m, ...ca.m]);
+    // 排序時歌手照樣拿來加分（只用歌名搜尋時，也是原唱排前面）
+    const chosen = { ...want, track: tracks[0], artist: artists[0] || '', title: want.title || '', author: want.author || '' };
+    const list = rank([...merged.values()], chosen);
+    return Object.assign(list, { want: chosen, tried: Math.min(A.length, 6) + Math.min(B.length, 6), ai: { withArtist, titleOnly, used } });
+  }
+
   function artistOk(r, { artist, title, author }) {
     const na = norm(r.artistName); if (!na) return false;
     const wa = norm(artist);
@@ -248,6 +292,6 @@
     return -1;
   }
 
-  const api = { parseTitle, candidates, strip, find, rank, pick, jaRatio, isLong };
+  const api = { parseTitle, candidates, strip, find, findAi, rank, pick, jaRatio, isLong };
   if (typeof module !== 'undefined') module.exports = api; else root.LRCLIB = api;
 })(this);

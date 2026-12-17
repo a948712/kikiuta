@@ -1,0 +1,13 @@
+# Kikiuta 網頁版：Cloudflare Workers（免費方案就夠用）
+# 部署後網址是 https://kikiuta.<你的帳號子網域>.workers.dev
+name = "kikiuta"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# Cloudflare 替 PR／其他分支建「預覽版」時（Workers Builds 會跑 npx wrangler preview）需要這一段；空的就可以。
+# 正式網址（npx wrangler deploy）不受影響。
+[previews]
