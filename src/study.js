@@ -1,40 +1,50 @@
-/* global LRC, Furigana, $, store, lines, offset, videoId, now, seek, pause, setRate, wantRate, speed, singMode,
-   tokenizer, repaintLyrics, dictActive, syncing, mode, webview, pageState, player, playerReady, info,
-   loadVideo, setLines, setOffset, setInfo, showTab */
+import {
+  wantRate, loadVideo, now, seek, pause, setRate, setLines, tick,
+  tokenizeAsync, repaintLyrics, setOffset, showTab, setInfo, dictActive, $, store,
+  confirmAsk, App, player, playerReady, videoId, lines, offset, syncing,
+  dict, speed, singMode, mode, webview, pageState, lyricSig, tokenizer,
+  tokenCache, info,
+} from './app.js';
 // 學習功能：查字典、單字本（間隔重複）、段落重複與速度、跟唱模式、學習紀錄。
 // 這個檔案在 app.js 之後載入，直接使用 app.js 裡的變數和函式。
 
-const pad2 = (n) => String(n).padStart(2, '0');
-const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-const fmtT = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
-const blurSoon = (e) => { if (e && e.target && e.target.blur) e.target.blur(); };
+export const pad2 = (n) => String(n).padStart(2, '0');
+export const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+export const fmtT = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+export const blurSoon = (e) => { if (e && e.target && e.target.blur) e.target.blur(); };
 
 // ============ 播放速度 ============
 (() => {
   const sel = $('#speed');
-  if (![...sel.options].some(o => parseFloat(o.value) === speed)) speed = 1;
+  if (![...sel.options].some(o => parseFloat(o.value) === speed)) App.setSpeed(1);
   sel.value = String(speed);
-  sel.onchange = (e) => { speed = parseFloat(e.target.value); store.set('speed', speed); setRate(wantRate()); blurSoon(e); };
-  // YouTube 換影片時會把速度重設成 1，定期拉回選好的速度
-  setInterval(() => {
+  sel.onchange = (e) => { App.setSpeed(parseFloat(e.target.value)); store.set('speed', speed); setRate(wantRate()); blurSoon(e); };
+  // YouTube 換影片時會把速度重設成 1：播放中（tick 有在跑）時每 0.7 秒檢查一次，拉回選好的速度
+  let rateAt = 0;
+  const fixRate = () => {
     const r = wantRate();
     if (mode === 'page') { if (webview && pageState.rate && Math.abs(pageState.rate - r) > 0.01) setRate(r); }
     else if (playerReady && player.getPlaybackRate && player.getPlayerState && player.getPlayerState() === 1
       && Math.abs(player.getPlaybackRate() - r) > 0.01) setRate(r);
-  }, 700);
+  };
+  App.on('tick', () => { const t = performance.now(); if (t - rateAt > 700) { rateAt = t; fixRate(); } });
+  App.on('playerState', (st) => { if (st === 1) fixRate(); });
 })();
 
 // ============ AB 段落重複 ============
-let ab = null;          // { a, b }（影片時間，秒）
-let abVid = null, abSeekAt = 0;
-let playStop = null;    // 單字卡「聽例句」：播到這個時間就暫停
+export let ab = null;          // { a, b }（影片時間，秒）
+export let abVid = null, abSeekAt = 0;
+export let playStop = null;    // 單字卡「聽例句」：播到這個時間就暫停
+// 給 extra.js 用：從 t 開始播，播到 end 就停（取代直接改全域變數）
+export function playRange(t, end) { seek(t); playStop = end; }
+App.setPlayStop = playRange;
 
-function abShow() {
+export function abShow() {
   $('#abState').textContent = !ab ? '' : ab.b === null ? `A ${fmtT(ab.a)}，到終點按 B` : `${fmtT(ab.a)} ↔ ${fmtT(ab.b)} 重複中`;
   $('#abA').classList.toggle('on', !!ab);
   $('#abB').classList.toggle('on', !!ab && ab.b !== null);
 }
-function abStart(a, b) { ab = { a: Math.max(0, a), b }; abVid = videoId; abSeekAt = performance.now(); seek(ab.a); abShow(); }
+export function abStart(a, b) { ab = { a: Math.max(0, a), b }; abVid = videoId; abSeekAt = performance.now(); seek(ab.a); abShow(); }
 $('#abA').onclick = (e) => { blurSoon(e); if (!videoId) return; ab = { a: now(), b: null }; abVid = videoId; abShow(); };
 $('#abB').onclick = (e) => {
   blurSoon(e); if (!videoId) return;
@@ -53,8 +63,8 @@ $('#abLine').onclick = (e) => {
 };
 $('#abOff').onclick = (e) => { blurSoon(e); ab = null; abShow(); };
 
-// 每個畫面更新都會被 app.js 的 tick() 呼叫
-function studyTick() {
+// 每個畫面更新都會由 app.js 的 tick() 發出 'tick' 事件
+export function studyTick() {
   if (ab && abVid !== videoId) { ab = null; abShow(); }
   if (playStop !== null && now() >= playStop) { playStop = null; pause(); }
   if (!ab || ab.b === null || dictActive() || syncing) return;
@@ -63,17 +73,17 @@ function studyTick() {
 }
 
 // ============ 跟唱模式 ============
-function applySing() {
+export function applySing() {
   $('#singMode').value = singMode;
   document.body.classList.toggle('sing-hide', singMode === 'hide');
   repaintLyrics();
 }
-$('#singMode').onchange = (e) => { singMode = e.target.value; store.set('sing', singMode); applySing(); blurSoon(e); };
+$('#singMode').onchange = (e) => { App.setSingMode(e.target.value); store.set('sing', singMode); applySing(); blurSoon(e); };
 applySing();
 
 // ============ 查字典（在歌詞上按右鍵） ============
 // 找出滑鼠指到的是這行的第幾個字（振假名不算，ruby 和「只顯示讀音」的假名當成原本的漢字）
-function walkLine(el, stopAt) {
+export function walkLine(el, stopAt) {
   let text = '', found = -1;
   (function walk(n) {
     for (const c of n.childNodes) {
@@ -93,7 +103,7 @@ function walkLine(el, stopAt) {
   })(el);
   return { text, found };
 }
-function charAtPoint(el, x, y) {
+export function charAtPoint(el, x, y) {
   const r = document.caretRangeFromPoint && document.caretRangeFromPoint(x, y);
   if (!r || !el.contains(r.startContainer)) return -1;
   let node = r.startContainer, off = r.startOffset;
@@ -104,11 +114,23 @@ function charAtPoint(el, x, y) {
     if (x >= b.left && x <= b.right && y >= b.top - 4 && y <= b.bottom + 4) off -= 1;
   }
   if (node.nodeType === 3 && off >= node.nodeValue.length && node.nodeValue.length) off = node.nodeValue.length - 1;
+  // 點在文字右邊／行尾的空白時，caretRangeFromPoint 仍會回傳最後一個字：確認滑鼠真的落在那個字上
+  if (!pointOnChar(node, off, x, y)) return -1;
   return walkLine(el, { node, off }).found;
+}
+export function pointOnChar(node, off, x, y) {
+  let rects;
+  if (node.nodeType === 3) {
+    if (!node.nodeValue.length) return false;
+    const r = document.createRange(); r.setStart(node, off); r.setEnd(node, Math.min(node.nodeValue.length, off + 1));
+    rects = r.getClientRects();
+  } else if (node.getClientRects) rects = node.getClientRects();
+  if (!rects || !rects.length) return true;   // 量不到位置（例如測試環境）就照舊
+  return [...rects].some(b => x >= b.left - 3 && x <= b.right + 3 && y >= b.top - 6 && y <= b.bottom + 6);
 }
 
 // 依位置斷詞，回傳那個詞（含原形、詞性）
-function wordAt(text, pos) {
+export function wordAt(text, pos) {
   if (pos < 0 || !text) return null;
   if (tokenizer) {
     for (const t of tokenizer.tokenize(text)) {
@@ -135,18 +157,26 @@ function wordAt(text, pos) {
   return null;
 }
 
+// 背景斷詞還沒斷過這句（例如單字卡上的例句、快取剛被清掉）：先等斷詞好再找詞，不要直接當成「沒點到詞」
+export async function wordAtAsync(text, pos) {
+  if (pos >= 0 && text && tokenizer && typeof tokenizeAsync === 'function' && !tokenCache.has(text)) {
+    try { await tokenizeAsync(text); } catch {}
+  }
+  return wordAt(text, pos);
+}
+
 // 這行歌詞在第幾行（用來記例句的時間）
-function lineOf(el) {
+export function lineOf(el) {
   const li = el.closest('#lyrics li');
   if (li) return [...li.parentElement.children].indexOf(li);
   if (el.id === 'nowLine') return LRC.indexAt(lines, now() - offset);
   return -1;
 }
 
-let popCtx = null;       // { word, line, vid, t, end, title }
-const jishoCache = new Map();
+export let popCtx = null;       // { word, line, vid, t, end, title }
+export const jishoCache = new Map();
 
-document.addEventListener('contextmenu', (e) => {
+document.addEventListener('contextmenu', async (e) => {
   const target = e.target.closest && e.target.closest('#lyrics li, #nowLine, #vLine');
   if (!target) return;
   const el = target.matches('#lyrics li') ? target.querySelector('.txt') : target;
@@ -154,15 +184,15 @@ document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   const pos = charAtPoint(el, e.clientX, e.clientY);
   const { text } = walkLine(el);
-  const w = wordAt(text, pos);
+  const w = await wordAtAsync(text, pos);
   if (!w) {   // 點在單字以外（時間、空白、標點）：講解整句文法（extra.js）
-    if (el.id !== 'vLine' && typeof openGrammar === 'function') openGrammar(lineCtx(lineOf(el)), e.clientX, e.clientY);
+    if (el.id !== 'vLine' && typeof App.openGrammar === 'function') App.openGrammar(lineCtx(lineOf(el)), e.clientX, e.clientY);
     return;
   }
   openDict(w, el.id === 'vLine' ? null : lineCtx(lineOf(el)), e.clientX, e.clientY);
 });
 
-function lineCtx(i) {
+export function lineCtx(i) {
   if (i < 0 || !lines[i]) return null;
   const next = lines.slice(i + 1).find(l => l.time !== null && l.time > (lines[i].time || 0));
   return {
@@ -174,24 +204,24 @@ function lineCtx(i) {
 }
 
 // 改讀音的小視窗裡的「查字典」
-let lastRuby = null;
+export let lastRuby = null;
 document.addEventListener('click', (e) => {
   const r = e.target.closest && e.target.closest('ruby[data-base]');
   if (r) lastRuby = r;
   const pop = $('#dictPop');
   if (!pop.hidden && !e.target.closest('#dictPop') && !e.target.closest('#feLookup')) closeDict();
 }, true);
-$('#feLookup').onclick = () => {
+$('#feLookup').onclick = async () => {
   const r = lastRuby; if (!r || !r.isConnected) return;
   const el = r.closest('.txt, #nowLine'); if (!el) return;
   const { text, found } = walkLine(el, { node: r, off: 0 });
-  const w = wordAt(text, found) || { surface: r.dataset.base, basic: r.dataset.base, reading: r.dataset.orig || '' };
+  const w = (await wordAtAsync(text, found)) || { surface: r.dataset.base, basic: r.dataset.base, reading: r.dataset.orig || '' };
   const b = r.getBoundingClientRect();
   $('#feCancel').click();
   openDict(w, lineCtx(lineOf(el)), b.left + b.width / 2, b.bottom);
 };
 
-const POS_ZH = [
+export const POS_ZH = [
   ['Noun', '名詞'], ['Godan verb', '五段動詞'], ['Ichidan verb', '一段動詞'], ['Suru verb', 'する動詞'],
   ['Kuru verb', 'くる動詞'], ['Transitive verb', '他動詞'], ['Intransitive verb', '自動詞'],
   ['I-adjective', 'い形容詞'], ['Na-adjective', 'な形容詞'], ['No-adjective', '可接「の」'],
@@ -200,10 +230,11 @@ const POS_ZH = [
   ['Interjection', '感嘆詞'], ['Suffix', '接尾詞'], ['Prefix', '接頭詞'], ['Counter', '量詞'], ['Numeric', '數詞'],
   ['Place', '地名'], ['Wikipedia definition', '維基百科'], ['Auxiliary', '補助'],
 ];
-const posZh = (p) => { const m = POS_ZH.find(([en]) => p.startsWith(en)); return m ? m[1] : p; };
+export const posZh = (p) => { const m = POS_ZH.find(([en]) => p.startsWith(en)); return m ? m[1] : p; };
 
-function openDict(w, ctx, x, y) {
+export function openDict(w, ctx, x, y) {
   const pop = $('#dictPop');
+  if (popCtx && popCtx.aiAbort) popCtx.aiAbort.abort();   // 換查別的字：上一個字的 AI 校驗停掉
   popCtx = { ...(ctx || {}), word: w };
   $('#dpWord').textContent = w.basic;
   $('#dpRead').textContent = w.reading && w.basic === w.surface ? w.reading : '';
@@ -212,8 +243,8 @@ function openDict(w, ctx, x, y) {
   if (w.pos) morph.push(`詞性：${w.pos}${w.detail ? '（' + w.detail + '）' : ''}`);
   if (w.form) morph.push(`活用：${w.form}`);
   $('#dpMorph').textContent = morph.join('　');
-  $('#dpNote').value = (store.get('vocab', {})[w.basic] || {}).note || '';
-  setAddBtn();
+  $('#dpNote').value = '';
+  setAddBtn();   // 也會把這張卡（真正的卡片鍵）的筆記填進筆記欄
   $('#dpBody').innerHTML = '<p class="muted">查詢中…</p>';
   pop.hidden = false;
   const W = pop.offsetWidth, H = pop.offsetHeight;
@@ -223,23 +254,28 @@ function openDict(w, ctx, x, y) {
   const show = (res) => { if (popCtx && popCtx.word === w) { Object.assign(popCtx, res); renderDict(res); setAddBtn(); } };
   $('#dpAi').hidden = true;
   lookupAll(w, show).then((res) => { show(res); aiCheckDict(w); });   // 先顯示字典，英文解釋的中文翻譯好了再補上，最後 AI 校驗
+  App.emit('dictOpen', w);
 }
-function closeDict() { $('#dictPop').hidden = true; popCtx = null; }
+export function closeDict() {
+  if (popCtx && popCtx.aiAbort) popCtx.aiAbort.abort();   // 視窗關了：AI 校驗不用再跑（不再計費）
+  $('#dictPop').hidden = true; popCtx = null;
+}
 
 // ---- 字典資料 ----
 // Jisho（日英，JMdict）＋ Google 翻譯的辭典結果（日→繁中）；英文解釋也翻成中文。
-const zhCache = new Map();
-async function getJSON(url) {
-  const res = await fetch(url);
+export const zhCache = new Map();
+export const API_HEADERS = { 'X-App': 'lyrics-player' };   // 本機 API 會檢查這個標頭，擋掉其他網頁借用
+export async function getJSON(url) {
+  const res = await fetch(url, { headers: API_HEADERS });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   return res.json();
 }
-async function fetchJisho(word) {
+export async function fetchJisho(word) {
   if (jishoCache.has(word)) return jishoCache.get(word);
   try {
     const j = await getJSON('/jisho?keyword=' + encodeURIComponent(word));
     const data = (j.data || []).slice(0, 6);
-    if (jishoCache.size > 500) jishoCache.clear();
+    App.trimCache(jishoCache, 500);
     jishoCache.set(word, data);
     return data;
   } catch (err) {
@@ -247,44 +283,59 @@ async function fetchJisho(word) {
   }
 }
 // 回傳 { text: 整體翻譯, dict: [{ pos, terms:[…] }] }；sl='en' 時翻英文
-async function fetchZh(text, sl = 'ja') {
+// Google 翻譯的非官方介面太密集會被限流（429）：全程式同時最多 2 個請求；被限流就暫停一段時間
+export let zhActive = 0, zhPauseUntil = 0;
+export const zhWaiters = [];
+// 名額直接交給排隊的人（不先減再加），中間插進來的請求才不會讓同時數量超過 2
+export async function zhSlot() {
+  if (zhActive >= 2) await new Promise(r => zhWaiters.push(r));
+  else zhActive++;
+  const wait = zhPauseUntil - Date.now();
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+}
+export function zhRelease() { const n = zhWaiters.shift(); if (n) n(); else zhActive--; }
+export async function fetchZh(text, sl = 'ja') {
   const key = sl + '|' + text;
   if (zhCache.has(key)) return zhCache.get(key);
+  await zhSlot();
   try {
-    const d = await getJSON(`/zh?sl=${sl}&q=${encodeURIComponent(text)}`);
+    const res = await fetch(`/zh?sl=${sl}&q=${encodeURIComponent(text)}`, { headers: API_HEADERS });
+    if (res.status === 429) { zhPauseUntil = Date.now() + 60 * 1000; App.toast('Google 翻譯暫時限制使用次數，1 分鐘後再繼續。'); throw new Error('429'); }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
     const out = {
       text: Array.isArray(d && d[0]) ? d[0].map(x => (x && x[0]) || '').join('') : '',
       dict: Array.isArray(d && d[1]) ? d[1].filter(e => Array.isArray(e) && Array.isArray(e[1]))
         .map(e => ({ pos: String(e[0] || ''), terms: e[1].slice(0, 6) })) : [],
     };
-    if (zhCache.size > 500) zhCache.clear();
+    if (zhCache.size > 500) zhCache.delete(zhCache.keys().next().value);
     zhCache.set(key, out);
     return out;
   } catch {
     return null;
-  }
+  } finally { zhRelease(); }
 }
 
-const hira = (s) => Furigana.toHira(s || '');
+export const hira = (s) => Furigana.toHira(s || '');
 // Jisho 的結果裡，字形或讀音完全相同的排前面（避免「踊れる」跑出「踊らされる」）
-function exactFirst(data, word) {
+export function exactFirst(data, word) {
   if (!Array.isArray(data)) return data;
   const hit = (e) => (e.japanese || []).some(j => j.word === word || (!j.word && hira(j.reading) === hira(word)) || (j.reading && hira(j.reading) === hira(word) && !/[一-鿿]/.test(word)));
   return [...data.filter(hit), ...data.filter(e => !hit(e))];
 }
-const hasExact = (data, word) => Array.isArray(data) && data.length && exactFirst(data, word)[0] !== undefined
+export const hasExact = (data, word) => Array.isArray(data) && data.length && exactFirst(data, word)[0] !== undefined
   && (exactFirst(data, word)[0].japanese || []).some(j => j.word === word || hira(j.reading) === hira(word));
 
 // 可能形（踊れる、書ける）→ 原本的五段動詞（踊る、書く）
-const E2U = { え: 'う', け: 'く', げ: 'ぐ', せ: 'す', て: 'つ', ね: 'ぬ', べ: 'ぶ', め: 'む', れ: 'る' };
-function potentialBase(w) {
+export const E2U = { え: 'う', け: 'く', げ: 'ぐ', せ: 'す', て: 'つ', ね: 'ぬ', べ: 'ぶ', め: 'む', れ: 'る' };
+export function potentialBase(w) {
   if (w.pos !== '動詞' || !/[えけげせてねべめれ]る$/.test(w.basic)) return null;
   const b = w.basic;
   return b.slice(0, -2) + E2U[b.slice(-2, -1)];
 }
 
-let dictZh = store.get('dictZh', true);   // 設定：字典顯示中文（Google 翻譯）
-async function lookupAll(w, onBase) {
+export let dictZh = store.get('dictZh', true);   // 設定：字典顯示中文（Google 翻譯）
+export async function lookupAll(w, onBase) {
   let word = w.basic, note = '';
   const useZh = dictZh;
   let [jisho, zh] = await Promise.all([fetchJisho(word), useZh ? fetchZh(word) : null]);
@@ -314,9 +365,9 @@ async function lookupAll(w, onBase) {
   return { jisho, zh, zhSenses, lookWord: word, note, pending: false };
 }
 
-function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+export function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 
-function renderDict(res) {
+export function renderDict(res) {
   const body = $('#dpBody'); body.innerHTML = '';
   const { jisho, zh, zhSenses, note, lookWord } = res;
   if (note) body.appendChild(el('p', 'dpnote', note));
@@ -372,7 +423,7 @@ function renderDict(res) {
   markBest();
 }
 
-function meaningOf(res) {
+export function meaningOf(res) {
   if (!res) return '';
   if (res.ai && res.ai.meaning) return res.ai.meaning;
   if (res.zh && res.zh.dict && res.zh.dict.length) return res.zh.dict.slice(0, 2).map(d => d.terms.slice(0, 4).join('、')).join('；');
@@ -381,29 +432,46 @@ function meaningOf(res) {
   const zs = res.zhSenses;
   return (data[0].senses || []).slice(0, 3).map((s, k) => (zs && zs['0:' + k]) || (s.english_definitions || []).join('; ')).join(' / ');
 }
-function setAddBtn() {
+// 字典視窗對應到單字本的哪張卡：從單字本點開的就是那張；否則依原形＋讀音算（可能形存成原形、同形異音加【讀音】）
+export function popCardKey(voc) {
+  if (popCtx.cardKey && voc[popCtx.cardKey]) return popCtx.cardKey;
+  return vocabKeyFor(voc, popCtx.lookWord || popCtx.word.basic, readingFor(popCtx));
+}
+export function setAddBtn() {
   if (!popCtx) return;
-  const has = !!store.get('vocab', {})[popCtx.lookWord || popCtx.word.basic];
-  $('#dpAdd').textContent = has ? '✓ 已在單字本（更新筆記）' : '＋ 加入單字本';
+  const voc = store.peek('vocab', {});
+  const key = popCardKey(voc);
+  $('#dpAdd').textContent = voc[key] ? '✓ 已在單字本（更新筆記）' : '＋ 加入單字本';
+  // 筆記欄顯示「這張卡」的筆記（查字典結果回來後卡片鍵可能會變）；使用者已經在打字就不要蓋掉
+  if (!popCtx.noteTouched && popCtx.noteKey !== key) {
+    popCtx.noteKey = key;
+    $('#dpNote').value = (voc[key] && voc[key].note) || '';
+  }
 }
 $('#dpClose').onclick = () => closeDict();
 $('#dpJisho').onclick = () => { if (popCtx) window.open('https://jisho.org/search/' + encodeURIComponent(popCtx.word.basic)); };
 $('#dpWeblio').onclick = () => { if (popCtx) window.open('https://cjjc.weblio.jp/content/' + encodeURIComponent(popCtx.lookWord || popCtx.word.basic)); };
 $('#dpNote').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') $('#dpAdd').click(); if (e.key === 'Escape') closeDict(); };
+$('#dpNote').oninput = () => { if (popCtx) popCtx.noteTouched = true; };
 $('#dpAdd').onclick = () => {
   if (!popCtx) return;
   const w = popCtx.word, data = popCtx.jisho;
   const voc = store.get('vocab', {});
-  const key = popCtx.lookWord || w.basic;   // 可能形會存成原形（踊れる → 踊る）
+  const base = popCtx.lookWord || w.basic;   // 可能形會存成原形（踊れる → 踊る）
+  const key = popCardKey(voc);
   const old = voc[key];
   const jp = Array.isArray(data) && data[0] ? (data[0].japanese || []).find(j => j.word === popCtx.lookWord) || {} : {};
   const card = old ? { ...old } : {
-    w: key, added: Date.now(), due: Date.now(), ivl: 0, ease: 2.5, reps: 0, lapses: 0,
+    w: base, added: Date.now(), due: Date.now(), ivl: 0, ease: 2.5, reps: 0, lapses: 0,
   };
+  if (key !== base) card.k = key;
   card.r = card.r || jp.reading || (key === w.surface ? w.reading : '') || '';
   card.m = old && /[一-鿿]/.test(old.m || '') ? old.m : (meaningOf(popCtx) || card.m || '');
   card.pos = card.pos || w.pos || '';
-  card.note = $('#dpNote').value.trim();
+  // 沒動過筆記欄就保留原本的筆記（不要因為筆記欄沒顯示到而清空）
+  card.note = popCtx.noteTouched || !old ? $('#dpNote').value.trim() : (old.note || '');
+  popCtx.noteKey = key; popCtx.noteTouched = false;
+  card.upd = Date.now();
   if (!card.line && popCtx.line) Object.assign(card, { line: popCtx.line, vid: popCtx.vid, t: popCtx.t, end: popCtx.end, title: popCtx.title });
   voc[key] = card;
   store.set('vocab', voc);
@@ -417,15 +485,56 @@ document.addEventListener('keydown', (e) => {
 }, true);
 
 // ============ 單字本＋間隔重複 ============
-const DAY = 864e5;
-const vocabAll = () => store.get('vocab', {});
-function dueCards() {
+export const DAY = 864e5;
+// 單字本搜尋：不分英文大小寫（extra.js 匯出 Anki 也用）
+export function cardMatches(c, q) {
+  const k = String(q || '').toLowerCase();
+  return [c.w, c.r, c.m, c.note, c.line, c.title].some(v => v && String(v).toLowerCase().includes(k));
+}
+// 在例句裡找單字的位置：單字本存的是原形（踊る），歌詞裡常是活用形（踊っている），
+// 找不到原形時改找詞幹（去掉詞尾的假名），回傳 { k, len }，找不到回 null
+export function locateWord(line, w) {
+  if (!line || !w) return null;
+  let k = line.indexOf(w);
+  if (k >= 0) return { k, len: w.length };
+  const kh = Furigana.toHira(w), lh = Furigana.toHira(line);
+  if (kh !== w && (k = lh.indexOf(kh)) >= 0) return { k, len: w.length };
+  for (let n = w.length - 1; n >= 1; n--) {
+    const stem = w.slice(0, n);
+    if (!/[一-鿿々]/.test(stem) && stem.length < 2) break;   // 只剩一個假名太容易認錯
+    k = line.indexOf(stem);
+    if (k < 0) continue;
+    let len = stem.length;
+    // 詞幹後面接著的平假名（活用語尾）一起標起來，最多 4 個字
+    while (len < stem.length + 4 && k + len < line.length && /[ぁ-ゖ]/.test(line[k + len])) len++;
+    return { k, len };
+  }
+  return null;
+}
+export const vocabAll = () => store.get('vocab', {});
+// 單字本的鍵：通常就是原形（c.w）；同形異音（今日 きょう／こんにち）第二個以後存成「原形【讀音】」，鍵記在 c.k
+export const cardKey = (c) => c.k || c.w;
+// 這個字典小視窗裡的詞，讀音是什麼（Jisho 的讀音優先）
+export function readingFor(ctx) {
+  const base = ctx.lookWord || ctx.word.basic, data = ctx.jisho;
+  const jp = Array.isArray(data) && data[0] ? (data[0].japanese || []).find(j => j.word === ctx.lookWord) || {} : {};
+  return jp.reading || (base === ctx.word.surface ? ctx.word.reading : '') || '';
+}
+export function vocabKeyFor(voc, base, reading) {
+  // 這個讀音已經有自己的卡（例如「辛い【つらい】」）：用那張，不要因為原形那張被刪了又建一張重複的
+  const rk = reading ? `${base}【${Furigana.toHira(reading)}】` : '';
+  if (rk && voc[rk]) return rk;
+  const old = voc[base];
+  if (!old || !reading || !old.r || Furigana.toHira(old.r) === Furigana.toHira(reading)) return base;
+  return `${base}【${Furigana.toHira(reading)}】`;
+}
+export function dueCards() {
   const t = Date.now();
   return Object.values(vocabAll()).filter(c => c.due <= t).sort((a, b) => a.due - b.due);
 }
-function updateDueBadge() {
+export function updateDueBadge() {
   const n = dueCards().length;
-  $('#vocabTab').textContent = n ? `📚 單字本 (${n})` : '📚 單字本';
+  $('#vocabTab').textContent = n ? `單字本 (${n})` : '單字本';
   $('#studyTab').textContent = n ? `學習 (${n})` : '學習';
   $('#studyTab').title = n ? `聽寫、單字本、學習紀錄｜有 ${n} 個單字該複習了` : '聽寫、單字本、學習紀錄';
 }
@@ -433,12 +542,13 @@ setInterval(updateDueBadge, 30000);
 updateDueBadge();
 
 // 依回答排下次複習（簡化版 SM-2）：1 忘記 2 有點難 3 記得 4 很簡單
-function schedule(c, g) {
+export function schedule(c, g) {
   c = { ...c };
   if (g === 1) {
     c.lapses = (c.lapses || 0) + 1; c.reps = 0; c.ivl = 0;
     c.ease = Math.max(1.3, (c.ease || 2.5) - 0.2);
     c.due = Date.now() + 10 * 60 * 1000;   // 10 分鐘後再出現
+    c.upd = Date.now();
     return c;
   }
   const reps = c.reps || 0, ivl = c.ivl || 0, ease = c.ease || 2.5;
@@ -447,22 +557,23 @@ function schedule(c, g) {
   if (g === 4) { c.ivl = reps === 0 ? 4 : Math.max(ivl + 2, Math.round(ivl * ease * 1.3)); c.ease = ease + 0.15; }
   c.reps = reps + 1;
   c.due = Date.now() + c.ivl * DAY;
+  c.upd = Date.now();
   return c;
 }
-const ivlText = (c) => c.ivl ? `${c.ivl} 天` : '10 分';
+export const ivlText = (c) => c.ivl ? `${c.ivl} 天` : '10 分';
 
-function dueText(c) {
+export function dueText(c) {
   const d = c.due - Date.now();
   if (d <= 0) return '該複習了';
   if (d < DAY) return d < 3600e3 ? `${Math.ceil(d / 60000)} 分鐘後` : `${Math.round(d / 3600e3)} 小時後`;
   return `${Math.round(d / DAY)} 天後`;
 }
 
-function renderVocab() {
+export function renderVocab() {
   const voc = vocabAll();
   const all = Object.values(voc).sort((a, b) => b.added - a.added);
   const q = $('#vFilter').value.trim();
-  const list = q ? all.filter(c => [c.w, c.r, c.m, c.note, c.line].some(v => v && v.includes(q))) : all;
+  const list = q ? all.filter(c => cardMatches(c, q)) : all;
   const due = dueCards().length;
   $('#vDue').textContent = all.length ? `共 ${all.length} 個，${due ? `${due} 個該複習` : '目前沒有要複習的'}` : '';
   $('#vReview').disabled = !due;
@@ -475,10 +586,11 @@ function renderVocab() {
     const r = document.createElement('span'); r.className = 'vr'; r.textContent = c.r && c.r !== c.w ? c.r : '';
     const due2 = document.createElement('span'); due2.className = 'vdue' + (c.due <= Date.now() ? ' now' : ''); due2.textContent = dueText(c);
     const del = document.createElement('button'); del.className = 'vdel'; del.textContent = '✕'; del.title = '從單字本刪除';
-    del.onclick = (e) => {
+    del.setAttribute('aria-label', `從單字本刪除 ${c.w}`);
+    del.onclick = async (e) => {
       e.stopPropagation();
-      if (!confirm(`從單字本刪除「${c.w}」？`)) return;
-      const v = vocabAll(); delete v[c.w]; store.set('vocab', v); renderVocab(); updateDueBadge();
+      if (!await confirmAsk(`從單字本刪除「${c.w}」？`, '刪除')) return;
+      const v = vocabAll(); delete v[cardKey(c)]; store.set('vocab', v); renderVocab(); updateDueBadge();
     };
     head.append(b, r, due2, del);
     li.appendChild(head);
@@ -486,44 +598,45 @@ function renderVocab() {
     m.textContent = [c.note, c.m].filter(Boolean).join('　｜　');
     li.appendChild(m);
     if (c.line) { const l = document.createElement('div'); l.className = 'vl'; l.textContent = `「${c.line}」${c.title ? ' — ' + c.title : ''}`; li.appendChild(l); }
-    li.onclick = () => { const rc = li.getBoundingClientRect(); openDict({ surface: c.w, basic: c.w, reading: c.r }, null, rc.left + 120, rc.top + 20); };
+    li.onclick = () => { const rc = li.getBoundingClientRect(); openDict({ surface: c.w, basic: c.w, reading: c.r }, { cardKey: cardKey(c) }, rc.left + 120, rc.top + 20); };
     ol.appendChild(li);
   }
 }
 $('#vFilter').oninput = () => renderVocab();
+App.on('tabChange', (n) => { if (n === 'vocab') renderVocab(); if (n === 'stats') renderStats(); });
 $('#vFilter').onkeydown = (e) => e.stopPropagation();
 
-let review = null;    // { queue:[word], cur, back }
+export let review = null;    // { queue:[word], cur, back }
 $('#vReview').onclick = (e) => {
   blurSoon(e);
-  const q = dueCards().map(c => c.w);
+  const q = dueCards().map(cardKey);
   if (!q.length) return;
   review = { queue: q, done: 0 };
   $('#vCard').hidden = false; $('#vList').hidden = true;
   nextCard();
 };
 $('#vQuit').onclick = () => endReview();
-function endReview(msg) {
+export function endReview(msg) {
   review = null; $('#vCard').hidden = true; $('#vList').hidden = false;
   renderVocab(); updateDueBadge();
   if (msg) $('#vDue').textContent = msg;
 }
-function nextCard() {
+export function nextCard() {
   if (!review) return;
   const voc = vocabAll();
   while (review.queue.length && !voc[review.queue[0]]) review.queue.shift();
   if (!review.queue.length) return endReview(`🎉 複習完了！這次複習 ${review.done} 張。`);
   const c = voc[review.queue[0]];
-  review.cur = c.w; review.back = false;
+  review.cur = cardKey(c); review.back = false;
   $('#vLeft').textContent = `還有 ${review.queue.length} 張`;
   $('#vWord').textContent = c.w;
   const ln = $('#vLine'); ln.innerHTML = '';
   if (c.line) {
-    const k = c.line.indexOf(c.w);
-    if (k >= 0) {
-      ln.append(c.line.slice(0, k));
-      const mk = document.createElement('mark'); mk.textContent = c.w; ln.appendChild(mk);
-      ln.append(c.line.slice(k + c.w.length));
+    const hit = locateWord(c.line, c.w);
+    if (hit) {
+      ln.append(c.line.slice(0, hit.k));
+      const mk = document.createElement('mark'); mk.textContent = c.line.slice(hit.k, hit.k + hit.len); ln.appendChild(mk);
+      ln.append(c.line.slice(hit.k + hit.len));
     } else ln.textContent = c.line;
   }
   $('#vRead').textContent = c.r && c.r !== c.w ? c.r : '';
@@ -535,18 +648,18 @@ function nextCard() {
   $('#vBack').hidden = true; $('#vGrade').hidden = true; $('#vShow').hidden = false;
   $('#vPlay').hidden = !(c.line && c.vid && c.t !== null && c.t !== undefined);
 }
-function showBack() {
+export function showBack() {
   if (!review || review.back) return;
   review.back = true;
   $('#vBack').hidden = false; $('#vGrade').hidden = false; $('#vShow').hidden = true;
 }
-function grade(g) {
+export function grade(g) {
   if (!review || !review.back) return;
   const voc = vocabAll(); const c = voc[review.cur];
   review.queue.shift();
   if (c) {
-    voc[c.w] = schedule(c, g); store.set('vocab', voc);
-    if (g === 1) review.queue.push(c.w);      // 忘記的這一輪最後再考一次
+    voc[cardKey(c)] = schedule(c, g); store.set('vocab', voc);
+    if (g === 1) review.queue.push(cardKey(c));      // 忘記的這一輪最後再考一次
     logDay('reviews');
   }
   review.done++;
@@ -554,38 +667,38 @@ function grade(g) {
 }
 $('#vShow').onclick = (e) => { blurSoon(e); showBack(); };
 document.querySelectorAll('#vGrade [data-grade]').forEach(b => b.onclick = (e) => { blurSoon(e); grade(+b.dataset.grade); });
-$('#vPlay').onclick = (e) => {
+$('#vPlay').onclick = async (e) => {
   blurSoon(e);
   if (!review) return;
   const c = vocabAll()[review.cur]; if (!c || !c.vid) return;
   if (c.vid !== videoId) {
-    const s = store.get('library', {})[c.vid];
-    if (!s) { alert(`要先載入這首歌${c.title ? `（${c.title}）` : ''}才能聽例句。`); return; }
+    const s = store.peek('library', {})[c.vid];
+    if (!s) { App.toast(`要先載入這首歌${c.title ? `（${c.title}）` : ''}才能聽例句。`); return; }
+    await App.saveIfDirty();
     loadVideo(c.vid); setLines(LRC.parse(s.lrc)); setOffset(s.offset || 0);
     setInfo({ ...(s.info || {}), title: s.title, source: '歌曲清單' });
     $('#vPlay').textContent = '▶ 影片載入中，稍後再按一次';
     setTimeout(() => { $('#vPlay').textContent = '▶ 聽例句'; }, 3000);
     return;
   }
-  seek(c.t);
-  playStop = c.end || c.t + 8;
+  playRange(c.t, c.end || c.t + 8);
 };
 document.addEventListener('keydown', (e) => {
   if (!review || !$('#vocab').classList.contains('active')) return;
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) return;
   if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!review.back) showBack(); else grade(3); }
   else if (/^[1-4]$/.test(e.key)) { e.preventDefault(); if (!review.back) showBack(); else grade(+e.key); }
   else if (e.key === 'p' || e.key === 'P') { e.preventDefault(); $('#vPlay').click(); }
 });
 
 // ============ 學習紀錄 ============
-// localStorage 'stats' = { days: { 'YYYY-MM-DD': { listen 秒, dictLines, dictOk, tries, reviews, lookups, words } },
+// 存檔 'stats' = { days: { 'YYYY-MM-DD': { listen 秒, dictLines, dictOk, tries, reviews, lookups, words } },
 //                          songs: { 影片ID: { title, listen 秒, plays, lines, last } } }
-let stats = store.get('stats', { days: {}, songs: {} });
+export let stats = store.get('stats', { days: {}, songs: {} });
 stats.days = stats.days || {}; stats.songs = stats.songs || {};
-let statsDirty = false;
-const today = () => (stats.days[dayKey()] = stats.days[dayKey()] || {});
-function song() {
+export let statsDirty = false;
+export const today = () => (stats.days[dayKey()] = stats.days[dayKey()] || {});
+export function song() {
   if (!videoId) return null;
   const s = (stats.songs[videoId] = stats.songs[videoId] || { listen: 0, plays: 0 });
   const t = info.track ? `${info.track}${info.artist ? ' / ' + info.artist : ''}` : info.title;
@@ -593,49 +706,110 @@ function song() {
   s.last = Date.now();
   return s;
 }
-function logDay(k, n = 1) { const d = today(); d[k] = (d[k] || 0) + n; statsDirty = true; }
-function logTry() { logDay('tries'); const s = song(); if (s) s.tries = (s.tries || 0) + 1; }
-function logDict(v, total) {
+export function logDay(k, n = 1) { const d = today(); d[k] = (d[k] || 0) + n; statsDirty = true; }
+export function logTry() { logDay('tries'); const s = song(); if (s) s.tries = (s.tries || 0) + 1; }
+export function logDict(v, total) {
   logDay('dictLines'); if (v === 'ok') logDay('dictOk');
   const s = song(); if (s && total) s.lines = total;
 }
-function isPlaying() {
+App.logTry = logTry;
+App.logDict = logDict;
+export function isPlaying() {
   if (mode === 'page') return !!webview && !pageState.paused;
   return playerReady && player.getPlayerState && player.getPlayerState() === 1;
 }
-let playedVid = null;
+export let playedVid = null, listenAt = performance.now(), listenAcc = 0;
+// 用實際經過的時間累加（計時器在視窗縮小時可能被降速，不能假設每次剛好 1 秒）
 setInterval(() => {
+  const t = performance.now(), dt = Math.min(10, (t - listenAt) / 1000);
+  listenAt = t;
   if (!videoId || !isPlaying()) return;
-  logDay('listen');
+  listenAcc += dt;
+  const sec = Math.floor(listenAcc);
+  if (!sec) return;
+  listenAcc -= sec;
+  logDay('listen', sec);
   const s = song(); if (!s) return;
-  s.listen = (s.listen || 0) + 1;
+  s.listen = (s.listen || 0) + sec;
   if (playedVid !== videoId) { playedVid = videoId; s.plays = (s.plays || 0) + 1; }
 }, 1000);
-function flushStats() { if (statsDirty) { store.set('stats', stats); statsDirty = false; } }
-setInterval(flushStats, 5000);
+// 每首歌的紀錄不要無限長大：超過 800 首時，不在歌曲清單、又最久沒聽的先刪（每日紀錄不動）
+export const STATS_SONGS_MAX = 800;
+export function pruneStatsSongs() {
+  const ids = Object.keys(stats.songs);
+  if (ids.length <= STATS_SONGS_MAX) return;
+  const lib = store.peek('library', {});
+  const drop = ids.filter(id => !lib[id] && id !== videoId)
+    .sort((a, b) => (stats.songs[a].last || 0) - (stats.songs[b].last || 0))
+    .slice(0, ids.length - Math.round(STATS_SONGS_MAX * 0.9));
+  for (const id of drop) delete stats.songs[id];
+}
+export function flushStats() { if (statsDirty) { pruneStatsSongs(); store.set('stats', stats); statsDirty = false; } }
+// 每 30 秒寫一次就好（關程式前會再寫一次，不會少算）
+setInterval(flushStats, 30000);
 window.addEventListener('beforeunload', flushStats);
+App.on('beforeClose', flushStats);
+App.isPlaying = isPlaying;
+// 備份還原後重新讀紀錄（取代 extra.js 直接改全域變數）
+export function reloadStats() {
+  stats = store.get('stats', { days: {}, songs: {} });
+  stats.days = stats.days || {}; stats.songs = stats.songs || {};
+  statsDirty = false;
+}
 
-const mins = (sec) => sec >= 3600 ? `${(sec / 3600).toFixed(1)} 小時` : `${Math.round(sec / 60)} 分`;
-function streak() {
+export const mins = (sec) => sec >= 3600 ? `${(sec / 3600).toFixed(1)} 小時` : `${Math.round(sec / 60)} 分`;
+export function streak() {
   const active = (k) => { const d = stats.days[k]; return d && Object.values(d).some(v => v > 0); };
   const d = new Date(); let n = 0;
   if (!active(dayKey(d))) d.setDate(d.getDate() - 1);
   while (active(dayKey(d))) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
-function dictTotals() {
+// 這首歌目前歌詞的「時間|歌詞」（聽寫成績用這個當鍵）；調過時間後舊的鍵就不算，避免「已練 45/40 行」
+export const dictKeyCache = new Map();
+export function validDictLines(id) {
+  const cur = id === videoId && lines.length;
+  const s = cur ? null : store.peek('library', {})[id];
+  if (!cur && !s) return null;
+  const sig = cur ? lyricSig() + '|' + lines.map(l => l.time).join(',') : s.lrc;
+  const hit = dictKeyCache.get(id);
+  if (hit && hit.sig === sig) return hit.map;
+  const map = new Map();   // 歌詞 → [時間…]
+  for (const l of (cur ? lines : LRC.parse(s.lrc || ''))) {
+    if (l.time === null) continue;
+    if (!map.has(l.text)) map.set(l.text, []);
+    map.get(l.text).push(l.time);
+  }
+  if (dictKeyCache.size > 200) dictKeyCache.clear();
+  dictKeyCache.set(id, { sig, map });
+  return map;
+}
+export function dictKeyValid(map, key) {
+  const bar = key.indexOf('|');
+  const t = parseFloat(key.slice(0, bar)), text = key.slice(bar + 1);
+  const ts = map.get(text);
+  return !!ts && ts.some(x => Math.abs(x - t) < 0.02);   // 存檔時時間會四捨五入到 0.01 秒
+}
+export function dictTotals() {
   const out = {};
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
+  for (const k of store.keys()) {
     if (!k || !k.startsWith('dict:') || k === 'dict:') continue;
-    const m = store.get(k, {}); const r = { ok: 0, retry: 0, shown: 0 };
-    for (const v of Object.values(m)) if (r[v] !== undefined) r[v]++;
-    out[k.slice(5)] = r;
+    const id = k.slice(5);
+    const m = store.peek(k, {}); const r = { ok: 0, retry: 0, shown: 0 };
+    const valid = validDictLines(id);
+    const entries = Object.entries(m);
+    // 一行都對不上（例如舊資料格式）就全部照算，不要把紀錄算成 0
+    const useValid = valid && valid.size && entries.some(([key]) => dictKeyValid(valid, key));
+    for (const [key, v] of entries) {
+      if (useValid && !dictKeyValid(valid, key)) continue;
+      if (r[v] !== undefined) r[v]++;
+    }
+    out[id] = r;
   }
   return out;
 }
 
-function renderStats() {
+export function renderStats() {
   flushStats();
   const t = stats.days[dayKey()] || {};
   const voc = Object.values(vocabAll());
@@ -677,7 +851,7 @@ function renderStats() {
     ? `練過 ${done} 行（一次就對 ${ok}、重試後對 ${retry}、看答案 ${shown}），一次答對率 ${Math.round(ok / done * 100)}%；總共按了 ${tries} 次對答案。`
     : '還沒有聽寫紀錄。';
 
-  const lib = store.get('library', {});
+  const lib = store.peek('library', {});
   const ids = new Set([...Object.keys(stats.songs), ...Object.keys(dt)]);
   const rows = [...ids].map(id => ({ id, s: stats.songs[id] || {}, d: dt[id] }))
     .sort((a, b) => (b.s.last || 0) - (a.s.last || 0));
@@ -687,10 +861,10 @@ function renderStats() {
     const n = d ? d.ok + d.retry + d.shown : 0;
     const cells = [
       s.title || (lib[id] && lib[id].title) || id,
-      typeof progressOf === 'function' ? PROGRESS_NAME[progressOf(id)] : '',
+      typeof App.progressName === 'function' ? App.progressName(id) : '',
       s.listen ? mins(s.listen) : '—',
       s.plays ? `${s.plays} 次` : '—',
-      n ? `${n}${s.lines ? '/' + s.lines : ''} 行，一次對 ${Math.round(d.ok / n * 100)}%` : '—',
+      n ? `${s.lines ? Math.min(n, s.lines) + '/' + s.lines : n} 行，一次對 ${Math.round(d.ok / n * 100)}%` : '—',
       s.last ? new Date(s.last).toLocaleDateString() : '—',
     ];
     for (const c of cells) { const td = document.createElement('td'); td.textContent = c; tr.appendChild(td); }
@@ -698,18 +872,21 @@ function renderStats() {
   }
   if (!rows.length) tb.innerHTML = '<tr><td colspan="6" class="muted">還沒有紀錄，播一首歌就會開始記。</td></tr>';
 }
-$('#sReset').onclick = () => {
-  if (!confirm('清除聽歌時間、播放次數和每日紀錄？（聽寫成績和單字本不會刪）')) return;
-  stats = { days: {}, songs: {} }; store.set('stats', stats); statsDirty = false; renderStats();
+$('#sReset').onclick = async () => {
+  if (!await confirmAsk('清除聽歌時間、播放次數和每日紀錄？（聽寫成績和單字本不會刪）', '清除')) return;
+  // 保留每首歌的總行數（聽寫進度的分母），其他清掉
+  const songs = {};
+  for (const [id, s] of Object.entries(stats.songs || {})) if (s && s.lines) songs[id] = { lines: s.lines, title: s.title };
+  stats = { days: {}, songs }; store.set('stats', stats); statsDirty = false; renderStats();
 };
 
 
 // ============ 點單字看意思（左鍵） ============
 // 目前唱到的那一行（右邊歌詞串）和影片下方／疊在影片上的字幕：左鍵點詞就查字典。
 // 其他行點了照舊是跳到那一行；漢字上的振假名點了照舊是改讀音（小視窗裡也有查字典）。
-let downAt = null;
+export let downAt = null;
 document.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; }, true);
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
   if (e.button !== 0 || !e.target.closest) return;
   if (e.target.closest('ruby[data-base]')) return;
   const li = e.target.closest('#lyrics li.current');
@@ -717,21 +894,33 @@ document.addEventListener('click', (e) => {
   if (!el || (li && !e.target.closest('.txt'))) return;
   if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 4) return;   // 是拖動字幕，不是點
   const pos = charAtPoint(el, e.clientX, e.clientY);
-  const w = wordAt(walkLine(el).text, pos);
-  if (!w) return;
+  const text = walkLine(el).text;
+  // 跟右鍵一樣：這句還沒斷詞（剛換歌、快取被清掉）就等斷詞好再查，不要當成沒點到詞
+  if (pos < 0 || !text[pos] || /[\s\p{P}\p{S}]/u.test(text[pos])) return;
   e.stopPropagation(); e.preventDefault();
-  openDict(w, lineCtx(lineOf(el)), e.clientX, e.clientY);
+  const ctx = lineCtx(lineOf(el)), x = e.clientX, y = e.clientY;
+  const w = wordAt(text, pos) || await wordAtAsync(text, pos);
+  if (w) openDict(w, ctx, x, y);
 }, true);
 
 // ============ 整首歌詞中文翻譯（可開關） ============
-// 用 Google 翻譯（機器翻譯，僅供參考）；翻過的存在 localStorage 'zh:<影片ID>'，下次不用再翻。
-let transOn = store.get('trans', false);
-let transFor = null, transBusy = false;
-const transKey = () => 'zh:' + (videoId || '');
-function transMap() { return videoId ? store.get(transKey(), {}) : {}; }
+// 用 Google 翻譯（機器翻譯，僅供參考）；翻過的存在 'zh:<影片ID>'，下次不用再翻。
+export let transOn = store.get('trans', false);
+export let transFor = null;
+// 正在翻譯的影片（以影片為單位：上一首還在翻時換歌，新歌照樣可以開始翻）
+// AI 翻譯可能同時有好幾首在跑（A 翻到一半換 B、再換回 A）：每首各記一個工作，
+// 同一首還在翻就等同一個結果，不會再送一次付費請求；取消鍵只停目前這首，關掉翻譯就全部停。
+export let transBusyVid = null;
+export const aiJobs = new Map();   // 影片 ID → { ac: AbortController, promise }
+export const transBusyNow = () => !!videoId && (transBusyVid === videoId || aiJobs.has(videoId));
+export function paintAiCancel() { $('#trAiCancel').hidden = !(videoId && aiJobs.has(videoId)); }
+export function abortAllAi() { for (const j of aiJobs.values()) j.ac.abort(); }
+export const transKey = () => 'zh:' + (videoId || '');
+export function transMap() { return videoId ? store.get(transKey(), {}) : {}; }
 
-let transProg = '';
-function setTransBtn() {
+export let transProg = '';
+export let transGen = 0;          // 每次換翻譯來源 +1：還在跑的 Google 翻譯發現代數變了就不要再寫入
+export function setTransBtn() {
   const b = $('#transBtn');
   b.classList.toggle('on', transOn);
   b.textContent = transOn ? `中文翻譯：開${transProg ? '（' + transProg + '）' : ''}` : '中文翻譯：關';
@@ -739,19 +928,16 @@ function setTransBtn() {
   $('#setTransState').textContent = transOn && transProg ? transProg : '';
 }
 // 畫面中間跳出幾秒的提示
-function toast(msg) {
-  let t = document.getElementById('toast');
-  if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
-  t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove('show'), 3500);
-}
-function setTrans(on) {
+export const toast = (msg) => App.toast(msg);
+export function setTrans(on) {
   transOn = on; store.set('trans', on);
+  if (!on) abortAllAi();     // 關掉翻譯：正在跑的 AI 翻譯也停掉，不再花錢
   document.body.classList.toggle('trans-on', on);
   if (on) toast(aiReady() ? '已開啟整首歌詞中文翻譯：用 AI 翻譯整首歌（機器翻譯，僅供參考）。'
-    : '已開啟整首歌詞中文翻譯：還沒設定 AI 金鑰，先用 Google 機器翻譯（僅供參考）。到 ⚙設定 填金鑰可改用 AI 翻譯。');
-  transFor = null;          // 讓下面的定時檢查重新翻譯
+    : '已開啟整首歌詞中文翻譯：還沒設定 AI 金鑰，先用 Google 機器翻譯（僅供參考）。到「設定」填金鑰可改用 AI 翻譯。');
+  transFor = null;          // 重新選翻譯來源
   setTransBtn(); paintTrans(); showSrc();
+  checkTrans();
 }
 $('#transBtn').onclick = (e) => { blurSoon(e); setTrans(!transOn); };
 $('#setTrans').onchange = (e) => setTrans(e.target.checked);
@@ -764,12 +950,13 @@ document.body.classList.toggle('trans-on', transOn);
 setTransBtn();
 
 // 翻譯整首：從目前唱到的地方開始，分成小批、同時送 4 批，翻好一批就先顯示
-async function translateAll() {
-  if (transBusy || !videoId) return;
+export async function translateAll() {
+  if (!videoId || transBusyVid === videoId) return;
   const srcInfo = transSrc();
   if (!srcInfo || srcInfo.type !== 'google') return;   // 只有選了 Google 翻譯才用機器翻譯補
-  const vid = videoId, src = lines;
+  const vid = videoId, src = lines, gen = transGen;
   const map = transMap();
+  const still = () => vid === videoId && transOn && gen === transGen && (transSrc() || {}).type === 'google';
   const cur = Math.max(0, LRC.indexAt(src, now() - offset));
   const order = src.map((l, i) => i).sort((a, b) => {
     const da = a >= cur ? a - cur : (a - cur) * -3, db = b >= cur ? b - cur : (b - cur) * -3;   // 先翻後面要唱的
@@ -777,7 +964,7 @@ async function translateAll() {
   });
   const todo = [...new Set(order.map(i => (src[i].text || '').trim()).filter(t => t && !(t in map)))];
   if (!todo.length) { transProg = ''; setTransBtn(); return paintTrans(); }
-  transBusy = true;
+  transBusyVid = vid;
   const batches = []; let b = [];
   for (const t of todo) {
     const size = batches.length === 0 ? 120 : 300;       // 第一批小一點，最快出來
@@ -788,40 +975,42 @@ async function translateAll() {
   let done = 0, failed = false, next = 0;
   transProg = `翻譯中 0/${todo.length} 行`; setTransBtn(); paintTrans();
   const work = async () => {
-    while (next < batches.length && vid === videoId && transOn) {
+    while (next < batches.length && still()) {
       const batch = batches[next++];
       const r = await fetchZh(batch.join('\n'), 'ja');
       const out = r && r.text ? r.text.split('\n') : [];
       if (out.length === batch.length) batch.forEach((t, i) => { map[t] = out[i].trim(); });
       else {
         // 行數對不上：一行一行翻
-        await Promise.all(batch.map(async (t) => {
+        for (const t of batch) {     // 一行一行慢慢補，不要一次噴出幾十個請求（Google 會限流）
+          if (!still()) return;
           const r1 = await fetchZh(t, 'ja');
           if (r1 && r1.text) map[t] = r1.text.trim(); else failed = true;
-        }));
+        }
       }
       done += batch.length;
-      if (vid !== videoId) return;
+      if (!still()) return;   // 翻到一半換了影片或改用 AI／貼上的翻譯：不要蓋掉新的
       store.set('zh:' + vid, map);
       transProg = done < todo.length ? `翻譯中 ${done}/${todo.length} 行` : '';
       setTransBtn();
       if (src === lines) paintTrans();
     }
   };
-  await Promise.all([work(), work(), work(), work()]);
-  transBusy = false;
-  transProg = failed ? '部分沒翻成功' : '';
+  await Promise.all([work(), work()]);
+  if (transBusyVid === vid) transBusyVid = null;
+  if (vid !== videoId) { transFor = null; checkTrans(); return; }   // 翻到一半換了歌：替新歌重新檢查
+  transProg = failed && still() ? '部分沒翻成功' : '';
   setTransBtn();
   if (src === lines) paintTrans();
 }
 
-function paintTrans() {
+export function paintTrans() {
   const items = $('#lyrics').children;
   const map = transOn ? transMap() : {};
   for (let i = 0; i < items.length && i < lines.length; i++) {
     let z = items[i].querySelector('.zh');
     const key = (lines[i].text || '').trim();
-    const t = map[key] || (transBusy && key ? '翻譯中…' : '');
+    const t = map[key] || (transBusyNow() && key ? '翻譯中…' : '');
     if (!transOn || !t) { if (z) z.remove(); continue; }
     if (!z) { z = document.createElement('div'); z.className = 'zh'; items[i].appendChild(z); }
     z.textContent = t;
@@ -829,35 +1018,50 @@ function paintTrans() {
   }
   paintNowZh(true);
 }
-let nowZhIdx = -3;
-function paintNowZh(force) {
+export let nowZhIdx = -3, nowZhShow = null, nowZhHas = false;
+// 每格畫面都會呼叫：同一行、同樣顯示狀態就什麼都不做（翻譯更新時 paintTrans 會用 force 重畫）
+export function paintNowZh(force) {
   const nl = $('#nowLine');
   const idx = lines.length && lines[0].time !== null ? LRC.indexAt(lines, now() - offset) : -1;
   let z = nl.querySelector('.zhline');
-  if (!force && idx === nowZhIdx && (!!z === !!(transOn && idx >= 0))) return;
-  nowZhIdx = idx;
-  const t = transOn && idx >= 0 ? transMap()[(lines[idx].text || '').trim()] : '';
+  const show = transOn && idx >= 0 && !dictActive();   // 聽寫時不顯示中文，免得洩漏答案
+  if (!force && idx === nowZhIdx && show === nowZhShow && !!z === nowZhHas) return;
+  nowZhIdx = idx; nowZhShow = show; nowZhHas = false;
+  const t = show ? transMap()[(lines[idx].text || '').trim()] : '';
   if (!t) { if (z) z.remove(); return; }
   if (!z) { z = document.createElement('div'); z.className = 'zhline'; nl.appendChild(z); }
   z.textContent = t;
+  nowZhHas = true;
 }
-// 換歌、換歌詞、歌詞串重畫時重新套上翻譯
-setInterval(() => {
-  if (!transOn) return;
-  const sig = videoId + '|' + lines.length + '|' + (lines[0] ? lines[0].text : '');
-  const listOk = !lines.length || $('#lyrics').children.length !== lines.length || $('#lyrics .zh') || !Object.keys(transMap()).length;
-  if (sig !== transFor) { transFor = sig; autoTranslate(); }
-  else if (!listOk) paintTrans();
-}, 500);
-const _studyTick = studyTick;
-studyTick = function () { _studyTick(); if (transOn) paintNowZh(false); else if ($('#nowLine .zhline')) $('#nowLine .zhline').remove(); };
+// 換歌、換歌詞、歌詞串重畫時重新套上翻譯（由 app.js 的事件觸發，取代每 0.5 秒輪詢）
+export let transCheckQueued = false;
+export function checkTrans() {
+  if (transCheckQueued) return;
+  transCheckQueued = true;
+  // 等同一輪的 loadVideo＋setLines 都做完再檢查，避免拿新影片 ID 配上一首的歌詞
+  setTimeout(() => {
+    transCheckQueued = false;
+    if (!transOn) return;
+    const sig = videoId + '|' + lines.length + '|' + (lines[0] ? lines[0].text : '');
+    if (sig !== transFor) { transFor = sig; autoTranslate(); }
+    else paintTrans();
+  }, 0);
+}
+App.on('videoChange', checkTrans);
+App.on('linesChange', checkTrans);
+App.on('tick', () => {
+  studyTick();
+  if (transOn) paintNowZh(false); else if ($('#nowLine .zhline')) $('#nowLine .zhline').remove();
+});
+// 切到聽寫或離開聽寫時，馬上把字幕上的中文藏起來／放回去
+App.on('tabChange', () => { if (transOn) paintNowZh(true); });
 
 
 // ============ 翻譯來源：現成人工翻譯優先 ============
 // 'zhsrc:<影片ID>' = { type: 'lrclib'|'web'|'paste'|'google'|'ai', label, url?, hit?, total?, sig? }
 // lrclib＝歌詞本身附的中文（LRCLIB／貼上的歌詞裡日文後面帶的中文），由 app.js 的 cleanLyrics 存，另存一份在 'zhlrc:<影片ID>'
-const srcKey = () => 'zhsrc:' + (videoId || '');
-function transSrc() {
+export const srcKey = () => 'zhsrc:' + (videoId || '');
+export function transSrc() {
   const s = videoId ? store.get(srcKey(), null) : null;
   if (!s) return null;
   if (s.type === 'yt' || s.type === 'ytauto') return null;          // 「用影片的中文字幕」已拿掉，舊的當作沒有
@@ -865,14 +1069,14 @@ function transSrc() {
   return s;
 }
 // 這份歌詞本身附的中文翻譯（沒有就回 null）
-function lrcZh() {
+export function lrcZh() {
   const z = videoId ? store.get('zhlrc:' + videoId, null) : null;
   return z && z.src && z.src.sig === lyricSig() ? z : null;
 }
-let trCands = [];       // 網路翻譯候選
-let finding = false;
+export let trCands = [];       // 網路翻譯候選
+export let finding = false;
 
-function showSrc() {
+export function showSrc() {
   const s = transSrc();
   const cov = s && s.total ? `（對到 ${s.hit}/${s.total} 行）` : '';
   $('#trSrc').textContent = s ? `目前使用：${s.label}${cov}` : (videoId ? '這首歌還沒有中文翻譯。' : '');
@@ -881,28 +1085,35 @@ function showSrc() {
   $('#trClear').hidden = !s || !['web', 'paste'].includes(s.type);
   $('#trSrcView').textContent = transOn && s ? `中文翻譯來源：${s.label}${s.type === 'google' ? '' : cov}　（到「找歌詞」分頁可以換）` : '';
 }
-function setTranslation(map, src) {
+export function setTranslation(map, src) {
   if (!videoId) return;
+  transGen++;
   store.set(transKey(), map); store.set(srcKey(), src);
   showSrc(); renderCands(); paintTrans();
   if (src.type === 'google') translateAll();
 }
-const lyricTexts = () => lines.map(l => l.text || '');
-const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+export const lyricTexts = () => lines.map(l => l.text || '');
+export const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
-function searchQuery() {
-  const t = info.track || (info.title || '').replace(/【[^】]*】|\[[^\]]*\]|\([^)]*\)|（[^）]*）|official.*$|music video|mv/ig, ' ');
-  return `${t} ${info.track ? info.artist || '' : ''} 中文 歌詞 翻譯`.replace(/\s+/g, ' ').trim();
+// 沒有歌名資料時，用跟找歌詞一樣的方式從影片標題拆出歌名／歌手（不要整段亂刪：「Official髭男dism」是團名）
+export function searchQuery() {
+  let t = info.track, a = info.track ? info.artist || '' : '';
+  if (!t) {
+    const p = window.LRCLIB && LRCLIB.parseTitle ? LRCLIB.parseTitle(info.title || '', info.author || info.artist || '') : null;
+    t = (p && p.track) || (info.title || '').replace(/【[^】]*】|\[[^\]]*\]|\([^)]*\)|（[^）]*）|\bofficial\s*(music\s*)?video\b|\bmusic\s*video\b|\bM\/?V\b/ig, ' ');
+    a = (p && p.artist) || '';
+  }
+  return `${t} ${a} 中文 歌詞 翻譯`.replace(/\s+/g, ' ').trim();
 }
-async function findWeb() {
+export async function findWeb() {
   if (!videoId || !lines.length) return [];
   const vid = videoId, src = lines;
   const q = searchQuery();
   $('#trStatus').textContent = `搜尋中：${q}…`;
-  let results = [];
-  try { results = (await (await fetch('/web/search?q=' + encodeURIComponent(q))).json()).results || []; } catch { /* 沒網路 */ }
+  let results = [], why = '';
+  try { const j = await (await fetch('/web/search?q=' + encodeURIComponent(q), { headers: API_HEADERS })).json(); results = j.results || []; why = j.why || ''; } catch { /* 沒網路 */ }
   if (vid !== videoId) return [];
-  if (!results.length) { $('#trStatus').textContent = '網路上沒搜到翻譯文章（或連不到搜尋引擎）。可以自己貼上翻譯。'; trCands = []; renderCands(); return []; }
+  if (!results.length) { $('#trStatus').textContent = why ? `搜尋失敗：${why}。可以自己貼上翻譯。` : '網路上沒搜到翻譯文章（或連不到搜尋引擎）。可以自己貼上翻譯。'; trCands = []; renderCands(); return []; }
   $('#trStatus').textContent = `找到 ${results.length} 個網頁，正在比對歌詞…`;
   const texts = lyricTexts();
   const cands = [];
@@ -911,7 +1122,7 @@ async function findWeb() {
     while (next < Math.min(results.length, 10)) {
       const r = results[next++];
       try {
-        const pg = await (await fetch('/web/page?url=' + encodeURIComponent(r.url))).json();
+        const pg = await (await fetch('/web/page?url=' + encodeURIComponent(r.url), { headers: API_HEADERS })).json();
         if (!pg.lines || !pg.lines.length) continue;
         const a = TransAlign.alignPage(texts, pg.lines, { title: pg.title || r.title || '', keys: [info.track, info.artist] });
         if (a.hit) cands.push({ url: r.url, title: r.title || pg.title || r.url, host: hostOf(r.url), ...a });
@@ -928,7 +1139,7 @@ async function findWeb() {
   renderCands();
   return cands;
 }
-function renderCands() {
+export function renderCands() {
   const ol = $('#trResults'); ol.innerHTML = '';
   const cur = transSrc();
   for (const c of trCands) {
@@ -953,14 +1164,16 @@ function renderCands() {
 }
 
 // 打開翻譯時自動選來源：已選過就沿用；沒有的話用 AI 翻譯（有金鑰）→ 沒金鑰用 Google
-async function autoTranslate() {
+export async function autoTranslate() {
   if (!transOn || !videoId || !lines.length) { showSrc(); return; }
   await aiConfig();
   const s = transSrc();
   showSrc();
   if (s && s.type === 'ai') {
     const map = transMap();
-    if (lyricTexts().some(t => t.trim() && !(t.trim() in map))) translateAI(false);   // 歌詞改過，有新的行
+    const tried = aiTried[videoId] || new Set();
+    // 歌詞改過、有新的行才重翻；純符號（♪）和 AI 翻過但漏掉的行不算，避免一直重翻白花錢
+    if (!aiFailed[videoId] && lyricTexts().some(t => t.trim() && norm2(t) && !(t.trim() in map) && !tried.has(t.trim()))) translateAI(false);
     else paintTrans();
     return;
   }
@@ -975,26 +1188,28 @@ async function autoTranslate() {
 }
 
 // ============ AI 翻譯（Gemini / DeepSeek / Claude，金鑰在 ⚙設定） ============
-let aiCfg = null;
-const aiFailed = {};          // 這次開程式 AI 翻失敗的影片，不要一直重試
-const AI_NAME = { claude: 'Claude', gemini: 'Gemini', deepseek: 'DeepSeek' };
-const AI_INFO = {
+export let aiCfg = null;
+export const aiFailed = {};          // 這次開程式 AI 翻失敗的影片，不要一直重試
+export const aiTried = {};           // 影片 ID → 這次開程式已經送去 AI 翻過的行（AI 漏翻的行不要一直重送）
+export const AI_NAME = { claude: 'Claude', gemini: 'Gemini', deepseek: 'DeepSeek' };
+export const AI_INFO = {
   gemini: { ph: '貼上 AIza… 開頭的金鑰', how: '申請：到 <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> 用 Google 帳號登入 → Create API key → 複製貼上。免費額度內不用錢。<br><span class="warn">⚠ Gemini 的失敗率較高：常常伺服器忙碌、翻譯失敗。常失敗的話，建議換別的模型，或改用 DeepSeek／Claude。</span>' },
   deepseek: { ph: '貼上 sk-… 開頭的金鑰', how: '申請：到 <a href="https://platform.deepseek.com/api_keys" target="_blank">platform.deepseek.com</a> 註冊、儲值（儲值幾美元就能翻很多首）→ API keys → Create new API key → 複製貼上。' },
   claude: { ph: '貼上 sk-ant-… 開頭的金鑰', how: '申請：到 <a href="https://platform.claude.com/settings/keys" target="_blank">platform.claude.com</a> 註冊、儲值 → API Keys → Create Key → 複製貼上。' },
 };
-const MODEL_NAME = {
+export const MODEL_NAME = {
   'claude-opus-5-5': 'Opus 5.5（最準）', 'claude-sonnet-5-5': 'Sonnet 5.5（準、便宜一半）', 'claude-haiku-5-5': 'Haiku 5.5（最便宜、最快）',
   'deepseek-flash': 'DeepSeek Flash（快、便宜）', 'deepseek-v4-pro': 'DeepSeek V4 Pro（較準、較貴）',
 };
-const AUTO_NOTE = {
-  claude: '自動（先用 Opus 5.5，忙碌或額度不足就換 Sonnet、Haiku）',
+export const AUTO_NOTE = {
+  claude: '自動（整首翻譯用 Sonnet 5.5，查字典／文法用 Haiku 5.5；Opus 要自己選）',
   gemini: '自動（用最新的 Flash，忙碌或免費額度用完就換別的；Gemini 失敗率較高）',
   deepseek: '自動（先用 Flash，忙碌就換 V4 Pro）',
 };
-const USD_TWD = 32;           // 大約的匯率，只用來顯示
+// 大約的匯率，只用來顯示（主程式的 /ai/config 會給 usdTwd）
+export const usdTwd = () => (aiCfg && aiCfg.usdTwd) || 32;
 
-async function aiConfig(body) {
+export async function aiConfig(body) {
   if (aiCfg && !body) return aiCfg;
   try {
     const r = await fetch('/ai/config', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App': 'lyrics-player' }, body: JSON.stringify(body || {}) });
@@ -1003,42 +1218,43 @@ async function aiConfig(body) {
   paintAiSettings();
   return aiCfg;
 }
-const provCfg = (p) => (aiCfg && aiCfg[p]) || {};
-function aiReady() { return !!aiCfg && !!provCfg(aiCfg.provider).has; }
+export const provCfg = (p) => (aiCfg && aiCfg[p]) || {};
+export function aiReady() { return !!aiCfg && !!provCfg(aiCfg.provider).has; }
 
 // ---- 花費預估 ----
-const fmtTWD = (usd) => {
-  const t = usd * USD_TWD;
+export const fmtTWD = (usd) => {
+  const t = usd * usdTwd();
   return t < 0.01 ? '不到 NT$0.01' : `約 NT$${t < 1 ? t.toFixed(2) : t < 10 ? t.toFixed(1) : Math.round(t)}`;
 };
 // 這首歌（或一般長度的歌）大概要多少 tokens
-function songSize() {
+export function songSize() {
   const texts = [...new Set(lyricTexts().map(t => t.trim()).filter(Boolean))];
   return texts.length ? { lines: texts.length, chars: texts.join('').length, real: true } : { lines: 40, chars: 600, real: false };
 }
-function estTokens(prov, model, size) {
+export function estTokens(prov, model, size) {
   const last = aiCfg && aiCfg.last && aiCfg.last[prov];
-  if (last && last.chars > 0 && last.model === model) {
+  if (last && last.chars > 0 && last.model === model && (last.lines || 0) >= 5) {
     const k = size.chars / last.chars;
     return { inTok: Math.round(last.inTok * k), outTok: Math.round(last.outTok * k) };
   }
   const think = /opus|sonnet/.test(model) ? 2000 : /haiku/.test(model) ? 800 : prov === 'gemini' ? 1500 : 1000;
   return { inTok: Math.round(450 + size.chars * 1.2 + size.lines * 4), outTok: Math.round(size.chars * 1.1 + size.lines * 4 + think) };
 }
-function firstModel(prov) {
+export function firstModel(prov) {
   const pick = provCfg(prov).model || 'auto';
   if (pick !== 'auto') return pick;
-  return prov === 'claude' ? 'claude-opus-5-5' : prov === 'deepseek' ? 'deepseek-flash' : (aiCfg.models.gemini || [])[0];
+  return (aiCfg.auto && aiCfg.auto[prov]) || (aiCfg.models[prov] || [])[0];
 }
-function spend() { const s = store.get('aiSpend', { by: {} }); s.by = s.by || {}; return s; }
-function renderCost() {
+export function spend() { const s = store.get('aiSpend', { by: {} }); s.by = s.by || {}; return s; }
+export const escH = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export function renderCost() {
   const box = $('#aiCost');
   if (!aiCfg) { box.innerHTML = ''; return; }
   const prov = aiCfg.provider, model = firstModel(prov), price = aiCfg.prices[model];
   const size = songSize(), t = estTokens(prov, model, size);
   const who = size.real ? `這首歌（${size.lines} 行）` : '一首一般長度的歌（約 40 行）';
-  const tuned = aiCfg.last && aiCfg.last[prov] && aiCfg.last[prov].model === model && aiCfg.last[prov].chars > 0;
-  let html = `<div class="ctitle">預估消耗 <span class="muted">${MODEL_NAME[model] || model}</span></div>`;
+  const tuned = aiCfg.last && aiCfg.last[prov] && aiCfg.last[prov].model === model && aiCfg.last[prov].chars > 0 && (aiCfg.last[prov].lines || 0) >= 5;
+  let html = `<div class="ctitle">預估消耗 <span class="muted">${escH(MODEL_NAME[model] || model)}</span></div>`;
   html += `<div>${who}：約 ${(t.inTok + t.outTok).toLocaleString()} tokens（送出 ${t.inTok.toLocaleString()}＋回傳 ${t.outTok.toLocaleString()}）</div>`;
   if (price) {
     const usd = (t.inTok * price.in + t.outTok * price.out) / 1e6;
@@ -1046,14 +1262,14 @@ function renderCost() {
     if (price.free) html += '<div class="cfree">✓ Gemini 有免費額度：額度內翻譯不收費，超過才照上面的價格算（沒綁信用卡就不會被收費，只會暫時不能用）。</div>';
     if (prov === 'deepseek') html += `<div class="muted">${aiCfg.peak ? '現在是尖峰時段（價格是離峰的 2 倍）' : '現在是離峰時段（半價）'}；台灣時間平日 09:00–12:00、14:00–18:00 是尖峰。</div>`;
   } else html += '<div class="muted">這個模型的價格不在內建表裡，請看官網。</div>';
-  html += `<div class="muted small">價格：每百萬 tokens 輸入 ${price ? 'US$' + price.in : '?'}／輸出 ${price ? 'US$' + price.out : '?'}（2026 年 11 月公開價格，實際以官網為準；匯率以 1 美元＝${USD_TWD} 台幣估算）。${tuned ? '已依上次實際用量校正。' : ''}</div>`;
+  html += `<div class="muted small">價格：每百萬 tokens 輸入 ${price ? 'US$' + escH(price.in) : '?'}／輸出 ${price ? 'US$' + escH(price.out) : '?'}（${escH(aiCfg.pricesChecked || '2026-11')} 核對的公開價格，實際以官網為準；匯率以 1 美元＝${usdTwd()} 台幣估算）。${tuned ? '已依上次實際用量校正。' : ''}</div>`;
   const mine = spend().by[prov];
   if (mine && (mine.songs || mine.calls)) html += `<div class="cspent">${AI_NAME[prov]} ${[mine.songs ? `已翻 ${mine.songs} 首` : '', mine.calls ? `查字典／文法解說 ${mine.calls} 次` : ''].filter(Boolean).join('、')}，實際花費 ${mine.usd ? fmtTWD(mine.usd) : 'NT$0'}${mine.free ? `（其中 ${mine.free} 首在免費額度內可能不收費）` : ''} <button id="aiSpendReset" class="link">歸零</button></div>`;
   box.innerHTML = html;
   const rb = $('#aiSpendReset');
   if (rb) rb.onclick = () => { const s = spend(); delete s.by[prov]; store.set('aiSpend', s); renderCost(); };
 }
-function logSpend(r, kind = 'song') {
+export function logSpend(r, kind = 'song') {
   if (!r || !r.usage) return '';
   const s = spend();
   const m = s.by[r.provider] || (s.by[r.provider] = { songs: 0, usd: 0, free: 0 });
@@ -1065,7 +1281,8 @@ function logSpend(r, kind = 'song') {
   return r.usage.usd != null ? `花了 ${fmtTWD(r.usage.usd)}${r.usage.free ? '，免費額度內不收費' : ''}` : '';
 }
 
-function paintAiSettings() {
+let paintedProv = null;
+export function paintAiSettings() {
   const c = aiCfg;
   if (!c) { $('#aiState').textContent = '讀不到 AI 設定，請重新開啟程式'; return; }
   const prov = c.provider, pc = provCfg(prov);
@@ -1074,8 +1291,10 @@ function paintAiSettings() {
     b.classList.toggle('sel', p === prov);
     b.querySelector('i').textContent = provCfg(p).has ? '✓ 已填金鑰' : '';
   });
-  $('#aiKey').value = '';
-  $('#aiKey').placeholder = pc.has ? `已儲存（${pc.hint}），要換才重新貼上` : AI_INFO[prov].ph;
+  // 只有換了服務才清空金鑰欄（背景翻譯完成也會重新整理這裡，不要把正在貼的金鑰清掉）
+  if (paintedProv !== prov) { $('#aiKey').value = ''; paintedProv = prov; }
+  $('#aiKey').placeholder = pc.has ? `已儲存（${pc.hint}），要換才重新貼上`
+    : pc.locked ? '這台電腦解不開之前存的金鑰（可能換了電腦或 Windows 帳號），請重新貼上' : AI_INFO[prov].ph;
   $('#aiKeyDel').hidden = !pc.has;
   $('#aiHow').innerHTML = AI_INFO[prov].how;
   const sel = $('#aiModel');
@@ -1089,49 +1308,95 @@ function paintAiSettings() {
   }
   if (pc.model && pc.model !== 'auto' && !list.includes(pc.model)) { const o = document.createElement('option'); o.value = o.textContent = pc.model; sel.appendChild(o); }
   sel.value = pc.model || 'auto';
-  $('#aiState').textContent = aiReady() ? `✓ 整首翻譯會用 ${AI_NAME[prov]}` : '還沒填金鑰：整首翻譯暫時用 Google 翻譯';
+  $('#aiState').textContent = (aiReady() ? `✓ 整首翻譯會用 ${AI_NAME[prov]}` : '還沒填金鑰：整首翻譯暫時用 Google 翻譯') +
+    (c.encrypted === false ? '｜⚠ 這台電腦不能加密，金鑰會以明文存在程式資料夾' : '');
   $('#aiState').classList.toggle('ok', aiReady());
   renderCost();
 }
 
-let aiBusy = false;
-async function translateAI(manual) {
-  if (aiBusy || !videoId || !lines.length) return null;
+// 讀主程式回傳的 JSON；不是 JSON 時（例如主程式出錯回了一段文字）給看得懂的錯誤，不要說成「連不到」
+export async function readJson(res) {
+  const text = await res.text();
+  try { return JSON.parse(text); } catch {
+    return { error: `程式回傳的資料讀不懂（HTTP ${res.status}${text ? '：' + text.slice(0, 80) : ''}）` };
+  }
+}
+export function translateAI(manual) {
+  if (!videoId || !lines.length) return Promise.resolve(null);
+  const cur = aiJobs.get(videoId);
+  if (cur) return cur.promise;   // 這首已經在翻：等同一個結果，不要再付一次錢
+  const job = { vid: videoId, ac: new AbortController() };
+  aiJobs.set(job.vid, job);
+  paintAiCancel();
+  job.promise = runAI(job, manual).finally(() => {
+    if (aiJobs.get(job.vid) === job) aiJobs.delete(job.vid);
+    paintAiCancel();
+  });
+  return job.promise;
+}
+async function runAI(job, manual) {
+  const { vid, ac } = job;
   await aiConfig();
-  if (!aiReady()) { toast('還沒設定 AI 金鑰：請到 ⚙設定 →「中文翻譯」填入。'); return null; }
-  const vid = videoId, src = lines;
+  if (!aiReady()) { toast('還沒設定 AI 金鑰：請到「設定」→「中文翻譯」填入。'); return null; }
+  if (ac.signal.aborted || vid !== videoId) return null;
+  const src = lines;
   const texts = [...new Set(lyricTexts().map(t => t.trim()).filter(t => t && norm2(t)))];
   if (!texts.length) return null;
-  aiBusy = true; transBusy = true;
   const prov = AI_NAME[aiCfg.provider];
   const usedCfg = aiCfgSig();
   transProg = `${prov} 翻譯中…`; setTransBtn(); paintTrans();
   const t0 = Date.now();
-  const tick = setInterval(() => { if (!aiBusy) return clearInterval(tick); transProg = `${prov} 翻譯中…${Math.round((Date.now() - t0) / 1000)} 秒`; setTransBtn(); }, 1000);
+  const tick = setInterval(() => {
+    if (aiJobs.get(vid) !== job) return clearInterval(tick);
+    if (vid !== videoId) return;
+    transProg = `${prov} 翻譯中…${Math.round((Date.now() - t0) / 1000)} 秒`; setTransBtn();
+  }, 1000);
   if (manual) $('#trStatus').textContent = `${prov} 翻譯整首歌中，大約要 10～60 秒…`;
   let r;
   try {
     const res = await fetch('/ai/translate', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App': 'lyrics-player' },
       body: JSON.stringify({ lines: texts, title: info.track || info.title || '', artist: info.artist || '' }),
+      signal: ac.signal,
     });
-    r = await res.json();
-  } catch (err) { r = { error: '連不到程式本身：' + err.message }; }
-  aiBusy = false; transBusy = false; transProg = '';
-  if (vid !== videoId || src !== lines) { setTransBtn(); return null; }
+    r = await readJson(res);
+  } catch (err) { r = { error: ac.signal.aborted ? '已取消' : '連不到程式本身：' + err.message, cancelled: ac.signal.aborted }; }
+  if (ac.signal.aborted && !r.cancelled) r = { error: '已取消', cancelled: true };
+  if (aiJobs.get(vid) === job) aiJobs.delete(vid);
+  paintAiCancel();
+  clearInterval(tick);
+  if (vid !== videoId) {
+    // 翻好時已經換歌了：結果照樣存給原本那首（已經付過錢），下次播那首直接用；再替現在這首重新檢查
+    if (!r.error && Array.isArray(r.lines)) {
+      const map = {};
+      texts.forEach((t, i) => { if (r.lines[i]) map[t] = r.lines[i]; });
+      const aiSrc = { type: 'ai', label: `AI 翻譯（${AI_NAME[r.provider] || prov}${r.model ? ' ' + r.model : ''}，僅供參考）`, hit: Object.keys(map).length, total: texts.length };
+      store.set('zhai:' + vid, { map, src: aiSrc });
+      const oldSrc = store.get('zhsrc:' + vid, null);
+      if (!oldSrc || oldSrc.type === 'ai' || oldSrc.type === 'google') { store.set('zh:' + vid, map); store.set('zhsrc:' + vid, aiSrc); }
+      logSpend(r);
+    }
+    transFor = null; checkTrans();
+    return null;
+  }
+  transProg = '';
+  if (r.cancelled) { setTransBtn(); paintTrans(); $('#trStatus').textContent = 'AI 翻譯已取消。'; return null; }
+  if (src !== lines) { setTransBtn(); transFor = null; checkTrans(); return null; }
   if (r.error) {
     // 翻譯途中到設定換了服務或模型：直接用新選的再翻一次
     if (aiCfgSig() !== usedCfg) {
       $('#trStatus').textContent = `剛才的模型失敗了（${r.error}），改用新選的 ${aiModelLabel()} 重新翻譯…`;
-      setTransBtn(); return translateAI(true);
+      setTransBtn(); return translateAI(true);   // 上面已經把這首的工作移掉，這裡會開一個新的
     }
     aiFailed[vid] = true;
-    toast('AI 翻譯失敗：' + r.error + (manual ? '' : '。先改用 Google 翻譯。') + ' 可以到 ⚙設定 換別的模型，換了會自動重翻。');
-    $('#trStatus').textContent = 'AI 翻譯失敗：' + r.error + '　到 ⚙設定 換別的模型，換了會自動重翻。';
+    // 只在一個地方說：自己按的看「找歌詞」分頁的狀態列，自動翻的跳提示
+    if (manual) $('#trStatus').textContent = 'AI 翻譯失敗：' + r.error + '　可以再按一次重試，或到「設定」換別的模型（換了會自動重翻）。';
+    else toast('AI 翻譯失敗：' + r.error + '。先改用 Google 翻譯；到「設定」換別的模型會自動重翻。');
     if (!manual && !Object.keys(transMap()).length) setTranslation({}, { type: 'google', label: 'Google 翻譯（機器翻譯，僅供參考）' });
     setTransBtn(); paintTrans();
     return null;
   }
+  aiTried[vid] = new Set([...(aiTried[vid] || []), ...texts]);
   const old = (transSrc() || {}).type === 'ai' ? transMap() : {};
   const map = { ...old };
   texts.forEach((t, i) => { if (r.lines[i]) map[t] = r.lines[i]; });
@@ -1145,40 +1410,51 @@ async function translateAI(manual) {
   else toast(`${AI_NAME[r.provider] || prov} 翻譯完成${cost ? '（' + cost + '）' : ''}`);
   return r;
 }
-const norm2 = (t) => TransAlign.norm(t);
+export const norm2 = (t) => TransAlign.norm(t);
 // 目前選的服務＋模型（用來判斷翻譯途中有沒有換）
-const aiCfgSig = () => (aiCfg ? aiCfg.provider + ':' + (provCfg(aiCfg.provider).model || 'auto') : '');
-function aiModelLabel() {
+export const aiCfgSig = () => (aiCfg ? aiCfg.provider + ':' + (provCfg(aiCfg.provider).model || 'auto') : '');
+export function aiModelLabel() {
   if (!aiCfg) return 'AI';
   const m = provCfg(aiCfg.provider).model || 'auto';
   return `${AI_NAME[aiCfg.provider]} ${m === 'auto' ? '（自動選模型）' : (MODEL_NAME[m] || m)}`;
 }
 // 換了服務或模型：這首剛才 AI 翻失敗的話，用新的設定重翻
-function aiSwitched() {
+export function aiSwitched() {
   const failed = videoId && aiFailed[videoId];
   Object.keys(aiFailed).forEach(k => delete aiFailed[k]);
-  if (failed && transOn && !aiBusy && aiReady()) {
+  if (failed && transOn && !aiJobs.has(videoId) && aiReady()) {
     toast(`已換成 ${aiModelLabel()}，重新翻譯這首歌…`);
     translateAI(true);
-  } else transFor = null;
+  } else { transFor = null; checkTrans(); }
 }
 
 document.querySelectorAll('#aiProvs button').forEach(b => {
   b.onclick = async () => { $('#aiTestState').textContent = ''; await aiConfig({ provider: b.dataset.prov }); aiSwitched(); };
 });
-$('#aiModel').onchange = async (e) => { await aiConfig({ [aiCfg.provider + 'Model']: e.target.value }); aiSwitched(); };
-async function saveKey() {
+// 主程式的 AI 設定讀不到（例如初始化失敗）時，不要直接拋錯
+export async function needCfg() {
+  if (!aiCfg) await aiConfig();
+  if (!aiCfg) { $('#aiTestState').className = 'bad'; $('#aiTestState').textContent = '讀不到 AI 設定，請重新開啟程式。'; return false; }
+  return true;
+}
+$('#aiModel').onchange = async (e) => { if (!await needCfg()) return; await aiConfig({ [aiCfg.provider + 'Model']: e.target.value }); aiSwitched(); };
+export async function saveKey() {
   const v = $('#aiKey').value.trim();
   if (!v) { $('#aiTestState').textContent = '請先貼上金鑰。'; return; }
+  if (!await needCfg()) return;
   await aiConfig({ [aiCfg.provider + 'Key']: v });
+  $('#aiKey').value = '';
   Object.keys(aiFailed).forEach(k => delete aiFailed[k]);
   transFor = null;          // 目前這首如果還在用 Google 翻譯，改用 AI 重翻
+  checkTrans();
   $('#aiTestState').className = 'muted';
   $('#aiTestState').textContent = '已儲存。可以按「測試金鑰」確認能不能用。';
 }
 $('#aiKeySave').onclick = saveKey;
 $('#aiKey').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') saveKey(); };
 $('#aiKeyDel').onclick = async () => {
+  if (!await needCfg()) return;
+  if (!await confirmAsk(`刪除已儲存的 ${AI_NAME[aiCfg.provider]} 金鑰？刪掉後要重新貼上才能用 AI 翻譯。`, '刪除')) return;
   await aiConfig({ [aiCfg.provider + 'Key']: '' });
   $('#aiTestState').className = 'muted';
   $('#aiTestState').textContent = '已刪除這個服務的金鑰。';
@@ -1190,32 +1466,36 @@ $('#aiTest').onclick = async (e) => {
   if (!aiReady()) { st.textContent = '還沒填這個服務的金鑰。'; return; }
   st.className = 'muted'; st.textContent = '測試中…';
   try {
-    const r = await (await fetch('/ai/translate', {
+    const r = await readJson(await fetch('/ai/translate', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App': 'lyrics-player' },
-      body: JSON.stringify({ lines: ['夜空に光る星を見ていた'] }),
-    })).json();
-    st.textContent = r.error ? '✗ ' + r.error : `✓ 可以用（${r.model}）：「夜空に光る星を見ていた」→「${r.lines[0]}」`;
+      body: JSON.stringify({ lines: ['夜空に光る星を見ていた'], test: true }),
+    }));
+    const out = Array.isArray(r.lines) && r.lines[0];
+    if (!r.error && !out) r.error = 'AI 有回應，但沒有翻譯內容（可以換個模型再試）';
+    st.textContent = r.error ? '✗ ' + r.error : `✓ 可以用（${r.model || ''}）：「夜空に光る星を見ていた」→「${out}」`;
     st.className = r.error ? 'bad' : 'ok';
   } catch (err) { st.className = 'bad'; st.textContent = '✗ ' + err.message; }
 };
-// 換歌、打開設定頁時更新預估
-let costSig = '';
-setInterval(() => {
-  if (!$('#settings').classList.contains('active') || !aiCfg) { costSig = ''; return; }
-  const sig = videoId + '|' + lines.length;
-  if (sig !== costSig) { costSig = sig; renderCost(); }
-}, 800);
+// 換歌、換歌詞、打開設定頁時更新預估（事件觸發，取代輪詢）
+export const costRefresh = () => { if (aiCfg && $('#settings').classList.contains('active')) renderCost(); };
+App.on('tabChange', (n) => { if (n === 'settings') costRefresh(); });
+App.on('linesChange', costRefresh);
+App.on('videoChange', costRefresh);
 aiConfig();
 
 $('#trAi').onclick = (e) => { blurSoon(e); delete aiFailed[videoId]; translateAI(true); };
+$('#trAiCancel').onclick = (e) => { blurSoon(e); const j = videoId && aiJobs.get(videoId); if (j) j.ac.abort(); };
+App.on('videoChange', paintAiCancel);
 $('#trFind').onclick = (e) => { blurSoon(e); findWeb(); };
 // 取消套用網路／貼上的翻譯：清掉，改回自動選（歌詞附的中文 → AI → Google）
-function clearTranslation() {
+export function clearTranslation() {
   if (!videoId) return;
   store.set(srcKey(), null); store.set(transKey(), {});
   showSrc(); renderCands(); paintTrans();
   $('#trStatus').textContent = '已取消套用這篇翻譯' + (transOn ? '，改回自動選的翻譯。' : '。');
-  transFor = null;          // 讓定時檢查重新自動選
+  transGen++;
+  transFor = null;          // 重新自動選
+  checkTrans();
 }
 $('#trClear').onclick = (e) => { blurSoon(e); clearTranslation(); };
 $('#trLrc').onclick = (e) => {
@@ -1235,33 +1515,56 @@ $('#trPasteApply').onclick = () => {
 };
 $('#trPaste').onkeydown = (e) => e.stopPropagation();
 // 換影片時清掉上一首的候選
-let candVid = null;
-setInterval(() => { if (candVid !== videoId) { candVid = videoId; trCands = []; renderCands(); $('#trStatus').textContent = ''; showSrc(); } }, 700);
+App.on('videoChange', () => { trCands = []; renderCands(); $('#trStatus').textContent = ''; showSrc(); });
 showSrc();
 
 
 // ============ AI：查字典校驗 ============
-async function postAI(path, body) {
+// signal：字典／文法視窗關掉時取消（主程式也會停掉對 AI 的請求，不再計費）
+export async function postAI(path, body, signal) {
   try {
-    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App': 'lyrics-player' }, body: JSON.stringify(body) });
-    return await r.json();
-  } catch (err) { return { error: '連不到程式本身：' + err.message }; }
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App': 'lyrics-player' }, body: JSON.stringify(body), signal });
+    return await readJson(r);
+  } catch (err) {
+    if (signal && signal.aborted) return { error: '已取消', cancelled: true };
+    return { error: '連不到程式本身：' + err.message };
+  }
 }
-let dictAi = store.get('dictAi', true);
+export let dictAi = store.get('dictAi', true);
 $('#setDictAi').checked = dictAi;
 $('#setDictAi').onchange = (e) => { dictAi = e.target.checked; store.set('dictAi', dictAi); };
 
 // ---- 查字典：AI 依照這句歌詞校驗 ----
-const AI_DICT_MAX = 400;
-function aiDictCache(key, val) {
-  const all = store.get('aiDict', {});
-  if (val === undefined) return all[key];
-  all[key] = val;
-  const keys = Object.keys(all);
-  if (keys.length > AI_DICT_MAX) keys.slice(0, keys.length - AI_DICT_MAX).forEach(k => delete all[k]);
-  store.set('aiDict', all);
+export const AI_DICT_MAX = 400;
+// AI 結果快取（查字典、文法解說共用的做法）：
+//  - 最近用過的排到最後，滿了先刪最久沒用的（不是最早加入的）
+//  - 自己選了特定模型時，別的模型的舊結果不算（「自動」就都可以用）
+export function aiCacheGet(storeKey, key, max) {
+  const peek = store.peek(storeKey, {});
+  const v = peek[key];
+  if (!v) return undefined;
+  const want = aiCfg ? provCfg(aiCfg.provider).model : 'auto';
+  if (want && want !== 'auto' && v.model && v.model !== want) return undefined;
+  const keys = Object.keys(peek);
+  if (keys.indexOf(key) < keys.length - Math.min(50, max / 4)) {   // 不在最近用過的那一段：移到最後
+    const all = store.get(storeKey, {});
+    delete all[key]; all[key] = v;
+    store.set(storeKey, all);
+  }
+  return v;
 }
-async function aiCheckDict(w) {
+export function aiCachePut(storeKey, key, val, max) {
+  const all = store.get(storeKey, {});
+  delete all[key]; all[key] = val;
+  const keys = Object.keys(all);
+  if (keys.length > max) keys.slice(0, keys.length - max).forEach(k => delete all[k]);
+  store.set(storeKey, all);
+}
+export function aiDictCache(key, val) {
+  if (val === undefined) return aiCacheGet('aiDict', key, AI_DICT_MAX);
+  aiCachePut('aiDict', key, val, AI_DICT_MAX);
+}
+export async function aiCheckDict(w) {
   if (!dictAi || !popCtx || popCtx.word !== w) return;
   await aiConfig();
   if (!aiReady() || !popCtx || popCtx.word !== w) return;
@@ -1279,13 +1582,15 @@ async function aiCheckDict(w) {
     const jp = (e.japanese || [])[0] || {};
     return { word: jp.word || jp.reading || e.slug, reading: jp.reading || '', senses: (e.senses || []).slice(0, 4).map(s => (s.english_definitions || []).join('; ')) };
   }) : [];
+  ctx.aiAbort = new AbortController();
   const r = await postAI('/ai/dict', {
     word: { surface: w.surface, basic: w.basic, reading: w.reading, pos: w.pos, detail: w.detail, form: w.form },
     line: ctx.line || '', prev: i > 0 ? lines[i - 1].text : '', next: i >= 0 && lines[i + 1] ? lines[i + 1].text : '',
     lookWord: ctx.lookWord, jisho,
     zh: ctx.zh && ctx.zh.dict ? ctx.zh.dict.slice(0, 3).map(d => d.terms.slice(0, 4).join('、')).join('；') : (ctx.zh && ctx.zh.text) || '',
-  });
-  if (popCtx !== ctx) return;
+  }, ctx.aiAbort.signal);
+  if (popCtx !== ctx || r.cancelled) return;
+  if (!r.error && !r.ai) r.error = 'AI 回傳的內容看不懂';
   if (r.error) {
     box.innerHTML = '';
     box.appendChild(el('div', 'ait', '🤖 AI 校驗'));
@@ -1298,7 +1603,7 @@ async function aiCheckDict(w) {
   renderAi(r.ai, r.model, false);
   setAddBtn();
 }
-function renderAi(ai, model, cached) {
+export function renderAi(ai, model, cached) {
   const box = $('#dpAi');
   box.innerHTML = '';
   box.hidden = false;
@@ -1322,7 +1627,7 @@ function renderAi(ai, model, cached) {
   markBest();
 }
 // 把 AI 認為最符合的解釋標出來（例如 "1-2" = 第 1 筆第 2 個解釋）
-function markBest() {
+export function markBest() {
   document.querySelectorAll('#dpBody li.best').forEach(li => li.classList.remove('best'));
   const b = popCtx && popCtx.ai && String(popCtx.ai.best || '').match(/(\d+)\D+(\d+)/);
   if (!b) return;
@@ -1332,26 +1637,27 @@ function markBest() {
 }
 
 // ---- 對時訊息列（點行對時用） ----
-let syncUndo = null, syncVid = null;
-const fmtOff = (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} 秒`;
-function showSync(msg, opt = {}) {
+export let syncUndo = null, syncVid = null;
+export const fmtOff = (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} 秒`;
+export function showSync(msg, opt = {}) {
   syncVid = videoId;
   $('#syncBox').hidden = false;
   $('#syncMsg').textContent = msg;
   $('#syncUndo').hidden = !opt.undo;
 }
-function hideSync() { $('#syncBox').hidden = true; }
+export function hideSync() { $('#syncBox').hidden = true; }
 $('#syncClose').onclick = hideSync;
 $('#syncUndo').onclick = () => {
   if (!syncUndo) return;
-  if (syncUndo.lines !== lines) setLines(syncUndo.lines);
+  // 存的是對時當下每一行的複本：之後逐行調整過（會直接改 lines 裡的時間）也能改回來
+  if (syncUndo.vid === videoId) setLines(syncUndo.lines.map(l => ({ ...l })));
   setOffset(syncUndo.offset);
   syncUndo = null;
   showSync('已復原成原本的時間。');
 };
 // ============ 點行對時：在某一行開始唱的瞬間點那一行，整首歌詞就對準 ============
-let tapMode = false;
-function setTap(on) {
+export let tapMode = false;
+export function setTap(on) {
   tapMode = on;
   $('#tapSync').classList.toggle('on', on);
   $('#tapSync').textContent = on ? '⏱ 點行對時中…（Esc 取消）' : '⏱ 點行對時';
@@ -1361,7 +1667,7 @@ $('#tapSync').onclick = (e) => {
   blurSoon(e);
   if (tapMode) { setTap(false); hideSync(); return; }
   if (!videoId || !lines.length) { toast('先載入影片和歌詞。'); return; }
-  if (lines[0].time === null) { toast('這份歌詞沒有時間軸，請到 ⚙設定 →「打拍對時」。'); return; }
+  if (lines[0].time === null) { toast('這份歌詞沒有時間軸，請到「設定」→「打拍對時」。'); return; }
   setTap(true);
   if ($('#view') && !$('#view').classList.contains('active')) showTab('view');
   showSync('⏱ 播放歌曲，聽到某一行「開始唱」的瞬間，點右邊歌詞串裡的那一行（點錯了可以再按一次「點行對時」重來）。');
@@ -1377,12 +1683,16 @@ window.addEventListener('click', (e) => {
   if (!l || l.time === null) return;
   const old = offset;
   setOffset(now() - l.time);
-  syncUndo = { lines, offset: old };
+  App.markDirty();
+  syncUndo = { vid: videoId, lines: lines.map(x => ({ ...x })), offset: old };
   setTap(false);
   showSync(`⏱ 已對準：「${(l.text || '').slice(0, 20)}」從現在開始，整首歌詞時間 ${fmtOff(offset)}。要保留的話記得按上面的「儲存」。`, { undo: true });
 }, true);
 document.addEventListener('keydown', (e) => { if (tapMode && e.key === 'Escape') { setTap(false); hideSync(); } });
 // 換歌時收起對時訊息
-setInterval(() => {
+App.on('videoChange', () => {
   if (syncVid && syncVid !== videoId) { hideSync(); syncVid = null; syncUndo = null; }
-}, 2000);
+  if (tapMode) setTap(false);
+});
+App.showSync = showSync;
+App.hideSync = hideSync;

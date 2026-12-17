@@ -1,15 +1,18 @@
 // LRC 解析與輸出（純函式，方便測試）
 (function (root) {
   const TAG = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+  const INLINE_TAG = /<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g;
 
   function parse(text) {
     const lines = [];
     let offsetMs = 0;
     let hasTime = false;
-    for (const raw of text.replace(/\r/g, '').split('\n')) {
-      const off = raw.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/i);
+    for (const raw0 of String(text || '').replace(/\r/g, '').split('\n')) {
+      const raw = raw0.trimStart();
+      const off = raw.match(/^\[offset:\s*([+-]?\d+)\s*\]/i);
       if (off) { offsetMs = parseInt(off[1], 10); continue; }
-      if (/^\s*\[(ar|ti|al|by|re|ve|length):/i.test(raw)) continue;
+      // [ar:] [ti:] [id:] [tool:] [au:] [#:] … 這類整行都是標籤的資訊行：略過（時間標籤是數字開頭，不會被當成這種）
+      if (/^\[[a-z#][\w#-]*:[^\]]*\]\s*$/i.test(raw) || /^\[(ar|ti|al|by|re|ve|length):/i.test(raw)) continue;
       const times = [];
       let m, last = 0;
       TAG.lastIndex = 0;
@@ -18,7 +21,7 @@
         times.push(parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + frac);
         last = TAG.lastIndex;
       }
-      const words = raw.slice(last).trim();
+      const words = raw.slice(last).replace(INLINE_TAG, '').trim();
       if (times.length) {
         hasTime = true;
         for (const t of times) lines.push({ time: t, text: words });
@@ -26,16 +29,39 @@
         lines.push({ time: null, text: words });
       }
     }
+    if (!hasTime) return lines.map(l => ({ time: null, text: l.text }));
+    // 有時間軸的歌詞裡夾了沒標時間的行：不要丟掉，依前後兩行的時間平均分配
+    fillMissing(lines);
     // LRC 的 offset 為正代表歌詞提早出現
     const shift = offsetMs / 1000;
-    const timed = lines.filter(l => l.time !== null).map(l => ({ time: Math.max(0, l.time - shift), text: l.text }));
-    timed.sort((a, b) => a.time - b.time);
-    return hasTime ? timed : lines.map(l => ({ time: null, text: l.text }));
+    const timed = lines.map(l => ({ time: Math.round(Math.max(0, l.time - shift) * 1000) / 1000, text: l.text }));
+    timed.sort((a, b) => a.time - b.time);   // sort 是穩定排序，同時間的行維持原本順序
+    return timed;
+  }
+
+  function fillMissing(lines) {
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].time !== null) continue;
+      let j = i;
+      while (j < lines.length && lines[j].time === null) j++;
+      const prev = i > 0 ? lines[i - 1].time : null;
+      const next = j < lines.length ? lines[j].time : null;
+      const n = j - i;
+      for (let k = 0; k < n; k++) {
+        let t;
+        if (prev !== null && next !== null && next > prev) t = prev + (next - prev) * (k + 1) / (n + 1);
+        else if (next !== null) t = Math.max(0, next - 0.01 * (n - k));   // 放在下一行前面
+        else t = (prev || 0) + 0.01 * (k + 1);
+        lines[i + k].time = Math.round(t * 1000) / 1000;
+      }
+      i = j - 1;
+    }
   }
 
   function fmt(t) {
-    const m = Math.floor(t / 60);
-    const s = t - m * 60;
+    const cs = Math.round(Math.max(0, Number(t) || 0) * 100);
+    const m = Math.floor(cs / 6000);
+    const s = (cs % 6000) / 100;
     return `[${String(m).padStart(2, '0')}:${s.toFixed(2).padStart(5, '0')}]`;
   }
 
@@ -48,7 +74,9 @@
     let lo = 0, hi = lines.length - 1, ans = -1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      if (lines[mid].time !== null && lines[mid].time <= t) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+      const mt = lines[mid] && lines[mid].time;
+      if (mt !== null && mt !== undefined && mt <= t) { ans = mid; lo = mid + 1; }
+      else hi = mid - 1;
     }
     return ans;
   }
@@ -56,7 +84,7 @@
   function videoId(input) {
     input = (input || '').trim();
     if (/^[\w-]{11}$/.test(input)) return input;
-    const m = input.match(/(?:v=|youtu\.be\/|embed\/|shorts\/|live\/)([\w-]{11})/);
+    const m = input.match(/(?:[?&]v=|youtu\.be\/|embed\/|shorts\/|live\/|\/v\/|\/watch\/)([\w-]{11})/);
     return m ? m[1] : null;
   }
 

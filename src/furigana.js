@@ -26,37 +26,42 @@
     return parts.map(p => (p.kanji ? { text: p.text, ruby: hit[g++] } : { text: p.text }));
   }
 
-  // 斷詞會切錯或讀錯的常見詞，直接指定讀音
+  // 斷詞常把熟字訓讀成音讀的詞，在斷詞後依完整 token 修正，避免誤切複合詞（例如「大人数」「一人前」）
   const FIXED = {
     '一人': 'ひとり', '二人': 'ふたり', '大人': 'おとな', '今朝': 'けさ', '昨日': 'きのう',
     '明後日': 'あさって', '一昨日': 'おととい', '今年': 'ことし', '眼鏡': 'めがね', '景色': 'けしき',
   };
-  const FIXED_RE = new RegExp(Object.keys(FIXED).sort((a, b) => b.length - a.length).join('|'), 'g');
 
-  // 整行 → 片段陣列；tokenizer 是 kuromoji 的 tokenizer
+  // 整行 → 片段陣列；tokenizer 可以是 kuromoji tokenizer 或已分好詞的 token 陣列
   function annotate(tokenizer, text) {
     text = text || '';
+    if (!text) return [];
+    const rawTokens = Array.isArray(tokenizer) ? tokenizer : tokenizer.tokenize(text);
     const out = [];
     const push = (seg) => {
       const prev = out[out.length - 1];
       if (!seg.ruby && prev && !prev.ruby) prev.text += seg.text; else out.push(seg);
     };
-    let last = 0, m;
-    FIXED_RE.lastIndex = 0;
-    while ((m = FIXED_RE.exec(text))) {
-      if (m.index > last) tokens(tokenizer, text.slice(last, m.index), push);
-      push({ text: m[0], ruby: FIXED[m[0]] });
-      last = m.index + m[0].length;
-    }
-    if (last < text.length) tokens(tokenizer, text.slice(last), push);
-    return out;
-  }
 
-  function tokens(tokenizer, text, push) {
-    for (const t of tokenizer.tokenize(text)) {
-      const reading = t.reading && t.reading !== '*' ? t.reading : null;
+    for (let i = 0; i < rawTokens.length; i++) {
+      // 嘗試合併相鄰 2~3 個剛好構成 FIXED 熟字訓的 token（例如「一」+「昨日」）
+      let matched = null, skip = 0;
+      for (let len = 3; len >= 2; len--) {
+        if (i + len > rawTokens.length) continue;
+        const combined = rawTokens.slice(i, i + len).map(t => t.surface_form).join('');
+        if (FIXED[combined]) { matched = { surface: combined, reading: FIXED[combined] }; skip = len - 1; break; }
+      }
+      if (matched) {
+        for (const seg of align(matched.surface, matched.reading)) push(seg);
+        i += skip;
+        continue;
+      }
+      const t = rawTokens[i];
+      const fixed = FIXED[t.surface_form];
+      const reading = fixed || (t.reading && t.reading !== '*' ? t.reading : null);
       for (const seg of align(t.surface_form, reading)) push(seg);
     }
+    return out;
   }
 
   const api = { align, annotate, toHira, toKata };

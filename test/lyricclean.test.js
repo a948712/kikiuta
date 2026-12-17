@@ -1,0 +1,102 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const LyricClean = require('../src/lyricclean');
+
+test('LyricClean.clean extracts inline bracketed Chinese translations', () => {
+  const lines = [
+    { time: 1, text: '今日はもう帰ろうかな 【今天就先回去吧】' },
+    { time: 2, text: '明日は晴れるかな 【明天會放晴嗎】' },
+    { time: 3, text: '星を見上げて 【抬頭仰望星空】' },
+  ];
+  const res = LyricClean.clean(lines);
+  assert.equal(res.removed, 3);
+  assert.equal(res.lines[0].text, '今日はもう帰ろうかな');
+  assert.equal(res.zh['今日はもう帰ろうかな'], '今天就先回去吧');
+  assert.equal(res.zh['明日は晴れるかな'], '明天會放晴嗎');
+});
+
+test('LyricClean.clean does not strip English words or backing vocals from J-Pop lines', () => {
+  const lines = [
+    { time: 1, text: '君の heart が揺れる' },
+    { time: 2, text: '夜空を照らす (Yeah)' },
+    { time: 3, text: '輝く future へと (Oh)' },
+    { time: 4, text: '走り出す my dream' },
+    { time: 5, text: '止まらない beat (Forever)' },
+  ];
+  const res = LyricClean.clean(lines);
+  assert.equal(res.removed, 0);
+  assert.deepEqual(res.lines, lines);
+});
+
+test('LyricClean.clean strips alternating Chinese translation lines and pairs them', () => {
+  const lines = [
+    { time: 1, text: '夜に駆ける' },
+    { time: 1, text: '奔向夜晚' },
+    { time: 5, text: '沈むように溶けてゆくように' },
+    { time: 5, text: '彷彿沉沒般彷彿融化般' },
+  ];
+  const res = LyricClean.clean(lines);
+  assert.equal(res.removed, 2);
+  assert.equal(res.lines.length, 2);
+  assert.equal(res.zh['夜に駆ける'], '奔向夜晚');
+  assert.equal(res.zh['沈むように溶けてゆくように'], '彷彿沉沒般彷彿融化般');
+});
+
+test('LyricClean keeps English chorus lines that follow Japanese lines', () => {
+  const lines = [
+    { time: 1, text: '夢の中で' },
+    { time: 1.5, text: 'We can fly so high' },
+    { time: 4, text: '君と歩いて' },
+    { time: 4.6, text: 'Never let you go' },
+    { time: 8, text: '夢の中 we can fly high' },
+  ];
+  const res = LyricClean.clean(lines);
+  assert.equal(res.removed, 0);
+  assert.deepEqual(res.lines, lines);
+});
+
+test('LyricClean still removes romaji lines and romaji tails', () => {
+  assert.equal(LyricClean.isRomaji('kimi no na wa'), true);
+  assert.equal(LyricClean.isRomaji('We can fly so high'), false);
+  const lines = [
+    { time: 1, text: '夜に駆ける' },
+    { time: 1.3, text: 'yoru ni kakeru' },
+    { time: 5, text: '君の名前を呼ぶ' },
+    { time: 5.3, text: 'kimi no namae wo yobu' },
+  ];
+  const res = LyricClean.clean(lines);
+  assert.equal(res.removed, 2);
+  assert.deepEqual(res.lines.map(l => l.text), ['夜に駆ける', '君の名前を呼ぶ']);
+});
+
+test('空格後接純漢字詞的日文歌詞不會被當成中文翻譯刪掉', () => {
+  const LC = require('../src/lyricclean');
+  const src = [
+    { time: 1, text: '愛してる 永遠' }, { time: 5, text: '君の声 未来' },
+    { time: 9, text: '夢を見た' }, { time: 12, text: '走り出す　明日' },
+  ];
+  const r = LC.clean(src);
+  assert.equal(r.removed, 0);
+  assert.deepEqual(r.lines.map(l => l.text), src.map(l => l.text));
+  // 真的中文翻譯仍然會被拿掉
+  const r2 = LC.clean([
+    { time: 1, text: '愛してる / 我愛你' }, { time: 5, text: '君の声 / 你的聲音' }, { time: 9, text: '夢を見た / 做了個夢' },
+  ]);
+  assert.equal(r2.removed, 3);
+  assert.equal(r2.zh['愛してる'], '我愛你');
+});
+
+test('沒有時間軸的歌詞：「誰」「誰？」「永遠 愛」這種日文短行不會被當成中文翻譯刪掉', () => {
+  const lines = ['君は 誰', 'あなたは', '誰', '教えてよ', '誰？', '夢の中で', '永遠 愛'].map(text => ({ time: null, text }));
+  const res = LyricClean.clean(lines);
+  assert.deepEqual(res.lines.map(l => l.text), ['君は 誰', 'あなたは', '誰', '教えてよ', '誰？', '夢の中で', '永遠 愛']);
+  assert.equal(res.removed, 0);
+});
+
+test('中文翻譯行裡有「的」「你」照樣認得出來；日文的「〜的」不算', () => {
+  const lines = ['夜に駆ける', '奔向夜晚', '沈むように', '我的心', '君の声', '你是誰'].map(text => ({ time: null, text }));
+  const res = LyricClean.clean(lines);
+  assert.deepEqual(res.lines.map(l => l.text), ['夜に駆ける', '沈むように', '君の声']);
+  assert.equal(res.zh['沈むように'], '我的心');
+  assert.equal(LyricClean.splitTail('想いは 運命的'), null);
+});

@@ -1,0 +1,81 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const LRC = require('../src/lrc');
+
+test('LRC.parse parses standard timestamps, multiple timestamps, and offset', () => {
+  const input = [
+    '[ti:Test Song]',
+    '[offset:500]',
+    '[00:10.00][00:20.50]Line A',
+    '  [00:30.25]Line B',
+  ].join('\n');
+  const res = LRC.parse(input);
+  assert.equal(res.length, 3);
+  assert.deepEqual(res[0], { time: 9.5, text: 'Line A' });
+  assert.deepEqual(res[1], { time: 20, text: 'Line A' });
+  assert.deepEqual(res[2], { time: 29.75, text: 'Line B' });
+});
+
+test('LRC.parse strips enhanced inline timestamps and supports plain text', () => {
+  const enhanced = '[00:05.00]君<00:05.40>の<00:05.80>名前';
+  const res = LRC.parse(enhanced);
+  assert.equal(res.length, 1);
+  assert.equal(res[0].time, 5);
+  assert.equal(res[0].text, '君の名前');
+
+  const plain = 'Line 1\nLine 2\n';
+  assert.deepEqual(LRC.parse(plain), [
+    { time: null, text: 'Line 1' },
+    { time: null, text: 'Line 2' },
+  ]);
+});
+
+test('LRC.fmt handles rounding near 60 seconds without producing 60.00', () => {
+  assert.equal(LRC.fmt(0), '[00:00.00]');
+  assert.equal(LRC.fmt(59.996), '[01:00.00]');
+  assert.equal(LRC.fmt(119.999), '[02:00.00]');
+  assert.equal(LRC.fmt(65.5), '[01:05.50]');
+});
+
+test('LRC.indexAt finds active line and handles unsorted/null defensively', () => {
+  const lines = [
+    { time: 10, text: 'a' },
+    { time: 20, text: 'b' },
+    { time: 30, text: 'c' },
+  ];
+  assert.equal(LRC.indexAt(lines, 5), -1);
+  assert.equal(LRC.indexAt(lines, 10), 0);
+  assert.equal(LRC.indexAt(lines, 25), 1);
+  assert.equal(LRC.indexAt(lines, 35), 2);
+});
+
+test('LRC.videoId extracts YouTube IDs from various URLs', () => {
+  assert.equal(LRC.videoId('dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(LRC.videoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10'), 'dQw4w9WgXcQ');
+  assert.equal(LRC.videoId('https://youtu.be/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(LRC.videoId('https://www.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(LRC.videoId('https://www.youtube.com/live/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(LRC.videoId('https://www.youtube.com/v/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(LRC.videoId('not a url'), null);
+});
+
+test('LRC.parse keeps untimed lines mixed into timed lyrics (and leading spaces before tags)', () => {
+  const res = LRC.parse('  [00:01.00]一行目\n合いの手\n[00:03.00]二行目\n最後の行');
+  assert.deepEqual(res.map(l => l.text), ['一行目', '合いの手', '二行目', '最後の行']);
+  assert.equal(res[0].time, 1);
+  assert.equal(res[1].time, 2);          // 前後兩行中間
+  assert.equal(res[2].time, 3);
+  assert.ok(res[3].time > 3);            // 最後一行接在後面
+  assert.ok(res.every((l, i) => i === 0 || l.time >= res[i - 1].time));
+});
+
+test('LRC.fmt never prints 60 seconds', () => {
+  assert.equal(LRC.fmt(59.996), '[01:00.00]');
+  assert.equal(LRC.fmt(119.999), '[02:00.00]');
+});
+
+test('LRC 的 [id:]、[tool:]、[au:]、[#:] 資訊行不會變成歌詞', () => {
+  const LRC = require('../src/lrc');
+  const out = LRC.parse('[id: abc]\n[au: someone]\n[#: note]\n[00:01.00]hello\n[tool: x]\n[00:03.00]world');
+  assert.deepEqual(out.map(l => l.text), ['hello', 'world']);
+});

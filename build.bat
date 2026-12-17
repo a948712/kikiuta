@@ -32,8 +32,10 @@ if errorlevel 1 (
   exit /b 1
 )
 
+for /f "delims=" %%v in ('node -p "require('./package.json').version"') do set APPVER=%%v
+
 echo.
 echo Done! The installer is in the "release" folder:
-echo   release\Kikiuta-Setup-1.0.0.exe
+echo   release\Kikiuta-Setup-%APPVER%.exe
 start "" explorer "%~dp0release"
 pause

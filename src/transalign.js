@@ -16,25 +16,36 @@
     for (let i = 0; i < s.length - 1; i++) { const b = s.slice(i, i + 2); out.set(b, (out.get(b) || 0) + 1); }
     return out;
   }
-  // 兩行有多像（0～1）
-  function sim(a, b) {
-    a = norm(a); b = norm(b);
-    if (!a || !b) return 0;
-    if (a === b) return 1;
-    const A = bigrams(a), B = bigrams(b);
-    let inter = 0, na = 0, nb = 0;
-    for (const v of A.values()) na += v;
-    for (const v of B.values()) nb += v;
-    for (const [k, v] of A) if (B.has(k)) inter += Math.min(v, B.get(k));
-    return (2 * inter) / (na + nb);
+  // 一行先算好 norm 和 bigram（同一行會跟幾十行比，不要每次重算）
+  function prep(s) {
+    const n = norm(s);
+    const g = bigrams(n);
+    let total = 0; for (const v of g.values()) total += v;
+    return { n, g, total };
   }
-  const isJa = (s) => count(s, KANA) >= 1;
-  // 像中文翻譯的一行：有漢字、沒有假名、不是網址、不太長
+  function simP(A, B) {
+    if (!A.n || !B.n) return 0;
+    if (A.n === B.n) return 1;
+    let inter = 0;
+    const [small, big] = A.g.size <= B.g.size ? [A.g, B.g] : [B.g, A.g];
+    for (const [k, v] of small) { const w = big.get(k); if (w) inter += Math.min(v, w); }
+    return (2 * inter) / (A.total + B.total);
+  }
+  // 兩行有多像（0～1）
+  function sim(a, b) { return simP(prep(a), prep(b)); }
+  const isJa = (s) => count(s, KANA) >= 1 && !isZh(s);
+  // 像中文翻譯的一行：有漢字、無假名或僅極少數外來語假名、不是網址、不太長
   function isZh(s) {
     s = String(s || '').trim();
     if (!s || s.length > 90 || /https?:|www\.|©|＠|@/.test(s)) return false;
-    if (count(s, KANA) > 0) return false;
-    return count(s, HAN) >= 1 && count(s, HAN) >= norm(s).length * 0.4;
+    const han = count(s, HAN), kana = count(s, KANA), n = norm(s).length;
+    if (!han || !n) return false;
+    if (kana > 0) {
+      // 翻譯句裡偶爾夾帶外來語片假名或少數假名：漢字需明顯多於假名且佔比過半
+      const hira = count(s, /[ぁ-ゖ]/g);
+      if (han <= kana || han < n * 0.5 || hira > 3 || kana > 8) return false;
+    }
+    return han >= n * 0.35;
   }
   const JUNK = /^(作詞|作曲|編曲|歌|唄|演唱|翻譯|翻訳|中文|中譯|譯|原文|歌詞|lyrics|詞|曲)\s*[:：／/]/i;
   const HEADER = /^[\s【\[（(]*(中文|中譯|翻譯|翻訳|譯文|歌詞|日文|原文|中日)[^\n]{0,4}[】\]）)]*$/;
@@ -45,6 +56,9 @@
   function alignPage(jaLines, pageLines, ctx) {
     const page = pageLines.map(l => String(l).replace(/ /g, ' ').trim()).filter(l => l && l.length < 200 && !JUNK.test(l) && !HEADER.test(l));
     const uniq = [...new Set(jaLines.map(t => (t || '').trim()).filter(t => t && norm(t)))];
+    const cache = new Map();
+    const P = (t) => { let v = cache.get(t); if (!v) { v = prep(t); cache.set(t, v); } return v; };
+    const S = (a, b) => simP(P(a), P(b));
     const map = {};
     let last = -1;
     // 方式一：日文一行、中文一行交錯（最常見）
@@ -52,7 +66,7 @@
       let best = -1, bestS = 0;
       const tryRange = (from, to) => {
         for (let j = from; j < to; j++) {
-          const s = sim(ja, page[j]);
+          const s = S(ja, page[j]);
           if (s > bestS) { bestS = s; best = j; }
           if (s === 1) break;
         }
@@ -63,24 +77,24 @@
       last = best;
       for (let k = best + 1; k <= best + 2 && k < page.length; k++) {
         const c = page[k];
-        if (isZh(c) && !uniq.some(u => sim(u, c) > 0.6)) { map[ja] = c; break; }
+        if (isZh(c) && !uniq.some(u => S(u, c) > 0.6)) { map[ja] = c; break; }
         if (isJa(c)) break;
       }
       // 同一行「日文　中文」寫在一起
       if (!map[ja]) {
         const m = page[best].split(/\s{2,}|\u3000+|\s*[／|｜]\s*|\t/).map(x => x.trim()).filter(Boolean);
-        if (m.length === 2 && sim(ja, m[0]) >= 0.6 && isZh(m[1])) map[ja] = m[1];
+        if (m.length === 2 && S(ja, m[0]) >= 0.6 && isZh(m[1])) map[ja] = m[1];
       }
     }
     let hit = Object.keys(map).length;
     // 方式二：日文整段在前、中文整段在後 → 依順序一行對一行
     // 網頁裡有日文、卻完全對不上這首歌 → 不是同一首，不用猜
     const pageHasJa = page.filter(isJa).length >= 3;     // 只有標題那一兩行日文的，不算有日文歌詞
-    const anyMatch = page.some(l => isJa(l) && uniq.some(u => sim(u, l) >= 0.6));
+    const anyMatch = page.some(l => isJa(l) && uniq.some(u => S(u, l) >= 0.6));
     const keys = ctx ? (ctx.keys || []).map(norm).filter(k => k.length >= 2) : [];
     const whole = ctx ? norm((ctx.title || '') + page.slice(0, 400).join('')) : '';
     const named = !ctx || keys.some(k => whole.includes(k));
-    if (hit < uniq.length * 0.5 && (anyMatch || (!pageHasJa && named))) {
+    if ((hit < uniq.length * 0.6 || hit <= 1) && (anyMatch || (!pageHasJa && named))) {
       const zh = page.filter(l => isZh(l) && !isJa(l));
       const seq = jaLines.map(t => (t || '').trim()).filter(t => t && norm(t));
       for (const n of [seq.length, uniq.length]) {
@@ -88,7 +102,8 @@
         const runs = [];
         let run = [];
         for (const l of page) {
-          if (isZh(l)) run.push(l); else if (isJa(l) || run.length) { if (run.length) runs.push(run); run = []; }
+          if (isZh(l)) run.push(l);
+          else if (isJa(l) || run.length) { if (run.length) runs.push(run); run = []; }
         }
         if (run.length) runs.push(run);
         const pool = runs.length ? runs.reduce((a, b) => (b.length > a.length ? b : a)) : zh;
