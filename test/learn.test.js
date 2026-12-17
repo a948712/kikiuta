@@ -1,7 +1,6 @@
 // 2026-12-17：羅馬拼音、聽寫難度／打字比對／分數
 const test = require('node:test');
 const assert = require('node:assert');
-const path = require('path');
 const Romaji = require('../src/romaji.js');
 const D = require('../src/dictation.js');
 const Furigana = require('../src/furigana.js');
@@ -16,12 +15,10 @@ test('假名轉羅馬字：拗音、促音、長音、ん', () => {
   assert.strictEqual(Romaji.kana('しんぶん'), 'shinbun');
 });
 
-let tk = null;
-const kuro = () => new Promise((res, rej) => {
-  if (tk) return res(tk);
-  require('kuromoji').builder({ dicPath: path.join(__dirname, '..', 'node_modules', 'kuromoji', 'dict') })
-    .build((err, t) => (err ? rej(err) : res(tk = t)));
-});
+// kuromoji 的斷詞結果先存成 fixture（CI 沒有裝套件，也不用載 17MB 的字典）
+const TOKENS = require('./fixtures/tokens.json');
+const tk = { tokenize: (s) => { if (!TOKENS[s]) throw new Error('fixture 沒有：' + s); return TOKENS[s]; } };
+const kuro = async () => tk;
 
 test('整行羅馬拼音：助詞 wa/e/o、動詞活用黏在一起、標點', async () => {
   const t = await kuro();
