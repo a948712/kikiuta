@@ -1,5 +1,5 @@
 import {
-  now, seek, repaintLyrics, showTab, openSaved, $, store, App,
+  now, seek, repaintLyrics, showTab, openSaved, pickVideo, $, store, App,
   player, playerReady, videoId, lines, offset, mode, pageState, tokenizer,
   info,
 } from './app.js';
@@ -356,6 +356,7 @@ App.on('save', (id) => { if (id === videoId) laMark(false); });
 // ============ 5. 歌單與學習進度 ============
 // 'playlists' = { lists: { 名稱: [影片ID] }, cur: 名稱或 '*'（全部已儲存的歌曲） }
 // 'progress'  = { 影片ID: 'new' | 'learning' | 'done' }（自己標的；沒標就依聽寫紀錄自動判斷）
+// 'plMeta'    = { 影片ID: { title, artist } }：從 YouTube Music／YouTube 播放清單匯入、還沒存歌詞的歌的名字
 const PROGRESS_NAME = { new: '新歌', learning: '練習中', done: '學過' };
 const plData = () => { const d = store.get('playlists', {}); d.lists = d.lists || {}; d.cur = d.cur || '*'; if (d.cur !== '*' && !d.lists[d.cur]) d.cur = '*'; return d; };
 function progressOf(id) {
@@ -379,11 +380,35 @@ function songScore(id, dt) {
   return { n: total ? Math.min(n, total) : n, total, rate: n ? Math.round(r.ok / n * 100) : null };
 }
 const libName = (s, id) => (s ? (s.info && s.info.track ? `${s.info.track}${s.info.artist ? ' / ' + s.info.artist : ''}` : s.title) : id);
+const metaName = (m) => (m ? `${m.title}${m.artist ? ' / ' + m.artist : ''}` : '');
+// 播得了的歌：存過歌詞的，或從播放清單匯入的（播到時會自動找歌詞）
+const plCanPlay = (id, lib, meta) => !!(lib[id] || meta[id]);
+
+// 把播放清單（app.js 的 showPlaylist）整個建成一個歌單；同名的歌單就把沒有的歌加到後面
+App.plImport = (title, items) => plImport(title, items);
+function plImport(title, items) {
+  items = (items || []).filter(v => v && /^[\w-]{11}$/.test(v.id));
+  if (!items.length) { toast('這個播放清單沒有歌。'); return; }
+  const d = plData();
+  const name = String(title || '').trim().slice(0, 30) || 'YouTube Music 歌單';
+  const list = d.lists[name] = d.lists[name] || [];
+  const meta = store.get('plMeta', {});
+  let added = 0;
+  for (const v of items) {
+    if (!meta[v.id]) meta[v.id] = { title: v.title || v.id, artist: v.artist || v.channel || '' };
+    if (!list.includes(v.id)) { list.push(v.id); added++; }
+  }
+  store.set('plMeta', meta);
+  d.cur = name;
+  plSave(d);
+  showTab('plist');
+  toast(added ? `已把 ${added} 首加入歌單「${name}」。按「▶ 播放歌單」就會一首一首播，還沒有歌詞的會自動找。` : `「${name}」裡已經有這些歌了。`);
+}
 
 App.renderPlist = () => renderPlist();
 function renderPlist() {
   flushStats();
-  const d = plData(), lib = store.peek('library', {});
+  const d = plData(), lib = store.peek('library', {}), meta = store.get('plMeta', {});
   const sel = $('#plSel'); sel.innerHTML = '';
   const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
   add('*', `（全部已儲存的歌曲 ${Object.keys(lib).length} 首）`);
@@ -401,11 +426,12 @@ function renderPlist() {
     const r = dt[id]; if (r) { ok += r.ok; all += r.ok + r.retry + r.shown; }
     const li = document.createElement('li');
     if (id === videoId) li.classList.add('playing');
-    if (!s) li.classList.add('gone');
+    const m = !s && meta[id];
+    if (!s && !m) li.classList.add('gone');
     const name = document.createElement('a'); name.className = 'plname';
-    name.textContent = s ? libName(s, id) : `${id}（已從歌曲清單刪除）`;
-    name.title = s ? '播放這首（從這首開始連續播）' : '';
-    if (s) name.onclick = () => plStart(ids, k);
+    name.textContent = s ? libName(s, id) : m ? `${metaName(m)}（還沒存歌詞）` : `${id}（已從歌曲清單刪除）`;
+    name.title = s ? '播放這首（從這首開始連續播）' : m ? '播放這首（會自動找歌詞；套好後按「儲存」存起來）' : '';
+    if (s || m) name.onclick = () => plStart(ids, k);
     const st = document.createElement('select'); st.className = 'pg pg-' + pg; st.title = '學習進度';
     for (const [v, t] of Object.entries(PROGRESS_NAME)) { const o = document.createElement('option'); o.value = v; o.textContent = t; st.appendChild(o); }
     st.value = pg;
@@ -503,7 +529,8 @@ async function plPlayIdx() {
   await App.saveIfDirty();
   const id = plPlaying.order[plPlaying.idx];
   const tab = App.currentTab;
-  openSaved(id);                       // openSaved 會切到歌詞頁
+  if (store.peek('library', {})[id]) openSaved(id);   // openSaved 會切到歌詞頁
+  else await pickVideo(id);      // 匯入、還沒存歌詞的歌：載入後會自動找歌詞
   if (tab && tab !== 'view') showTab(tab);   // 留在原本看的分頁（在歌詞頁就不要被切走）
   playWhenReady(id);
   renderPlist();
@@ -540,8 +567,8 @@ function playWhenReady(id) {
   tryPlay();
 }
 function plStart(ids, from = 0) {
-  const lib = store.peek('library', {});
-  let order = ids.filter(id => lib[id]);
+  const lib = store.peek('library', {}), meta = store.get('plMeta', {});
+  let order = ids.filter(id => plCanPlay(id, lib, meta));
   if (!order.length) { toast('這個歌單沒有可以播的歌。'); return; }
   let idx = Math.max(0, order.indexOf(ids[from]));
   if ($('#plShuffle').checked) {

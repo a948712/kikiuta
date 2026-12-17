@@ -108,7 +108,7 @@ if (!firstInstance) {
         const isApi = urlPath === '/jisho' || urlPath === '/zh' ||
           urlPath === '/web/search' || urlPath === '/web/page' ||
           /^\/lrclib\/(search|get)$/.test(urlPath) ||
-          /^\/yt\/(search|account|login|loginmsg|logout)$/.test(urlPath) ||
+          /^\/yt\/(search|account|login|loginmsg|logout|playlist|music\/(info|find))$/.test(urlPath) ||
           urlPath.startsWith('/ai/') || urlPath.startsWith('/data/');
         if (isApi && !isSameOriginReq(req)) { res.writeHead(403); return res.end(); }
 
@@ -116,7 +116,7 @@ if (!firstInstance) {
         if (lr) return proxyLrclib(lr[1], req.url.split('?')[1] || '', res);
         if (urlPath === '/jisho') return proxyJisho(req.url.split('?')[1] || '', res);
         if (urlPath === '/zh') return proxyZh(req.url.split('?')[1] || '', res);
-        if (/^\/yt\/(search|account|login|loginmsg|logout)$/.test(urlPath)) return ytSvc.ytRoute(urlPath, req, res);
+        if (/^\/yt\/(search|account|login|loginmsg|logout|playlist|music\/(info|find))$/.test(urlPath)) return ytSvc.ytRoute(urlPath, req, res);
         if (urlPath === '/web/search') return webSearch(new URLSearchParams(req.url.split('?')[1] || ''), res);
         if (urlPath === '/web/page') return webPage(new URLSearchParams(req.url.split('?')[1] || ''), res);
         if (urlPath.startsWith('/ai/')) return aiSvc.aiRoute(urlPath, req, res);

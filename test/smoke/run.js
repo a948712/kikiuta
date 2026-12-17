@@ -324,6 +324,36 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     await p.unroute('**/ai/title');
     await p.evaluate(() => import('/study.js').then(m => m.aiConfig({ deepseekKey: '' })));
   });
+  await step('YouTube Music：影片自己的時間軸歌詞排第一、自動套用（假的 YouTube Music 回應）', async () => {
+    const YTM = '[00:02.00]ねえ 聞こえる\n[00:06.00]遠い空の向こう\n[00:10.00]光る星を探して';
+    await p.route('**/yt/music/info?*', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(
+      { ok: true, id: 'ddddddddddd', title: '星の歌', artist: 'テスト歌手', album: 'アルバム', length: 200, type: 'ATV',
+        lyrics: { synced: YTM, plain: YTM.replace(/\[[^\]]+\]/g, ''), source: '提供元: Musixmatch' } }) }));
+    await p.click('[data-tab="view"]');
+    await p.fill('#url', 'https://music.youtube.com/watch?v=ddddddddddd&si=abc'); await p.click('#loadBtn');
+    await p.waitForTimeout(1800);
+    const t = await p.$$eval('#lyrics li .txt', l => l.map(x => x.textContent).join('|'));
+    if (!t.includes('探') || !t.includes('ねえ')) throw new Error(t);
+    const fs2 = await p.textContent('#fStatus');
+    if (!/YouTube Music/.test(fs2)) throw new Error(fs2);
+    if (await p.inputValue('#fTrack') !== '星の歌') throw new Error('fTrack ' + await p.inputValue('#fTrack'));
+    if (!(await p.$('#fResults .tag.ytm'))) throw new Error('no ytm tag');
+    await p.unroute('**/yt/music/info?*');
+  });
+  await step('YouTube Music 播放清單：列出歌曲、全部加入歌單、還沒存歌詞的歌也能播', async () => {
+    await p.route('**/yt/playlist?*', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(
+      { title: 'テスト清單', items: [{ id: 'eeeeeeeeeee', title: '一曲目', artist: 'A', channel: 'A', album: '', length: '3:00' },
+        { id: 'fffffffffff', title: '二曲目', artist: 'B', channel: 'B', album: '', length: '4:00' }], why: '' }) }));
+    await p.fill('#url', 'https://music.youtube.com/playlist?list=PLsmoketest123'); await p.click('#loadBtn');
+    await p.waitForTimeout(600);
+    const st = await p.textContent('#sStatus');
+    if (!/共 2 首/.test(st)) throw new Error(st);
+    if (await p.$$eval('#sList li', l => l.length) !== 2) throw new Error('list');
+    await p.click('#sStatus .sImport'); await p.waitForTimeout(500);
+    const pl = await p.textContent('#plList');
+    if (!pl.includes('一曲目') || !pl.includes('還沒存歌詞')) throw new Error(pl);
+    await p.unroute('**/yt/playlist?*');
+  });
   await step('讀不到學習資料時：顯示警告、不會寫入（不會蓋掉檔案裡的資料）', async () => {
     const p2 = await ctx.newPage();
     let posts = 0;
