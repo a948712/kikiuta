@@ -36,8 +36,10 @@ export let ab = null;          // { a, b }（影片時間，秒）
 export let abVid = null, abSeekAt = 0;
 export let playStop = null;    // 單字卡「聽例句」：播到這個時間就暫停
 // 給 extra.js 用：從 t 開始播，播到 end 就停（取代直接改全域變數）
-export function playRange(t, end) { seek(t); playStop = end; }
+export let playStopAt = 0;     // 跳轉的時間：剛跳轉時播放器回報的可能還是舊時間，先不要判斷要不要停
+export function playRange(t, end) { seek(t); playStop = end; playStopAt = performance.now(); }
 App.setPlayStop = playRange;
+App.on('videoChange', () => { playStop = null; });
 
 export function abShow() {
   $('#abState').textContent = !ab ? '' : ab.b === null ? `A ${fmtT(ab.a)}，到終點按 B` : `${fmtT(ab.a)} ↔ ${fmtT(ab.b)} 重複中`;
@@ -66,7 +68,7 @@ $('#abOff').onclick = (e) => { blurSoon(e); ab = null; abShow(); };
 // 每個畫面更新都會由 app.js 的 tick() 發出 'tick' 事件
 export function studyTick() {
   if (ab && abVid !== videoId) { ab = null; abShow(); }
-  if (playStop !== null && now() >= playStop) { playStop = null; pause(); }
+  if (playStop !== null && performance.now() - playStopAt >= 700 && now() >= playStop) { playStop = null; pause(); }
   if (!ab || ab.b === null || dictActive() || syncing) return;
   if (performance.now() - abSeekAt < 600) return;   // 剛跳轉時播放器回報的時間可能還是舊的
   if (now() >= ab.b) { abSeekAt = performance.now(); seek(ab.a); }
@@ -685,7 +687,7 @@ $('#vPlay').onclick = async (e) => {
 };
 document.addEventListener('keydown', (e) => {
   if (!review || !$('#vocab').classList.contains('active')) return;
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) return;
+  if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(e.target.tagName) || e.target.isContentEditable) return;
   if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!review.back) showBack(); else grade(3); }
   else if (/^[1-4]$/.test(e.key)) { e.preventDefault(); if (!review.back) showBack(); else grade(+e.key); }
   else if (e.key === 'p' || e.key === 'P') { e.preventDefault(); $('#vPlay').click(); }
@@ -1559,22 +1561,22 @@ export const AI_DICT_MAX = 400;
 // AI 結果快取（查字典、文法解說共用的做法）：
 //  - 最近用過的排到最後，滿了先刪最久沒用的（不是最早加入的）
 //  - 自己選了特定模型時，別的模型的舊結果不算（「自動」就都可以用）
+export const aiRecent = {};   // storeKey → 上次寫入後用過的 key（照使用順序）
 export function aiCacheGet(storeKey, key, max) {
   const peek = store.peek(storeKey, {});
   const v = peek[key];
   if (!v) return undefined;
   const want = aiCfg ? provCfg(aiCfg.provider).model : 'auto';
   if (want && want !== 'auto' && v.model && v.model !== want) return undefined;
-  const keys = Object.keys(peek);
-  if (keys.indexOf(key) < keys.length - Math.min(50, max / 4)) {   // 不在最近用過的那一段：移到最後
-    const all = store.get(storeKey, {});
-    delete all[key]; all[key] = v;
-    store.set(storeKey, all);
-  }
+  // 讀的時候不要整份重寫到硬碟：先記在記憶體，下次 aiCachePut 寫入時再一起排到最後
+  const r = aiRecent[storeKey] || (aiRecent[storeKey] = new Set());
+  r.delete(key); r.add(key);
   return v;
 }
 export function aiCachePut(storeKey, key, val, max) {
   const all = store.get(storeKey, {});
+  for (const k of aiRecent[storeKey] || []) if (k in all) { const v = all[k]; delete all[k]; all[k] = v; }
+  delete aiRecent[storeKey];
   delete all[key]; all[key] = val;
   const keys = Object.keys(all);
   if (keys.length > max) keys.slice(0, keys.length - max).forEach(k => delete all[k]);

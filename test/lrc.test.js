@@ -79,3 +79,18 @@ test('LRC 的 [id:]、[tool:]、[au:]、[#:] 資訊行不會變成歌詞', () =>
   const out = LRC.parse('[id: abc]\n[au: someone]\n[#: note]\n[00:01.00]hello\n[tool: x]\n[00:03.00]world');
   assert.deepEqual(out.map(l => l.text), ['hello', 'world']);
 });
+
+test('LRC.parse allows whitespace between stacked timestamps', () => {
+  const res = LRC.parse('[00:12.00] [00:30.00]Chorus\n[00:20.00]Verse');
+  assert.deepEqual(res, [
+    { time: 12, text: 'Chorus' },
+    { time: 20, text: 'Verse' },
+    { time: 30, text: 'Chorus' },
+  ]);
+});
+
+test('LRC.parse fills untimed line after a multi-timestamp line from its earliest timestamp', () => {
+  const res = LRC.parse('[00:10.00][00:50.00]A\nB\n[00:20.00]C');
+  const b = res.find(l => l.text === 'B');
+  assert.equal(b.time, 15);
+});

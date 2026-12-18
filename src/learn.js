@@ -241,23 +241,45 @@ App.songLevelText = (id) => {
   return r && r.total ? `${r.lv ? '難度 N' + r.lv : '難度 —'}・生字 ${r.unk}` : '';
 };
 let plBusy = false;
+// 簡單的字串雜湊（FNV-1a）：用來判斷歌詞、熟悉度有沒有變，沒變就不用重新斷詞
+function strHash(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(36);
+}
+// 熟悉度的「版本」：自己標的狀態、單字本算出的狀態、自動判斷的等級設定、等級資料載好沒
+function famSig() {
+  const d = famData();
+  if (!d.sig) d.sig = strHash(JSON.stringify([d.marks, [...d.vocab].sort(), d.auto, d.jl]));
+  return d.sig;
+}
 async function levelLibrary() {
   if (plBusy || !tkReady) return;
   plBusy = true;
   try {
-    const lib = store.peek('library', {}), m = store.get('songLevel', {});
+    const lib = store.peek('library', {}), m = store.peek('songLevel', {});
+    const upd = {};
     let changed = false;
     for (const [id, s] of Object.entries(lib)) {
       if (!s || !s.lrc) continue;
+      const sig = strHash(s.lrc) + ':' + famSig();
+      const o = m[id];
+      if (o && o.sig === sig) continue;   // 歌詞和熟悉度都沒變：不用重算
       let ls; try { ls = LRC.parse(s.lrc); } catch { continue; }
       const r = await analyzeLines(ls);
       if (!r || !r.total) continue;
-      const o = m[id];
-      if (!o || o.lv !== r.lv || o.unk !== r.unk || o.total !== r.total || o.learning !== r.learning) { m[id] = r; changed = true; }
+      r.sig = sig;
+      if (!o || o.lv !== r.lv || o.unk !== r.unk || o.total !== r.total || o.learning !== r.learning) changed = true;
+      upd[id] = r;
       await new Promise(res => setTimeout(res, 0));   // 讓畫面有機會更新
     }
-    for (const id of Object.keys(m)) if (!lib[id]) { delete m[id]; changed = true; }
-    if (changed) { store.set('songLevel', m); if (typeof App.renderPlist === 'function' && $('#plist') && $('#plist').classList.contains('active')) App.renderPlist(); }
+    // 寫入前重新讀一次：算的這段時間裡目前這首歌可能已經存了新的難度，只合併這次算過的
+    const cur = store.get('songLevel', {}), lib2 = store.peek('library', {});
+    let dirty = false;
+    for (const [id, r] of Object.entries(upd)) if (lib2[id]) { cur[id] = r; dirty = true; }
+    for (const id of Object.keys(cur)) if (!lib2[id]) { delete cur[id]; dirty = changed = true; }
+    if (dirty) store.set('songLevel', cur);
+    if (changed && typeof App.renderPlist === 'function' && $('#plist') && $('#plist').classList.contains('active')) App.renderPlist();
   } finally { plBusy = false; }
 }
 App.on('tabChange', (n) => { if (n === 'plist') { if (!window.JLPT) needJlpt(); setTimeout(levelLibrary, 50); } });

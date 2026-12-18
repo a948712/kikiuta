@@ -527,6 +527,7 @@ $('#plShuffle').onchange = (e) => store.set('plShuffle', e.target.checked);
 let plPlaying = null;   // { order:[影片ID], idx }
 async function plPlayIdx() {
   await App.saveIfDirty();
+  if (!plPlaying) return;   // 等存檔對話框時已經停止連續播放
   const id = plPlaying.order[plPlaying.idx];
   const tab = App.currentTab;
   if (store.peek('library', {})[id]) openSaved(id);   // openSaved 會切到歌詞頁
@@ -672,12 +673,12 @@ $('#bkFile').onchange = async (e) => {
     cur = store.get(k, null);
     if (store.set(k, cur == null ? bak : mergeVal(k, cur, bak))) n++; else failed++;
   }
+  reloadStats();   // 記憶體裡的學習紀錄換成合併後的，之後再存檔才不會把舊的寫回去
   // 先確定寫進檔案再重新整理畫面；沒寫成功就不要重新整理（不然看到的是舊資料，卻以為還原好了）
   if (!(await store.flush())) {
     await App.ask('還原的資料沒有全部寫進檔案（可能是硬碟被鎖住或空間不足）。\n程式會在背景繼續重試；請先不要關閉程式，過一會兒再到這裡重新還原一次確認。', ['知道了']);
     return;
   }
-  reloadStats();
   await App.ask(`已還原 ${n} 項資料${skipped ? `，略過 ${skipped} 項不認得的資料` : ''}${failed ? `；有 ${failed} 項沒有還原（儲存失敗）` : ''}，畫面會重新整理。`, ['好']);
   location.reload();
 };
@@ -705,8 +706,8 @@ $('#bkAuto').onclick = async (e) => {
     })).json();
   } catch (err) { r = { error: err.message }; }
   if (!r || r.error || !r.ok) { App.ask('還原失敗：' + ((r && (r.error || (r.failed || []).length + ' 項沒寫進檔案')) || '沒有回應'), ['知道了']); return; }
+  store.freeze();   // 重新整理前不要再把畫面上舊的資料（例如學習紀錄）寫回去（等對話框時也不行）
   await App.ask(`已還原到 ${label(shown[pick])} 的資料，畫面會重新整理。`, ['好']);
-  store.freeze();   // 重新整理前不要再把畫面上舊的資料（例如學習紀錄）寫回去
   location.reload();
 };
 (() => {

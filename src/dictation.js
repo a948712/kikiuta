@@ -90,7 +90,10 @@
     let ok = true;
     for (const sg of segs || []) {
       if (sg.ruby) { per.push(toHira(sg.ruby)); for (let k = 1; k < sg.text.length; k++) per.push(null); }
-      else for (const ch of sg.text) per.push(toHira(ch));
+      else {
+        // 以 UTF-16 單位對齊 src.length：𠮟、emoji 這類兩個單位的字，第二個單位標成 null（不能從中間切）
+        for (const ch of sg.text) { per.push(toHira(ch)); for (let k = 1; k < ch.length; k++) per.push(null); }
+      }
     }
     if (per.length !== src.length) ok = false;
     let at = 0;

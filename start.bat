@@ -10,6 +10,11 @@ if errorlevel 1 (
 
 echo Checking packages...
 call npm install --no-audit --no-fund --loglevel=error
+if errorlevel 1 (
+  echo [ERROR] npm install failed. Please take a screenshot of this window.
+  pause
+  exit /b 1
+)
 
 node setup-electron.js
 if errorlevel 1 (

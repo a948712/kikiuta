@@ -14,7 +14,7 @@
     <p id="sStatus" class="muted"></p>
     <ol id="sList"></ol>
   </div>
-  <select id="library" aria-label="已儲存的歌曲"><option value="">— 已儲存的歌曲 —</option></select>
+  <select id="library" aria-label="歌曲清單"><option value="">— 歌曲清單 —</option></select>
   <button id="saveBtn" title="把目前影片與歌詞存到歌曲清單">儲存</button>
   <button id="deleteBtn" title="從清單刪除">刪除</button>
 </header>
@@ -82,14 +82,14 @@
   </section>
 
   <section id="right">
-    <div id="tabs" role="navigation" aria-label="分頁">
-      <button class="tab active" data-tab="view">歌詞</button>
-      <button class="tab" data-tab="find" id="findTab">找歌詞</button>
-      <button class="tab" data-tab="study" id="studyTab" title="聽寫、單字本、學習紀錄">學習</button>
-      <button class="tab" data-tab="settings" id="setTab">設定</button>
+    <div id="tabs" role="tablist" aria-label="分頁">
+      <button class="tab active" data-tab="view" role="tab" aria-selected="true" aria-controls="view">歌詞</button>
+      <button class="tab" data-tab="find" role="tab" aria-selected="false" aria-controls="find" id="findTab">找歌詞</button>
+      <button class="tab" data-tab="study" role="tab" aria-selected="false" aria-controls="study" id="studyTab" title="聽寫、單字本、學習紀錄">學習</button>
+      <button class="tab" data-tab="settings" role="tab" aria-selected="false" aria-controls="settings" id="setTab">設定</button>
     </div>
 
-    <div id="view" class="panel active">
+    <div id="view" class="panel active" role="tabpanel">
       <p id="trSrcView"></p>
       <p id="songLevel" hidden></p>
       <ol id="lyrics" aria-label="歌詞"></ol>
@@ -97,7 +97,7 @@
       <p id="emptyMsg" class="muted">還沒有歌詞。到「找歌詞」搜尋，或到「設定 → 編輯／貼上歌詞」自己貼。</p>
     </div>
 
-    <div id="find" class="panel">
+    <div id="find" class="panel" role="tabpanel">
       <p class="muted">從 <b>YouTube Music</b> 和 <b>LRCLIB</b> 免費歌詞庫找有時間軸的歌詞。載入影片時會自動找一次
         （YouTube Music 認得的歌直接用它的歌名、歌手），很確定是同一首就直接套用；不確定就列在這裡讓你選。</p>
       <div class="row">
@@ -130,7 +130,7 @@
       </details>
     </div>
 
-    <div id="settings" class="panel">
+    <div id="settings" class="panel" role="tabpanel">
       <section class="card">
       <h3>外觀</h3>
       <div class="setrow">
@@ -332,7 +332,7 @@
       </section>
     </div>
 
-    <div id="edit" class="panel">
+    <div id="edit" class="panel" role="tabpanel">
       <button class="back" data-goto="settings">← 回設定</button>
       <p class="muted">可貼 LRC 格式（例如 <code>[00:12.34]歌詞</code>），或沒有時間的純歌詞（之後用「打拍對時」加上時間）。</p>
       <textarea id="lrcText" spellcheck="false"></textarea>
@@ -344,7 +344,7 @@
       </div>
     </div>
 
-    <div id="sync" class="panel">
+    <div id="sync" class="panel" role="tabpanel">
       <button class="back" data-goto="settings">← 回設定</button>
       <p class="muted">播放影片，在每一行歌詞<b>開始唱</b>的瞬間按 <kbd>空白鍵</kbd> 或 <kbd>↓</kbd> 打點。
         <kbd>Backspace</kbd> 取消上一個點，<kbd>←</kbd> 倒退 3 秒。做完按「完成」。</p>
@@ -355,14 +355,14 @@
       <ol id="syncList"></ol>
     </div>
 
-    <div id="study" class="panel">
-      <div id="subtabs" role="navigation" aria-label="學習">
-        <button class="subtab" data-tab="dict">聽寫</button>
-        <button class="subtab" data-tab="vocab" id="vocabTab">單字本</button>
-        <button class="subtab" data-tab="stats">紀錄</button>
-        <button class="subtab" data-tab="plist" title="播放清單與每首歌的學習進度">歌單</button>
+    <div id="study" class="panel" role="tabpanel">
+      <div id="subtabs" role="tablist" aria-label="學習">
+        <button class="subtab" data-tab="dict" role="tab" aria-selected="false" aria-controls="dict">聽寫</button>
+        <button class="subtab" data-tab="vocab" role="tab" aria-selected="false" aria-controls="vocab" id="vocabTab">單字本</button>
+        <button class="subtab" data-tab="stats" role="tab" aria-selected="false" aria-controls="stats">紀錄</button>
+        <button class="subtab" data-tab="plist" role="tab" aria-selected="false" aria-controls="plist" title="歌單與每首歌的學習進度">歌單</button>
       </div>
-      <div id="dict" class="subpanel">
+      <div id="dict" class="subpanel" role="tabpanel">
         <div class="row dhead">
           <b id="dLineNo">—</b>
           <button id="dPrev" title="上一行（←）">◀ 上一行</button>
@@ -408,7 +408,7 @@
         <p id="dEmpty" class="muted">先載入影片、套用有時間軸的歌詞，才能聽寫。</p>
       </div>
 
-      <div id="vocab" class="subpanel">
+      <div id="vocab" class="subpanel" role="tabpanel">
         <div class="row vhead">
           <button id="vReview" class="primary">開始複習</button>
           <b id="vDue"></b>
@@ -440,7 +440,7 @@
         <p id="vEmpty" class="muted">單字本還是空的。</p>
       </div>
 
-      <div id="plist" class="subpanel">
+      <div id="plist" class="subpanel" role="tabpanel">
         <div class="row plhead">
           <select id="plSel" title="選擇歌單" aria-label="選擇歌單"></select>
           <button id="plNew">＋ 新歌單</button>
@@ -465,7 +465,7 @@
         <p class="muted hint">學習進度：<b class="pg-new">新歌</b>還沒練過；<b class="pg-learning">練習中</b>開始聽寫後自動標上；<b class="pg-done">學過</b>要自己標（點狀態可以切換）。聽寫正確率 = 練過的行裡一次就答對的比例。</p>
       </div>
 
-      <div id="stats" class="subpanel">
+      <div id="stats" class="subpanel" role="tabpanel">
         <div id="sToday" class="scards"></div>
         <h3>最近 14 天聽歌時間</h3>
         <div id="sChart"></div>

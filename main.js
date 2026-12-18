@@ -2,6 +2,7 @@
 // 因為 YouTube 內嵌播放器在 file:// 底下會拒絕播放（錯誤 152/153）。
 const { app, BrowserWindow, shell, session, dialog, safeStorage, nativeTheme } = require('electron');
 const http = require('http');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { proxyLrclib, proxyJisho, proxyZh, webSearch, webPage } = require('./lib/web');
@@ -20,7 +21,11 @@ const firstInstance = app.requestSingleInstanceLock();
 if (!firstInstance) {
   app.quit();
 } else {
-  let mainWin = null;
+  let mainWin = null, mainWcId = -1;
+  // 本機 API 的通行碼：每次啟動重新產生，只由主程式加在主視窗送出的請求上（見 createWindow 的 onBeforeSendHeaders）。
+  // 只檢查 X-App 標頭的話，電腦上任何程式或網頁都能自己加上它，借用使用者的 AI 金鑰。
+  const API_TOKEN = crypto.randomBytes(24).toString('hex');
+  const API_TOKEN_BUF = Buffer.from(API_TOKEN);
   const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
   const YOUTUBE = /^https:\/\/(www\.|m\.|music\.)?youtube\.com\//;
   const WEBVIEW_OK = /^https:\/\/((www\.|m\.|music\.)?youtube\.com|consent\.(youtube|google)\.com)\//;
@@ -63,6 +68,7 @@ if (!firstInstance) {
     "worker-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
+    "frame-ancestors 'none'",
   ].join('; ');
 
   function serveFile(file, res) {
@@ -77,8 +83,14 @@ if (!firstInstance) {
     });
   }
 
+  function hasToken(req) {
+    const t = Buffer.from(String(req.headers['x-kk-token'] || ''));
+    return t.length === API_TOKEN_BUF.length && crypto.timingSafeEqual(t, API_TOKEN_BUF);
+  }
+
   function isSameOriginReq(req) {
     if (req.headers['x-app'] !== 'lyrics-player') return false;
+    if (!hasToken(req)) return false;
     const origin = req.headers.origin;
     if (origin && !OK_ORIGINS.has(String(origin).toLowerCase())) return false;
     return true;
@@ -99,6 +111,7 @@ if (!firstInstance) {
   function listenOn(port) {
     return new Promise((resolve, reject) => {
       const server = http.createServer((req, res) => {
+        res.setHeader('X-Frame-Options', 'DENY');
         if (!OK_HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(403); return res.end(); }
         let urlPath;
         try { urlPath = decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400); return res.end(); }
@@ -179,8 +192,15 @@ if (!firstInstance) {
   });
 
   async function createWindow() {
-    ytSvc.hideHintsForLogin(session.defaultSession);
     for (const ses of [session.defaultSession, session.fromPartition('persist:youtube')]) guardSession(ses);
+    // 本機 API 的通行碼只加在主視窗自己的請求上（同步 XHR、keepalive fetch 也會經過這裡）；
+    // 其他程式、瀏覽器分頁不經過這個 session，拿不到通行碼。
+    // 一個 session 只能有一個 onBeforeSendHeaders，登入視窗改成用自己的暫時 session（見 lib/yt-auth.js），不會互相蓋掉。
+    session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['http://127.0.0.1:*/*', 'http://localhost:*/*'] }, (d, cb) => {
+      const id = mainWin && !mainWin.isDestroyed() ? mainWin.webContents.id : mainWcId;
+      if (id < 0 || d.webContentsId !== id) return cb({});
+      cb({ requestHeaders: { ...d.requestHeaders, 'X-KK-Token': API_TOKEN } });
+    });
     dataSvc.dailyBackup();   // 每天第一次開：先備份學習資料（保留 7 天）
     let port;
     try { port = await startServer(); } catch (err) {
@@ -203,6 +223,7 @@ if (!firstInstance) {
       // backgroundThrottling: false：視窗縮小時計時器不要被降速（網頁模式偵測播完、歌單換下一首、聽歌時間都靠它）
       webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: true, backgroundThrottling: false },
     });
+    mainWcId = win.webContents.id;
     win.webContents.on('will-navigate', (e, url) => {
       if (url.startsWith(home)) return;
       e.preventDefault();

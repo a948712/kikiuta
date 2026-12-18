@@ -16,7 +16,8 @@
       const times = [];
       let m, last = 0;
       TAG.lastIndex = 0;
-      while ((m = TAG.exec(raw)) && m.index === last) {
+      // 連續的時間標籤之間可以有空白：[00:12.00] [00:30.00]歌詞
+      while ((m = TAG.exec(raw)) && (m.index === last || !raw.slice(last, m.index).trim())) {
         const frac = m[3] ? parseInt(m[3].padEnd(3, '0').slice(0, 3), 10) / 1000 : 0;
         times.push(parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + frac);
         last = TAG.lastIndex;
@@ -24,7 +25,8 @@
       const words = raw.slice(last).replace(INLINE_TAG, '').trim();
       if (times.length) {
         hasTime = true;
-        for (const t of times) lines.push({ time: t, text: words });
+        const minT = Math.min(...times);
+        for (const t of times) lines.push({ time: t, text: words, minT });
       } else if (words) {
         lines.push({ time: null, text: words });
       }
@@ -44,7 +46,8 @@
       if (lines[i].time !== null) continue;
       let j = i;
       while (j < lines.length && lines[j].time === null) j++;
-      const prev = i > 0 ? lines[i - 1].time : null;
+      // 前一行有多個時間標籤時，以它最早的時間為準（不是最後一個）
+      const prev = i > 0 ? (lines[i - 1].minT ?? lines[i - 1].time) : null;
       const next = j < lines.length ? lines[j].time : null;
       const n = j - i;
       for (let k = 0; k < n; k++) {

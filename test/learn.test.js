@@ -81,3 +81,11 @@ test('四選一：正確答案＋3 個不重複的錯誤選項，含發音很像
   assert.strictEqual(D.choicesFor('夢', [], rnd).length, 4);
   assert.strictEqual(D.linePoints(2, 'ok', 'choice', false), 10);
 });
+
+test('attachReadings：𠮟、emoji 這類 UTF-16 兩個單位的字不會讓讀音對不上', () => {
+  const text = '😀夜を𠮟る';
+  const segs = [{ text: '😀' }, { text: '夜', ruby: 'よる' }, { text: 'を' }, { text: '𠮟', ruby: 'しか' }, { text: 'る' }];
+  const blocks = D.attachReadings([{ text: '😀' }, { text: '夜' }, { text: 'を' }, { text: '𠮟る' }], text, segs);
+  assert.strictEqual(blocks[1].reading, 'よる');
+  assert.strictEqual(blocks[3].reading, 'しかる');
+});

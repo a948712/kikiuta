@@ -51,3 +51,10 @@ test('Furigana.annotate fixes standalone irregular words without breaking compou
     { text: '鏡', ruby: 'きょう' },
   ]);
 });
+
+test('Furigana.align handles CJK Extension B kanji (𠮟)', () => {
+  assert.deepEqual(Furigana.align('𠮟る', 'シカル'), [
+    { text: '𠮟', ruby: 'しか' },
+    { text: 'る' },
+  ]);
+});

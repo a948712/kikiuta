@@ -1,7 +1,7 @@
 // 振假名：用 kuromoji 斷詞取得讀音，再把讀音對到漢字上（送假名不重複標）。
 (function (root) {
-  const KANJI = /[㐀-䶿一-鿿豈-﫿々〆ヶ]/;
-  const KANJI_RUN = /[㐀-䶿一-鿿豈-﫿々〆ヶ]+/g;
+  const KANJI = /[㐀-䶿一-鿿豈-﫿々〆ヶ\u{20000}-\u{2FA1F}]/u;
+  const KANJI_RUN = /[㐀-䶿一-鿿豈-﫿々〆ヶ\u{20000}-\u{2FA1F}]+/gu;
 
   const toHira = (s) => String(s || '').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
   const toKata = (s) => String(s || '').replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60));
