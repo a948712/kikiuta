@@ -747,16 +747,16 @@ input.slot.typ.bad { border-color: var(--red); color: var(--red-text); backgroun
 /* 網頁版沒有自動備份（資料在瀏覽器裡）：不顯示「從自動備份還原」 */
 html.web #bkAuto { display: none; }
 
-/* 演唱進度條（測試功能）：--lp 是 0～1，由 app.js paintProgress 每一格更新 */
-body.prog-on.sub-below #nowLine { position: relative; }
-body.prog-on #nowLine.has-prog:not(:empty)::after {
-  content: ''; position: absolute; left: 1.2em; right: 1.2em; bottom: .12em; height: 3px; border-radius: 2px; pointer-events: none;
-  background: linear-gradient(to right, #8a7cff calc(var(--lp, 0) * 100%), rgba(255, 255, 255, .16) 0);
+/* 演唱進度（測試功能，卡拉 OK 效果）：app.js paintProgress 依時間給字加 k-done（唱過）、k-now（正在唱，--kp 是這個字唱了多少） */
+body.prog-on #nowLine .k-done { color: #b8adff; transition: color .12s; }
+body.prog-on #nowLine .k-now {
+  color: #fff; text-shadow: 0 0 .35em rgba(160, 145, 255, .95), 0 0 .12em rgba(160, 145, 255, .9);
+  background: linear-gradient(to bottom, transparent 92%, rgba(184, 173, 255, .9) 92%) no-repeat 0 0 / calc(var(--kp, 0) * 100%) 100%;
 }
-body.prog-on.sub-overlay #nowLine.has-prog:not(:empty)::after { left: .6em; right: .6em; bottom: .08em; }
-body.prog-on #lyrics li.current { position: relative; }
-body.prog-on #lyrics li.current::after {
-  content: ''; position: absolute; left: 12px; right: 12px; bottom: 3px; height: 3px; border-radius: 2px; pointer-events: none;
-  background: linear-gradient(to right, var(--tint) calc(var(--lp, 0) * 100%), var(--fill) 0);
+body.prog-on #nowLine .k-done rt, body.prog-on #nowLine .k-now rt { color: #b8adff; }
+body.prog-on #lyrics li.current .k-done { color: var(--tint); transition: color .12s; }
+body.prog-on #lyrics li.current .k-done rt, body.prog-on #lyrics li.current .k-now rt { color: var(--tint); }
+body.prog-on #lyrics li.current .k-now {
+  color: var(--tint); text-shadow: 0 0 .4em var(--tint-soft);
+  background: linear-gradient(to bottom, transparent 90%, var(--tint) 90%) no-repeat 0 0 / calc(var(--kp, 0) * 100%) 100%;
 }
-body.prog-on #lyrics li.current:not([style*="--lp"])::after { display: none; }

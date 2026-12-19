@@ -47,22 +47,27 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     const n = await p.$$eval('#lyrics li', l => l.length); if (n !== 2) throw new Error('lines ' + n);
     const off = await p.textContent('#offsetVal'); if (!off.includes('+0.5')) throw new Error(off);
   });
-  await step('演唱進度條跟著時間走', async () => {
-    // 舊歌：1 秒、5 秒兩行，微調 +0.5 秒 → 播到 3 秒時第一行唱了 (3-0.5-1)/4 = 0.375
+  await step('演唱進度效果：唱到哪個字就亮哪個字', async () => {
+    // 舊歌：1 秒、5 秒兩行，微調 +0.5 秒 → 播到 3 秒時第一行唱了 (3-0.5-1)/4 = 37.5%
     await p.evaluate(() => { window.__yt.t = 3; window.__yt.playVideo(); });
     await p.waitForTimeout(300);
-    const r = await p.evaluate(() => ({
+    const get = () => p.evaluate(() => ({
       on: document.body.classList.contains('prog-on'),
-      sub: parseFloat(document.querySelector('#nowLine').style.getPropertyValue('--lp')),
-      li: parseFloat(document.querySelector('#lyrics li.current')?.style.getPropertyValue('--lp')),
-      bar: getComputedStyle(document.querySelector('#nowLine'), '::after').content,
+      subDone: document.querySelectorAll('#nowLine .k-done').length, subNow: document.querySelectorAll('#nowLine .k-now').length,
+      liDone: document.querySelectorAll('#lyrics li.current .k-done').length, liNow: document.querySelectorAll('#lyrics li.current .k-now').length,
+      text: document.querySelector('#nowLine').textContent,
     }));
-    if (!r.on || Math.abs(r.sub - 0.375) > 0.01 || Math.abs(r.li - 0.375) > 0.01 || r.bar === 'none') throw new Error(JSON.stringify(r));
+    const r = await get();
+    if (!r.on || !r.subDone || r.subNow !== 1 || !r.liDone || r.liNow !== 1 || !r.text.includes('夢')) throw new Error(JSON.stringify(r));
     if (process.env.SMOKE_SHOT) await p.screenshot({ path: process.env.SMOKE_SHOT });
+    await p.evaluate(() => { window.__yt.t = 4.4; });
+    await p.waitForTimeout(200);
+    const r2 = await get();
+    if (r2.subDone <= r.subDone) throw new Error('時間往後，亮的字沒有變多 ' + JSON.stringify([r, r2]));
     await p.evaluate(() => { document.querySelector('#progOn').click(); });
     await p.waitForTimeout(200);
-    const off = await p.evaluate(() => [document.body.classList.contains('prog-on'), document.querySelector('#nowLine').style.getPropertyValue('--lp')]);
-    if (off[0] || off[1]) throw new Error('關掉後還在 ' + off);
+    const off = await get();
+    if (off.on || off.subDone || off.subNow || off.liDone) throw new Error('關掉後還在 ' + JSON.stringify(off));
     await p.evaluate(() => { document.querySelector('#progOn').click(); window.__yt.pauseVideo(); window.__yt.t = 0; });
   });
   await step('切換所有分頁', async () => {
