@@ -60,10 +60,12 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     const r = await get();
     if (!r.on || !r.subDone || r.subNow !== 1 || !r.liDone || r.liNow !== 1 || !r.text.includes('夢')) throw new Error(JSON.stringify(r));
     if (process.env.SMOKE_SHOT) await p.screenshot({ path: process.env.SMOKE_SHOT });
+    // 這行畫好之後字幕又多了一行（真的程式裡是中文翻譯 .zhline 下一格才加上）：重新整理後，已經包過的字還是要跟著亮
+    await p.evaluate(() => { const z = document.createElement('div'); z.className = 'roline'; z.textContent = 'yume wo'; document.querySelector('#nowLine').appendChild(z); });
     await p.evaluate(() => { window.__yt.t = 4.4; });
     await p.waitForTimeout(200);
     const r2 = await get();
-    if (r2.subDone <= r.subDone) throw new Error('時間往後，亮的字沒有變多 ' + JSON.stringify([r, r2]));
+    if (r2.subDone <= r.subDone || r2.subDone !== r2.liDone) throw new Error('時間往後，亮的字沒有變多 ' + JSON.stringify([r, r2]));
     await p.evaluate(() => { document.querySelector('#progOn').click(); });
     await p.waitForTimeout(200);
     const off = await get();

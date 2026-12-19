@@ -647,7 +647,9 @@ function karaokeUnits(el) {
         if (c.tagName === 'RT' || c.classList.contains('zhline') || c.classList.contains('roline')) continue;
         if (c.tagName === 'RUBY') { const rt = c.querySelector('rt'); units.push({ el: c, w: Math.max(1, beats(rt ? rt.textContent : c.textContent)) }); continue; }
         if (c.classList.contains('kana')) { units.push({ el: c, w: Math.max(1, beats(c.textContent)) }); continue; }
-        if (!c.classList.contains('kc')) walk(c);
+        // 已經包過的字（之後這行又加了中文翻譯／羅馬拼音、要重新整理一次）：照樣算進去
+        if (c.classList.contains('kc')) { units.push({ el: c, w: beats(c.textContent) }); continue; }
+        walk(c);
       }
     }
   })(el);
