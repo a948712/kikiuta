@@ -7,7 +7,7 @@ process.env.SMOKE_DATA = DATA;
 require('./server');
 const FAKE_YT = `
 window.YT = { loaded: 1, Player: class {
-  constructor(id, o) { this.o = o; this.t = 0; this.st = -1; this.vid = null; this.rate = 1;
+  constructor(id, o) { window.__yt = this; this.o = o; this.t = 0; this.st = -1; this.vid = null; this.rate = 1;
     const el = document.getElementById(id); const f = document.createElement('iframe'); f.id = id; el.replaceWith(f);
     setTimeout(() => o.events.onReady({ target: this }), 10); }
   _set(s) { this.st = s; this.o.events.onStateChange({ data: s }); }
@@ -46,6 +46,40 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     await p.selectOption('#library', 'aaaaaaaaaaa'); await p.waitForTimeout(300);
     const n = await p.$$eval('#lyrics li', l => l.length); if (n !== 2) throw new Error('lines ' + n);
     const off = await p.textContent('#offsetVal'); if (!off.includes('+0.5')) throw new Error(off);
+  });
+  await step('演唱進度效果：唱到哪個字就亮哪個字', async () => {
+    // 舊歌：1 秒、5 秒兩行，微調 +0.5 秒 → 播到 3 秒時第一行唱了 (3-0.5-1)/4 = 37.5%
+    await p.evaluate(() => { window.__yt.t = 3; window.__yt.playVideo(); });
+    await p.waitForTimeout(300);
+    const get = () => p.evaluate(() => ({
+      on: document.body.classList.contains('prog-on'),
+      subDone: document.querySelectorAll('#nowLine .k-done').length, subNow: document.querySelectorAll('#nowLine .k-now').length,
+      liDone: document.querySelectorAll('#lyrics li.current .k-done').length, liNow: document.querySelectorAll('#lyrics li.current .k-now').length,
+      text: document.querySelector('#nowLine').textContent,
+    }));
+    const r = await get();
+    if (!r.on || !r.subDone || r.subNow !== 1 || !r.liDone || r.liNow !== 1 || !r.text.includes('夢')) throw new Error(JSON.stringify(r));
+    if (process.env.SMOKE_SHOT) await p.screenshot({ path: process.env.SMOKE_SHOT });
+    // 正在唱的字是有振假名的漢字時，字不能變寬（以前在 ruby 上畫 ::after，Chrome 會重排振假名、後面的字跳動）
+    const wide = await p.evaluate(() => {
+      const r = document.querySelector('#nowLine ruby'); const m = () => r.getBoundingClientRect().width;
+      const on = r.classList.contains('k-now'); r.classList.remove('k-now'); const w0 = m();
+      r.classList.add('k-now'); r.style.setProperty('--kp', '.5'); const w1 = m();
+      const bar = getComputedStyle(r.querySelector('.kb'), '::after').width;
+      r.classList.toggle('k-now', on); return { w0, w1, bar };
+    });
+    if (Math.abs(wide.w1 - wide.w0) > 0.5 || wide.bar === 'auto') throw new Error('振假名的字變寬或沒有小線 ' + JSON.stringify(wide));
+    // 這行畫好之後字幕又多了一行（真的程式裡是中文翻譯 .zhline 下一格才加上）：重新整理後，已經包過的字還是要跟著亮
+    await p.evaluate(() => { const z = document.createElement('div'); z.className = 'roline'; z.textContent = 'yume wo'; document.querySelector('#nowLine').appendChild(z); });
+    await p.evaluate(() => { window.__yt.t = 4.4; });
+    await p.waitForTimeout(200);
+    const r2 = await get();
+    if (r2.subDone <= r.subDone || r2.subDone !== r2.liDone) throw new Error('時間往後，亮的字沒有變多 ' + JSON.stringify([r, r2]));
+    await p.evaluate(() => { document.querySelector('#progOn').click(); });
+    await p.waitForTimeout(200);
+    const off = await get();
+    if (off.on || off.subDone || off.subNow || off.liDone) throw new Error('關掉後還在 ' + JSON.stringify(off));
+    await p.evaluate(() => { document.querySelector('#progOn').click(); window.__yt.pauseVideo(); window.__yt.t = 0; });
   });
   await step('切換所有分頁', async () => {
     for (const t of ['study', 'dict', 'vocab', 'stats', 'plist', 'settings', 'find', 'view']) {

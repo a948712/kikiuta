@@ -746,3 +746,21 @@ input.slot.typ.bad { border-color: var(--red); color: var(--red-text); backgroun
 
 /* 網頁版沒有自動備份（資料在瀏覽器裡）：不顯示「從自動備份還原」 */
 html.web #bkAuto { display: none; }
+
+/* 演唱進度（測試功能，卡拉 OK 效果）：app.js paintProgress 依時間給字加 k-done（唱過）、k-now（正在唱，--kp 是這個字唱了多少） */
+body.prog-on #nowLine .k-done { color: #b8adff; transition: color .12s; }
+body.prog-on #nowLine .k-now { color: #fff; text-shadow: 0 0 .35em rgba(160, 145, 255, .95), 0 0 .12em rgba(160, 145, 255, .9); }
+body.prog-on #nowLine .k-done rt, body.prog-on #nowLine .k-now rt { color: #b8adff; }
+body.prog-on #lyrics li.current .k-done { color: var(--tint); transition: color .12s; }
+body.prog-on #lyrics li.current .k-done rt, body.prog-on #lyrics li.current .k-now rt { color: var(--tint); }
+body.prog-on #lyrics li.current .k-now { color: var(--tint); text-shadow: 0 0 .4em var(--tint-soft); }
+/* 正在唱的字底下的小線：用 ::after 畫在等級顏色底線的下面，不用 background（那會蓋掉等級顏色和熟悉度底色） */
+body.prog-on #nowLine .k-now:not(ruby), body.prog-on #lyrics li.current .k-now:not(ruby), body.prog-on ruby.k-now > .kb { position: relative; }
+body.prog-on #nowLine .k-now:not(ruby)::after, body.prog-on #lyrics li.current .k-now:not(ruby)::after,
+body.prog-on #nowLine ruby.k-now > .kb::after, body.prog-on #lyrics li.current ruby.k-now > .kb::after {
+  content: ''; position: absolute; left: 0; bottom: -5px; height: 3px; width: calc(var(--kp, 0) * 100%);
+  border-radius: 2px; pointer-events: none; background: #b8adff;
+}
+body.prog-on #lyrics li.current .k-now:not(ruby)::after, body.prog-on #lyrics li.current ruby.k-now > .kb::after { background: var(--tint); }
+/* 自己改過的讀音維持橘色 */
+body.prog-on #nowLine ruby.furi-fixed rt, body.prog-on #lyrics li.current ruby.furi-fixed rt { color: var(--orange-text); }
