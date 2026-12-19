@@ -1,7 +1,7 @@
 import {
   now, seek, repaintLyrics, showTab, openSaved, pickVideo, $, store, App,
   player, playerReady, videoId, lines, offset, mode, pageState, tokenizer,
-  info,
+  info, dictLineKey,
 } from './app.js';
 import {
   closeDict, cardMatches, locateWord, flushStats, reloadStats, dictTotals, aiConfig, aiReady,
@@ -283,7 +283,7 @@ function moveDictKeys(oldTimes) {
   let changed = false;
   lines.forEach((l, i) => {
     if (oldTimes[i] === null || l.time === null || oldTimes[i] === l.time) return;
-    const a = oldTimes[i].toFixed(2) + '|' + l.text, b = l.time.toFixed(2) + '|' + l.text;
+    const a = dictLineKey(oldTimes[i], l.text), b = dictLineKey(l.time, l.text);
     if (m[a] !== undefined) { m[b] = m[a]; delete m[a]; changed = true; }
   });
   if (changed) store.set(k, m);
@@ -608,7 +608,8 @@ $('#bkSave').onclick = (e) => {
   e.target.blur();
   flushStats();
   const data = {};
-  for (const k of store.keys()) { const v = store.raw(k); if (v != null) data[k] = v; }
+  // 只匯出還原時認得的資料（網頁版的 AI 金鑰 webAiCfg 等設定不會寫進備份檔）
+  for (const k of store.keys()) { if (!bkAllowed(k)) continue; const v = store.raw(k); if (v != null) data[k] = v; }
   const lib = store.peek('library', {}), voc = vocabAll();
   const out = { app: BK_APP, ver: 1, at: new Date().toISOString(), songs: Object.keys(lib).length, words: Object.keys(voc).length, data };
   const d = new Date();
@@ -617,45 +618,8 @@ $('#bkSave').onclick = (e) => {
   $('#bkState').textContent = `已備份：${out.songs} 首歌、${out.words} 個單字。`;
 };
 $('#bkLoad').onclick = (e) => { e.target.blur(); $('#bkFile').click(); };
-const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
-// 只還原這個程式自己的資料（其他 key 一律略過，避免備份檔被改過塞進奇怪的東西）
-const BK_KEYS = new Set([
-  'library', 'vocab', 'stats', 'playlists', 'progress', 'aiSpend', 'aiDict', 'aiGram', 'aiExplain', 'lastAnki', 'lastBackup',
-  'speed', 'sing', 'furi', 'look', 'big', 'subPos', 'subXY', 'trans', 'dictZh', 'dictAi', 'jlptOn', 'jlptSub', 'jlpt',
-  'studySub', 'plAuto', 'plShuffle', 'theme',
-  'dLevel', 'dInput', 'dictBest', 'wordStatus', 'songLevel', 'famOn', 'famSub', 'famAuto', 'romaji', 'roWhere', 'autoPause',
-]);
-const BK_PREFIX = ['zh:', 'zhsrc:', 'zhlrc:', 'zhai:', 'furiFix:', 'dict:'];
-const bkAllowed = (k) => BK_KEYS.has(k) || BK_PREFIX.some(p => k.startsWith(p) && k.length > p.length && k.length < 80);
-const DICT_RANK = { shown: 1, retry: 2, ok: 3 };
-// 同一筆資料兩邊都有時：有更新時間的取比較新的；沒有的話保留目前的（還原舊備份不要蓋掉剛做的進度）
-const newer = (cur, bak) => ((bak && (bak.upd || 0)) > (cur && (cur.upd || 0)) ? bak : cur);
-function mergeVal(key, cur, bak) {
-  if (!isObj(cur) || !isObj(bak)) return cur == null ? bak : cur;
-  if (key === 'stats') {   // 每日紀錄取比較大的數字；每首歌取聽比較久的那份
-    const days = { ...(cur.days || {}) };
-    for (const [d, v] of Object.entries(bak.days || {})) {
-      const m = { ...(days[d] || {}) };
-      for (const [f, n] of Object.entries(v || {})) m[f] = Math.max(m[f] || 0, n || 0);
-      days[d] = m;
-    }
-    const songs = { ...(cur.songs || {}) };
-    for (const [id, s] of Object.entries(bak.songs || {})) if (!songs[id] || (s.listen || 0) > (songs[id].listen || 0)) songs[id] = { ...s, lines: s.lines || songs[id]?.lines };
-    return { ...bak, ...cur, days, songs };
-  }
-  if (key === 'vocab' || key === 'library') {   // 一個單字／一首歌為單位，比更新時間（SM-2 進度、修好的時間軸）
-    const out = { ...cur };
-    for (const [k, v] of Object.entries(bak)) out[k] = k in cur ? newer(cur[k], v) : v;
-    return out;
-  }
-  if (key.startsWith('dict:')) {   // 聽寫成績：同一行取比較好的結果
-    const out = { ...bak };
-    for (const [k, v] of Object.entries(cur)) if (!out[k] || (DICT_RANK[v] || 0) >= (DICT_RANK[out[k]] || 0)) out[k] = v;
-    return out;
-  }
-  if (key === 'playlists') return { ...bak, ...cur, lists: { ...(bak.lists || {}), ...(cur.lists || {}) } };
-  return { ...bak, ...cur };   // 其他：補上備份裡有、目前沒有的，衝突時保留目前的
-}
+// 哪些資料可以還原、格式檢查、合併規則：在 backupmerge.js（純函式，有單元測試）
+const { bkAllowed, restoreValue } = BackupMerge;
 $('#bkFile').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
@@ -663,15 +627,20 @@ $('#bkFile').onchange = async (e) => {
   try { bk = JSON.parse(await f.text()); } catch { App.ask('這個檔案讀不懂，不是這個程式的備份檔。', ['知道了']); return; }
   if (!bk || bk.app !== BK_APP || !isObj(bk.data)) { App.ask('這不是聴き歌的備份檔。', ['知道了']); return; }
   const when = bk.at ? new Date(bk.at).toLocaleString() : '不明';
-  if ((await App.ask(`要從這個備份還原嗎？\n\n備份時間：${when}\n內容：${bk.songs ?? '?'} 首歌、${bk.words ?? '?'} 個單字\n\n目前沒有的歌、單字、紀錄會從備份補回來；兩邊都有的，保留比較新的那份（單字複習進度、歌詞時間軸不會被舊備份蓋掉）。\n還原後程式畫面會重新整理。`, ['還原', '取消'])) !== 0) return;
+  if ((await App.ask(`要從這個備份還原嗎？\n\n備份時間：${when}\n內容：${bk.songs ?? '?'} 首歌、${bk.words ?? '?'} 個單字\n\n目前沒有的歌、單字、紀錄會從備份補回來；兩邊都有的，保留比較新的那份（單字複習進度、歌詞時間軸不會被舊備份蓋掉；舊版存的資料沒有更新時間，會用加入的時間比）。\n同名的歌單會把兩邊的歌合在一起；之後刪掉的單字或歌，如果備份裡有，會再被加回來。\n還原後程式畫面會重新整理。`, ['還原', '取消'])) !== 0) return;
   flushStats();
   let n = 0, skipped = 0, failed = 0;
+  let bad = 0;
+  const now = Date.now();
   for (const [k, raw] of Object.entries(bk.data)) {
     if (typeof raw !== 'string' || !bkAllowed(k)) { skipped++; continue; }
-    let bak, cur;
-    try { bak = JSON.parse(raw); } catch { continue; }
-    cur = store.get(k, null);
-    if (store.set(k, cur == null ? bak : mergeVal(k, cur, bak))) n++; else failed++;
+    // 一項出錯（格式被改壞）只略過那一項，不要讓整個還原停在一半
+    try {
+      const r = restoreValue(k, store.get(k, null), JSON.parse(raw), now);
+      bad += r.bad;
+      if (r.value === undefined) { skipped++; continue; }
+      if (store.set(k, r.value)) n++; else failed++;
+    } catch (err) { console.warn('[restore]', k, err); skipped++; }
   }
   reloadStats();   // 記憶體裡的學習紀錄換成合併後的，之後再存檔才不會把舊的寫回去
   // 先確定寫進檔案再重新整理畫面；沒寫成功就不要重新整理（不然看到的是舊資料，卻以為還原好了）
@@ -679,7 +648,7 @@ $('#bkFile').onchange = async (e) => {
     await App.ask('還原的資料沒有全部寫進檔案（可能是硬碟被鎖住或空間不足）。\n程式會在背景繼續重試；請先不要關閉程式，過一會兒再到這裡重新還原一次確認。', ['知道了']);
     return;
   }
-  await App.ask(`已還原 ${n} 項資料${skipped ? `，略過 ${skipped} 項不認得的資料` : ''}${failed ? `；有 ${failed} 項沒有還原（儲存失敗）` : ''}，畫面會重新整理。`, ['好']);
+  await App.ask(`已還原 ${n} 項資料${skipped ? `，略過 ${skipped} 項不認得或格式不對的資料` : ''}${bad ? `（另有 ${bad} 筆內容格式不對，沒有還原）` : ''}${failed ? `；有 ${failed} 項沒有還原（儲存失敗）` : ''}，畫面會重新整理。`, ['好']);
   location.reload();
 };
 // 從自動備份還原（主程式每天第一次開啟時把學習資料複製一份，保留 7 天）
@@ -698,6 +667,7 @@ $('#bkAuto').onclick = async (e) => {
   if (pick < 0 || pick >= shown.length) return;
   flushStats();
   await store.flush();
+  await store.pause();   // 還原時不要把畫面上舊的資料送去寫檔（會蓋掉剛還原的）
   let r = null;
   try {
     r = await (await fetch('/data/restore', {
@@ -705,7 +675,15 @@ $('#bkAuto').onclick = async (e) => {
       body: JSON.stringify({ name: shown[pick].name }),
     })).json();
   } catch (err) { r = { error: err.message }; }
-  if (!r || r.error || !r.ok) { App.ask('還原失敗：' + ((r && (r.error || (r.failed || []).length + ' 項沒寫進檔案')) || '沒有回應'), ['知道了']); return; }
+  if (!r || r.error || !r.ok) {
+    const partial = r && Array.isArray(r.failed) && r.failed.length;
+    if (!partial) { store.resume(); App.ask('還原失敗：' + ((r && r.error) || '沒有回應'), ['知道了']); return; }
+    // 只有部分寫進檔案：主程式裡的資料已經換了，畫面上的是舊的，不能再寫回去
+    store.freeze();
+    await App.ask(`還原時有 ${r.failed.length} 項沒寫進檔案（可能是硬碟被鎖住）。畫面會重新整理；之後可以再從這裡選「還原前的資料」改回來，或重新還原一次。`, ['好']);
+    location.reload();
+    return;
+  }
   store.freeze();   // 重新整理前不要再把畫面上舊的資料（例如學習紀錄）寫回去（等對話框時也不行）
   await App.ask(`已還原到 ${label(shown[pick])} 的資料，畫面會重新整理。`, ['好']);
   location.reload();

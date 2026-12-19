@@ -469,10 +469,38 @@
     try {
       const j = JSON.parse(await f.text());
       if (!j || j.app !== 'kikiuta-extension' || typeof j.data !== 'object') throw new Error('不是 Kikiuta 擴充功能的備份檔');
+      // 合併、不是整份蓋掉：備份之後新加的單字、調過的時間都要留著。格式不對的項目直接跳過。
+      const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+      const bak = j.data, cur = await B.storage.local.get(null);
       const data = {};
-      for (const [k, v] of Object.entries(j.data)) if (/^(cfg|vocab|song:[\w-]{11}|ov:[\w-]{11})$/.test(k)) data[k] = v;
+      let skipped = 0, words = 0, songs = 0;
+      if (bak.cfg !== undefined) {
+        if (isObj(bak.cfg)) data.cfg = { ...(isObj(cur.cfg) ? cur.cfg : {}), ...bak.cfg };
+        else skipped++;
+      }
+      if (bak.vocab !== undefined) {
+        if (isObj(bak.vocab)) {
+          const v = isObj(cur.vocab) ? { ...cur.vocab } : {};
+          for (const [w, c] of Object.entries(bak.vocab)) {
+            if (!isObj(c) || typeof c.word !== 'string' || !c.word) { skipped++; continue; }
+            const old = v[w];
+            // 同一個字兩邊都有：留加入時間比較新的
+            if (!isObj(old) || (Number(c.added) || 0) > (Number(old.added) || 0)) { v[w] = c; words++; }
+          }
+          data.vocab = v;
+        } else skipped++;
+      }
+      for (const [k, val] of Object.entries(bak)) {
+        const m = k.match(/^(song|ov):([\w-]{11})$/);
+        if (!m) continue;
+        if (!isObj(val)) { skipped++; continue; }
+        const id = m[2], bSong = bak['song:' + id], cSong = cur['song:' + id];
+        // 歌詞和它的時間（ov）一起決定：目前沒有這首、或備份裡的比較新才用備份的
+        const newer = !isObj(cSong) || (isObj(bSong) && (Number(bSong.saved) || 0) > (Number(cSong.saved) || 0));
+        if (m[1] === 'song' ? newer : (newer || !isObj(cur[k]))) { data[k] = val; if (m[1] === 'song') songs++; }
+      }
       await B.storage.local.set(data);
-      alertMsg(`已還原 ${Object.keys(data).length} 筆資料。`);
+      alertMsg(`已還原：單字 ${words} 個、歌曲 ${songs} 首${data.cfg ? '、設定' : ''}${skipped ? `（${skipped} 筆格式不對，已跳過）` : ''}。目前已有、而且比較新的資料都保留。`);
     } catch (err) { alertMsg('還原失敗：' + err.message); }
     $('#bkFile').value = '';
   };

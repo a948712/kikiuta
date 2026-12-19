@@ -32,20 +32,39 @@
     const cs = ((r.type.match(/charset=([\w-]+)/i) || head.match(/<meta[^>]+charset=["']?([\w-]+)/i) || [])[1]) || 'utf-8';
     try { return new TextDecoder(cs.toLowerCase()).decode(r.buf); } catch { return new TextDecoder().decode(r.buf); }
   }
+  // 跟桌面版 lib/web.js 一樣（改那邊時這裡也要改）
   const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
-  const unent = (s) => s.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (m, e) => {
-    if (e[0] === '#') { const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return isFinite(n) ? String.fromCodePoint(n) : m; }
+  const unent = (s) => String(s || '').replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (m, e) => {
+    if (e[0] === '#') {
+      const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      // 0、超過 U+10FFFF、代理字元不是合法字元：原樣保留（fromCodePoint 遇到太大的數字會丟錯，整頁就讀不到）
+      return Number.isFinite(n) && n > 0 && n <= 0x10FFFF && !(n >= 0xD800 && n <= 0xDFFF) ? String.fromCodePoint(n) : m;
+    }
     return ENT[e.toLowerCase()] ?? m;
   });
-  // 跟桌面版 main.js 的 htmlToLines 一樣
+  // 這些正則都寫成「不會回頭重掃」的樣子（[^<>]、[^<]），網頁裡有一堆沒關的 < 或標籤時才不會讓手機卡住
+  function stripTagBlocks(html, tagNames) {
+    let s = String(html || '');
+    const re = new RegExp(`<(${tagNames.join('|')})\\b[^<>]*>(?:(?!<\\1\\b)[\\s\\S])*?<\\/\\1>`, 'gi');
+    for (let i = 0; i < 6; i++) {
+      const next = s.replace(re, '\n');
+      if (next === s) break;
+      s = next;
+    }
+    s = s.replace(new RegExp(`<(script|style|noscript)\\b[\\s\\S]*$`, 'i'), '\n');
+    return s;
+  }
+  const HTML_MAX = 2 * 1024 * 1024;
   function htmlToLines(html) {
-    const title = unent(((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '').trim());
-    const text = html
-      .replace(/<(script|style|noscript|svg|head|nav|footer)[\s\S]*?<\/\1>/gi, '\n')
-      .replace(/<rt[\s\S]*?<\/rt>|<rp[\s\S]*?<\/rp>/gi, '')
-      .replace(/<br\s*\/?>|<\/?(p|div|li|h\d|tr|td|section|article|blockquote|pre)\b[^>]*>/gi, '\n')
-      .replace(/<[^>]+>/g, '');
-    const lines = unent(text).split(/\r?\n/).map(l => l.replace(/[ \t ]+/g, ' ').trim()).filter(Boolean);
+    html = String(html || '');
+    if (html.length > HTML_MAX) html = html.slice(0, HTML_MAX);
+    const title = unent(((html.match(/<title\b[^<>]*>([^<]*)<\/title>/i) || [])[1] || '').trim());
+    const cleaned = stripTagBlocks(html, ['script', 'style', 'noscript', 'svg', 'head', 'title', 'nav', 'footer'])
+      .replace(/<(rt|rp)\b[^<>]*>(?:[^<]|<(?!\/?(?:rt|rp)\b))*?<\/\1>/gi, '')
+      .replace(/<br\s*\/?>|<\/?(p|div|li|h\d|tr|td|section|article|blockquote|pre)\b[^<>]*>/gi, '\n')
+      .replace(/<[^<>]*>/g, '')
+      .replace(/</g, ' ');
+    const lines = unent(cleaned).split(/\r?\n/).map(l => l.replace(/[ \t\u00a0]+/g, ' ').trim()).filter(Boolean);
     return { title, lines: lines.slice(0, 3000) };
   }
   const b64utf8 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0)));

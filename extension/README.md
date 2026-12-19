@@ -28,7 +28,7 @@
 
 1. 開 `edge://extensions`
 2. 打開左邊（或下方）的「**開發人員模式**」
-3. 按「**載入解壓縮**」，選 `lyrics-player\extension\dist\edge` 資料夾
+3. 按「**載入解壓縮**」，選 `kikiuta\extension\dist\edge` 資料夾（下載的資料夾名稱可能是 `kikiuta-main`）
 4. 工具列的拼圖圖示 → 把「Kikiuta 聴き歌」釘選出來
 5. 打開 YouTube 的歌曲影片：幾秒後歌詞自動出現在影片上，播放器右下會多一個「聴」按鈕
 6. 要看整首歌詞串、設定 AI 金鑰：按「聴」→「完整面板」，或按工具列上的 Kikiuta 圖示

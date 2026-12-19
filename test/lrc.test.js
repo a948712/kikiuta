@@ -94,3 +94,9 @@ test('LRC.parse fills untimed line after a multi-timestamp line from its earlies
   const b = res.find(l => l.text === 'B');
   assert.equal(b.time, 15);
 });
+
+test('一行有非常多時間標籤也不會丟出 RangeError', () => {
+  const out = LRC.parse('[00:01.00]'.repeat(200000) + 'あ');
+  assert.equal(out.length, 200000);
+  assert.equal(out[0].text, 'あ');
+});

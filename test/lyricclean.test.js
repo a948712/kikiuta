@@ -100,3 +100,12 @@ test('中文翻譯行裡有「的」「你」照樣認得出來；日文的「�
   assert.equal(res.zh['沈むように'], '我的心');
   assert.equal(LyricClean.splitTail('想いは 運命的'), null);
 });
+
+test('splitTail：很長、很多空白的一行不會卡住', () => {
+  const t0 = Date.now();
+  assert.equal(LyricClean.splitTail('あ' + ' 1'.repeat(40000)), null);
+  assert.equal(LyricClean.splitTail('あ' + ' 1'.repeat(900)) !== undefined, true);
+  assert.ok(Date.now() - t0 < 500);
+  // 一般情況照舊
+  assert.deepEqual(LyricClean.splitTail('君の名前を呼ぶ / 呼喚你的名字').tail, '呼喚你的名字');
+});

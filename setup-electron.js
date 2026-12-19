@@ -4,6 +4,15 @@
 const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
+const { pathToFileURL } = require('url');
+
+// Electron 和它的下載工具需要 Node.js 22.12 以上；太舊時給看得懂的說明，不要丟出一大串錯誤
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (major < 22 || (major === 22 && minor < 12)) {
+  console.error(`[ERROR] Node.js ${process.versions.node} is too old. Please install the latest LTS from https://nodejs.org (22.12 or newer).`);
+  console.error(`[錯誤] 你的 Node.js 版本是 ${process.versions.node}，太舊了。請到 https://nodejs.org 下載安裝最新的 LTS 版（需要 22.12 以上），再重新執行。`);
+  process.exit(1);
+}
 
 const dir = path.join(__dirname, 'node_modules', 'electron');
 const dist = path.join(dir, 'dist');
@@ -58,7 +67,8 @@ async function cookieFuse() {
 
 (async () => {
   if (installed()) return cookieFuse();
-  const { downloadArtifact } = require(require.resolve('@electron/get', { paths: [dir] }));
+  // @electron/get 是 ES Module：用 import() 載入（require 只有較新的 Node 才能載入 ES Module）
+  const { downloadArtifact } = await import(pathToFileURL(require.resolve('@electron/get', { paths: [dir] })).href);
   console.log(`Downloading Electron ${pkg.version} (about 120 MB, first run only)...`);
   const zip = await downloadArtifact({
     version: pkg.version,

@@ -140,7 +140,12 @@ if (!firstInstance) {
         serveFile(file, res);
       });
       server.once('error', reject);
-      server.listen(port, '127.0.0.1', () => resolve(server.address().port));
+      server.listen(port, '127.0.0.1', () => {
+        server.off('error', reject);
+        // 啟動之後的錯誤（例如同時開太多檔案 EMFILE）只記下來，不要變成主程式沒接住的例外而整個當掉
+        server.on('error', (err) => console.error('[server]', err));
+        resolve(server.address().port);
+      });
     });
   }
 
@@ -199,6 +204,10 @@ if (!firstInstance) {
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['http://127.0.0.1:*/*', 'http://localhost:*/*'] }, (d, cb) => {
       const id = mainWin && !mainWin.isDestroyed() ? mainWin.webContents.id : mainWcId;
       if (id < 0 || d.webContentsId !== id) return cb({});
+      // 只加在送往自己這個本機伺服器（目前的連接埠）的請求，別的本機連接埠拿不到通行碼
+      let host = '';
+      try { host = new URL(d.url).host.toLowerCase(); } catch {}
+      if (!OK_HOSTS.has(host)) return cb({});
       cb({ requestHeaders: { ...d.requestHeaders, 'X-KK-Token': API_TOKEN } });
     });
     dataSvc.dailyBackup();   // 每天第一次開：先備份學習資料（保留 7 天）
@@ -243,16 +252,17 @@ if (!firstInstance) {
       e.preventDefault();
       if (closing) return;
       closing = true;
-      let r = await runInPage('window.__kkBeforeClose ? window.__kkBeforeClose() : "ok"', 5000);
+      // 硬碟慢或被鎖住時存檔可能要好幾秒：等久一點，真的等不到就當成「沒存好」讓使用者決定，不要默默關掉
+      let r = await runInPage('window.__kkBeforeClose ? window.__kkBeforeClose() : "ok"', 15000);
       if (r === 'ask') {
         const { response } = await dialog.showMessageBox(win, {
           type: 'question', buttons: ['儲存', '不儲存', '取消'], defaultId: 0, cancelId: 2, noLink: true,
           title: 'Kikiuta 聴き歌', message: '這首的歌詞或時間改過還沒儲存，要存進歌曲清單嗎？',
         });
         if (response === 2) { closing = false; return; }
-        r = await runInPage(`window.__kkBeforeClose(${response === 0 ? '"save"' : '"discard"'})`, 5000);
+        r = await runInPage(`window.__kkBeforeClose(${response === 0 ? '"save"' : '"discard"'})`, 15000);
       }
-      if (r === 'fail') {
+      if (r === 'fail' || r === 'timeout') {
         const { response } = await dialog.showMessageBox(win, {
           type: 'warning', buttons: ['仍要關閉', '取消'], defaultId: 1, cancelId: 1, noLink: true,
           title: 'Kikiuta 聴き歌', message: '有些資料還沒寫進檔案（可能是硬碟被鎖住或空間不足）。',

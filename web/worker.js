@@ -37,7 +37,9 @@ export default {
     const url = new URL(req.url);
     const p = url.pathname;
     // 只服務自己的網頁：要有「同網域」的證據才轉送（Sec-Fetch-Site: same-origin；舊瀏覽器沒有這個標頭時要有同網域的 Origin）。
-    // 沒帶標頭的 curl／機器人一律擋掉，不然這裡會變成誰都能用的公開轉送站。畫面檔案（public/）不受影響。
+    // 這能擋住「別的網站」從瀏覽器借用這裡（瀏覽器不讓網頁偽造這兩個標頭），也擋掉沒帶標頭的簡單機器人。
+    // 注意：curl 或程式可以自己填這兩個標頭，所以這不是密碼；要防止被大量濫用，請在 Cloudflare 加
+    // 「速率限制規則」（做法見 web/README.md）。畫面檔案（public/）不受影響。
     const api = /^\/(lrclib\/(search|get)|jisho|zh|raw|ytm|ai\/(config|translate|dict|grammar|song|explain))$/.test(p);
     if (!api) return env.ASSETS ? withSecurity(await env.ASSETS.fetch(req)) : new Response('not found', { status: 404 });
     const site = req.headers.get('sec-fetch-site');

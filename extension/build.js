@@ -86,6 +86,13 @@ for (const target of TARGETS) {
   for (const f of fs.readdirSync(path.join(km, 'dict'))) {
     if (/^[a-z_]+\.dat\.gz$/.test(f)) fs.copyFileSync(path.join(km, 'dict', f), path.join(LIB, 'kuromoji', 'dict', f));
   }
+  // 授權聲明：kuromoji（Apache-2.0，要附 NOTICE）與 JLPT 單字表（MIT）
+  const LIC = path.join(OUT, 'licenses');
+  fs.mkdirSync(LIC, { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'THIRD_PARTY_NOTICES.md'), path.join(LIC, 'THIRD_PARTY_NOTICES.md'));
+  for (const f of ['LICENSE-2.0.txt', 'NOTICE.md']) {
+    if (fs.existsSync(path.join(km, f))) fs.copyFileSync(path.join(km, f), path.join(LIC, 'kuromoji-' + f));
+  }
   fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify(manifest(target), null, 2));
   console.log(`${target}：${OUT}`);
 }
