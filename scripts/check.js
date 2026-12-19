@@ -5,10 +5,14 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..');
+const listJs = (dir) => (fs.existsSync(path.join(root, dir)) ? fs.readdirSync(path.join(root, dir)).filter(f => f.endsWith('.js')).map(f => dir + '/' + f) : []);
 const files = [
   'main.js', 'setup-electron.js',
   ...fs.readdirSync(path.join(root, 'lib')).filter(f => f.endsWith('.js')).map(f => 'lib/' + f),
   ...fs.readdirSync(path.join(root, 'src')).filter(f => f.endsWith('.js') && f !== 'jlpt.js').map(f => 'src/' + f),
+  // 網頁版與擴充功能：只做語法檢查（下面 X-App、跨檔案寫入等檢查只針對 src/）
+  'web/worker.js', 'web/build.js', 'extension/build.js',
+  ...listJs('web/static'), ...listJs('extension/src'),
 ].filter(f => fs.existsSync(path.join(root, f)));
 
 let bad = 0;

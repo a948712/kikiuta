@@ -75,9 +75,15 @@
   const videoEl = () => document.querySelector('#movie_player video.html5-main-video, #movie_player video, video.html5-main-video');
   const playerEl = () => document.querySelector('#movie_player');
   const hostEl = () => (MUSIC ? document.querySelector('ytmusic-player#player') : null) || playerEl();
+  // 每 100ms 會叫很多次：網址沒變就不重新解析
+  let idHref = null, idVal = '';
   function currentId() {
-    const v = new URL(location.href).searchParams.get('v');
-    return v && /^[\w-]{11}$/.test(v) ? v : '';
+    if (location.href !== idHref) {
+      idHref = location.href;
+      const v = new URL(idHref).searchParams.get('v');
+      idVal = v && /^[\w-]{11}$/.test(v) ? v : '';
+    }
+    return idVal;
   }
   const txt = (sel) => { const e = document.querySelector(sel); return e ? e.textContent.trim() : ''; };
   function meta() {
@@ -248,6 +254,7 @@
     return true;
   }
   let shownIdx = -2;
+  let styledCfg = null, styledW = -1;      // 上次套用字幕樣式時的設定物件與播放器寬度（cfg 每次修改都會換成新物件）
   function lineIndex(t) {
     if (!ov || !ov.lines || !ov.lines.length) return -1;
     const x = t - (ov.offset || 0);
@@ -273,6 +280,8 @@
       }
     }
     const w = (hostEl() || {}).clientWidth || 900;
+    if (cfg === styledCfg && w === styledW) return;     // 設定和播放器寬度都沒變：不用重設樣式
+    styledCfg = cfg; styledW = w;
     box.style.fontSize = Math.round(cfg.subSize * clamp(w / 960, 0.55, 1.7)) + 'px';
     box.style.bottom = cfg.subY + '%';
     box.style.setProperty('--bg', String(clamp(cfg.subBg, 0, 95) / 100));
@@ -730,7 +739,7 @@
   });
 
   // ---------- 主迴圈 ----------
-  let lastId = null, lastTitle = '', lastMetaKey = '', lastSent = 0, lastBtn = 0;
+  let lastId = null, lastTitle = '', lastMetaKey = '', lastSent = 0, lastBtn = 0, offPage = false;
   function tick() {
     const id = currentId();
     if (id !== lastId) {
@@ -738,6 +747,12 @@
       lastId = id; lastTitle = '';
       onVideoChange(id, stale);
     }
+    // 不在影片頁：收好按鈕和字幕一次就好，之後什麼都不做
+    if (!id) {
+      if (!offPage) { offPage = true; placeBtn(); paint(); }
+      return;
+    }
+    offPage = false;
     const m = meta();
     if (m.id && m.title) lastTitle = m.title;
     const key = m.id + '|' + m.title + '|' + Math.round(m.duration);

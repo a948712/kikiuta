@@ -349,6 +349,7 @@ export function loadVideo(id, { fromBareId = false } = {}) {
   videoId = id;
   if (changed) {
     findResults = []; appliedIdx = -1; autoFoundFor = null; autoWant = null;
+    setOffset(0);   // 換歌：上一首的時間微調不要帶過來（openSaved／applyFound 之後會再設定）
     renderFound();
     $('#fStatus').textContent = '';
     App.emit('videoChange', id);
@@ -514,6 +515,10 @@ export function setLines(newLines) {
     paintText(txt, tStr);
     li.appendChild(txt);
     li.onclick = () => { if (l.time !== null) seek(l.time + offset); };
+    if (l.time !== null) {
+      li.tabIndex = 0; li.setAttribute('role', 'button');
+      li.onkeydown = (e) => { if (e.target === li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); li.click(); } };
+    }
     ol.appendChild(li);
   });
   $('#emptyMsg').style.display = lines.length ? 'none' : '';
@@ -1015,9 +1020,9 @@ export function showTab(name) {
   if (sub) store.set('studySub', name);
   const panelName = sub ? 'study' : name;
   const tabName = ['edit', 'sync'].includes(name) ? 'settings' : panelName;
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tabName));
+  document.querySelectorAll('.tab').forEach(t => { t.classList.toggle('active', t.dataset.tab === tabName); t.setAttribute('aria-selected', String(t.dataset.tab === tabName)); });
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === panelName));
-  document.querySelectorAll('.subtab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.subtab').forEach(t => { t.classList.toggle('active', t.dataset.tab === name); t.setAttribute('aria-selected', String(t.dataset.tab === name)); });
   document.querySelectorAll('.subpanel').forEach(p => p.classList.toggle('active', p.id === name));
   currentIdx = -2;
   if (name === 'dict') dictOpen();
@@ -1467,11 +1472,15 @@ export async function runFind(want) {
   const id = videoId;
   if (id) ytmInfo(id);                   // 這部影片自己的 YouTube Music 歌詞：跟 LRCLIB 同時問
   let lrcErr = null;
+  // 先放在區域變數：搜尋還沒回來就換歌時，不能把上一首的結果蓋到 findResults（refineByDuration 會拿去套用）
+  let found;
   try {
-    findResults = await LRCLIB.find(want);
+    found = await LRCLIB.find(want);
   } catch (err) {
-    findResults = []; lrcErr = err;
+    found = []; lrcErr = err;
   }
+  if (id !== videoId) return null;
+  findResults = found;
   // 加上 YouTube Music 的歌詞（放前面：排序條件都一樣時 YouTube Music 優先，因為它就是這部影片／這首歌的歌詞）
   // 找歌曲版用 LRCLIB 選中的那組歌名歌手（長標題拆出來最像的那組，或 AI 認出來的）
   if (id === videoId) status.textContent = '在 YouTube Music 找歌詞…';
@@ -1530,9 +1539,26 @@ export function renderFound(applied = -1) {
     const peek = document.createElement('div'); peek.className = 'peek';
     peek.textContent = (r.plainLyrics || '').split('\n').filter(Boolean).slice(0, 2).join('\n');
     li.append(name, meta, src, tag, lang, peek);
-    li.onclick = () => { if (autoWant) autoWant.userPicked = true; applyFound(i, false); };
+    li.tabIndex = 0; li.setAttribute('role', 'button');
+    li.onclick = async () => {
+      if (!await replaceSavedOk(r)) return;
+      if (autoWant) autoWant.userPicked = true; applyFound(findResults.indexOf(r), false);
+    };
+    li.onkeydown = (e) => { if (e.target === li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); li.click(); } };
     ol.appendChild(li);
   });
+}
+
+// 已存進歌曲清單的歌：點別筆歌詞會蓋掉存好的歌詞和時間微調，內容不一樣時先問
+export async function replaceSavedOk(r) {
+  const s = videoId && store.peek('library', {})[videoId];
+  const text = r.syncedLyrics || r.plainLyrics;
+  if (!s || !text) return true;
+  const lrc = LRC.stringify(LyricClean.clean(LRC.parse(text)).lines);
+  if (lrc === s.lrc && !(s.offset || 0)) return true;
+  const id = videoId;
+  const ok = await confirmAsk('要用這筆歌詞取代已儲存的歌詞和時間嗎？', '取代');
+  return ok && id === videoId;
 }
 
 export function applyFound(i, auto) {
@@ -1595,6 +1621,7 @@ $('#syncStart').onclick = () => {
   if (!lines.length) return notify('請先貼上歌詞並按「套用歌詞」。');
   if (!videoId) return notify('請先載入影片。');
   syncing = { lines: lines.map(l => ({ time: null, text: l.text })), next: 0 };
+  setOffset(0);   // 重新打點記的是影片的原始時間，舊的微調不能再疊上去
   renderSync();
   seek(0);
   document.activeElement.blur();
@@ -1612,6 +1639,7 @@ $('#syncDone').onclick = async () => {
   renderSync();
   showTab('view');
 };
+App.on('videoChange', () => { if (syncing) { syncing = null; renderSync(); } });
 document.addEventListener('keydown', (e) => {
   if (dictActive()) return dictKey(e);
   if (!syncing || !$('#sync').classList.contains('active')) return;
@@ -1655,7 +1683,7 @@ window.__kkBeforeClose = async (choice) => {
 export function refreshLibrary() {
   const lib = store.peek('library', {});
   const sel = $('#library');
-  sel.innerHTML = '<option value="">— 已儲存的歌曲 —</option>';
+  sel.innerHTML = '<option value="">— 歌曲清單 —</option>';
   Object.entries(lib).sort((a, b) => String(a[1].title || '').localeCompare(String(b[1].title || ''))).forEach(([id, s]) => {
     const o = document.createElement('option'); o.value = id;
     o.textContent = shortName(s); o.title = s.title;
@@ -2129,7 +2157,7 @@ export function dictMove(step) {
   if (pos >= 0) dictLoad(list[pos]);
 }
 export function dictKey(e) {
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) return;
+  if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(e.target.tagName) || e.target.isContentEditable) return;
   const k = e.key;
   if (k === 'r' || k === 'R' || k === ' ') { e.preventDefault(); playSeg(); }
   else if (dict && dict.choice && /^[1-4]$/.test(k)) { e.preventDefault(); dictChoose(Number(k) - 1); }

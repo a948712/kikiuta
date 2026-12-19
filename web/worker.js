@@ -7,18 +7,43 @@
 const UA = 'kikiuta/1.0 (personal web app)';
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[?::1\]?$|169\.254\.|\[?f[cd]|\[?fe80)/i;
-const MAX_RAW = 6 * 1024 * 1024;
+const MAX_RAW = 2 * 1024 * 1024;
+const MAX_BODY = 512 * 1024;
+// /raw 只抓一般網頁（搜尋結果、翻譯文章）；圖片、壓縮檔、JSON 之類的都不轉送
+const RAW_TYPES = /^\s*(text\/html|text\/plain|application\/xhtml\+xml)\s*(;|$)/i;
+// 畫面檔案的安全標頭。網頁會直接連的外部網址：YouTube 播放器（iframe_api、嵌入影片）、縮圖（i.ytimg.com）、
+// Google 翻譯和 Jotoba 字典（web.js 用手機自己的網路連）；其他都經過這支程式（同網域）
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' https://www.youtube.com https://s.ytimg.com",
+  'frame-src https://www.youtube.com https://www.youtube-nocookie.com',
+  "img-src 'self' https: data:",
+  "style-src 'self' 'unsafe-inline'",
+  "connect-src 'self' https://translate.googleapis.com https://jotoba.de",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+function withSecurity(res) {
+  const r = new Response(res.body, res);
+  r.headers.set('Content-Security-Policy', CSP);
+  r.headers.set('X-Content-Type-Options', 'nosniff');
+  r.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  return r;
+}
 
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const p = url.pathname;
-    // 只服務自己的網頁（瀏覽器一定會帶 Origin／Sec-Fetch-Site；別的網站借用會被擋）
-    const api = /^\/(lrclib\/(search|get)|jisho|zh|raw|ytm|ai\/(config|translate|dict|grammar|song))$/.test(p);
-    if (!api) return env.ASSETS ? env.ASSETS.fetch(req) : new Response('not found', { status: 404 });
+    // 只服務自己的網頁：要有「同網域」的證據才轉送（Sec-Fetch-Site: same-origin；舊瀏覽器沒有這個標頭時要有同網域的 Origin）。
+    // 沒帶標頭的 curl／機器人一律擋掉，不然這裡會變成誰都能用的公開轉送站。畫面檔案（public/）不受影響。
+    const api = /^\/(lrclib\/(search|get)|jisho|zh|raw|ytm|ai\/(config|translate|dict|grammar|song|explain))$/.test(p);
+    if (!api) return env.ASSETS ? withSecurity(await env.ASSETS.fetch(req)) : new Response('not found', { status: 404 });
     const site = req.headers.get('sec-fetch-site');
     const origin = req.headers.get('origin');
-    if ((site && site !== 'same-origin' && site !== 'none') || (origin && origin !== url.origin)) return new Response('forbidden', { status: 403 });
+    const sameOrigin = site ? site === 'same-origin' : origin === url.origin;
+    if (!sameOrigin || (origin && origin !== url.origin) || (req.method === 'POST' && origin !== url.origin)) return new Response('forbidden', { status: 403 });
     try {
       if (p.startsWith('/lrclib/')) return await pass(`https://lrclib.net/api/${p.slice(8)}${url.search}`, { 'User-Agent': UA });
       if (p === '/jisho') return await pass(`https://jisho.org/api/v1/search/words${url.search}`, { 'User-Agent': UA });
@@ -30,10 +55,12 @@ export default {
       }
       if (p === '/raw') return await raw(url.searchParams.get('url') || '', url.searchParams.get('yt') === '1');
       if (req.method !== 'POST') return new Response('', { status: 405 });
-      const len = +(req.headers.get('content-length') || 0);
-      if (len > 512 * 1024) return json({ error: '請求太大' }, 400);
+      // content-length 可以亂填（或根本沒有），以實際讀到的大小為準
+      if (+(req.headers.get('content-length') || 0) > MAX_BODY) return json({ error: '請求太大' }, 400);
+      const buf = await req.arrayBuffer();
+      if (buf.byteLength > MAX_BODY) return json({ error: '請求太大' }, 400);
       let body;
-      try { body = await req.json(); } catch { return json({ error: '請求格式錯誤' }, 400); }
+      try { body = JSON.parse(new TextDecoder().decode(buf)); } catch { return json({ error: '請求格式錯誤' }, 400); }
       if (p === '/ytm') return await ytm(body || {});
       return json(await aiRoute(p, body || {}));
     } catch (err) {
@@ -43,7 +70,7 @@ export default {
 };
 
 function json(obj, status = 200) {
-  return new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+  return new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 }
 
 // 原樣轉送（不解析，省 CPU）
@@ -52,31 +79,59 @@ async function pass(target, headers) {
   return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 }
 
+// /raw 可以連的網址：只限一般網域名稱的 http(s)，預設埠；不接受 IP、內部網域、帳號密碼
+function rawUrlOk(u) {
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password) return false;
+  if (!['', '80', '443'].includes(u.port)) return false;
+  const h = u.hostname.toLowerCase().replace(/\.$/, '');
+  if (!h || h.includes('[') || h.includes(':') || /^[\d.]+$/.test(h)) return false;      // IPv4／[IPv6]
+  if (!h.includes('.') || h === 'localhost' || /\.(localhost|local|internal)$/.test(h)) return false;
+  return !PRIVATE_HOST.test(h);
+}
+
 // 抓一個網頁原始內容，交給手機上的畫面自己解析（Bing／DuckDuckGo 搜尋結果、翻譯文章、YouTube 搜尋）
 async function raw(target, yt) {
   let u;
   try { u = new URL(target); } catch { return json({ error: 'bad url' }, 400); }
-  if (!/^https?:$/.test(u.protocol) || PRIVATE_HOST.test(u.hostname)) return json({ error: 'blocked' }, 400);
-  const headers = { 'User-Agent': BROWSER_UA, 'Accept-Language': 'zh-TW,zh;q=0.9,ja;q=0.8,en;q=0.5', Accept: 'text/html,application/json;q=0.9,*/*;q=0.8' };
-  if (/(^|\.)bing\.com$/.test(u.hostname)) headers.Cookie = 'SRCHHPGUSR=ADLT=OFF';
-  if (yt && /(^|\.)youtube\.com$/.test(u.hostname)) headers.Cookie = 'CONSENT=YES+1; PREF=hl=zh-TW&gl=TW';
-  const r = await fetch(u, { headers, redirect: 'follow', signal: AbortSignal.timeout(15000) });
-  // 太大的網頁只留前面一段
-  const reader = r.body.getReader();
-  const parts = []; let size = 0;
-  while (size < MAX_RAW) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value); size += value.length;
+  // 轉址自己跟：每一站都重新檢查，避免被轉到內部網址
+  let r;
+  for (let hop = 0; ; hop++) {
+    if (!rawUrlOk(u)) return json({ error: 'blocked' }, 400);
+    const headers = { 'User-Agent': BROWSER_UA, 'Accept-Language': 'zh-TW,zh;q=0.9,ja;q=0.8,en;q=0.5', Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5' };
+    if (/(^|\.)bing\.com$/.test(u.hostname)) headers.Cookie = 'SRCHHPGUSR=ADLT=OFF';
+    if (yt && /(^|\.)youtube\.com$/.test(u.hostname)) headers.Cookie = 'CONSENT=YES+1; PREF=hl=zh-TW&gl=TW';
+    r = await fetch(u, { headers, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    const loc = r.status >= 300 && r.status < 400 && r.headers.get('location');
+    if (!loc) break;
+    if (r.body) r.body.cancel().catch(() => {});
+    if (hop >= 5) return json({ error: '轉址太多次' }, 400);
+    try { u = new URL(loc, u); } catch { return json({ error: 'bad url' }, 400); }
   }
-  if (size >= MAX_RAW) reader.cancel().catch(() => {});
+  const type = r.headers.get('content-type') || '';
+  if (!RAW_TYPES.test(type)) {
+    if (r.body) r.body.cancel().catch(() => {});
+    return json({ error: '不支援的內容類型' }, 415);
+  }
+  // 太大的網頁只留前面一段
+  const parts = []; let size = 0;
+  if (r.body) {
+    const reader = r.body.getReader();
+    while (size < MAX_RAW) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const part = size + value.length > MAX_RAW ? value.subarray(0, MAX_RAW - size) : value;
+      parts.push(part); size += part.length;
+    }
+    if (size >= MAX_RAW) reader.cancel().catch(() => {});
+  }
   return new Response(new Blob(parts), {
     status: 200,
     headers: {
       'Content-Type': 'application/octet-stream',
+      'X-Content-Type-Options': 'nosniff',
       'X-Status': String(r.status),
-      'X-Final-Url': encodeURI(r.url || u.toString()),
-      'X-Content-Type': r.headers.get('content-type') || '',
+      'X-Final-Url': encodeURI(u.toString()),
+      'X-Content-Type': type,
       'Cache-Control': 'no-store',
     },
   });
@@ -106,17 +161,18 @@ const PROVIDERS = ['gemini', 'deepseek', 'claude'];
 const KNOWN_MODELS = {
   claude: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
   gemini: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
-  deepseek: ['deepseek-flash', 'deepseek-v4-pro'],
+  deepseek: ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-chat'],
 };
 // 價格：美元／每百萬 tokens（in 輸入、out 輸出）。2026-11 的公開價格，僅供估算，實際以各家官網為準。
-// free：有免費額度；offpeak：離峰時段價格（DeepSeek 離峰半價）
+// free：有免費額度；offpeak：離峰時段價格（DeepSeek 離峰半價）；next：到 until 那天（UTC）以後改用的價格（優惠期結束）
+// 跟桌面版 lib/ai.js 的 PRICES 保持一致
 const PRICES = {
   'claude-opus-5-5': { in: 4, out: 20 },
   'claude-sonnet-5-5': { in: 2, out: 10 },
   'claude-haiku-5-5': { in: 0.10, out: 0.50 },
   'gemini-4-argon': { in: 4, out: 20 },
-  'gemini-3.8-flash': { in: 0.75, out: 3.75, free: true },
-  'gemini-3.6-flash': { in: 0.75, out: 3.75, free: true },
+  'gemini-3.8-flash': { in: 0.75, out: 3.75, free: true, until: '2027-01-01', next: { in: 1.50, out: 7.50 } },
+  'gemini-3.6-flash': { in: 0.75, out: 3.75, free: true, until: '2027-01-01', next: { in: 1.50, out: 7.50 } },
   'gemini-3.5-flash-lite': { in: 0.30, out: 2.50, free: true },
   'gemini-3.1-flash-lite': { in: 0.25, out: 1.50, free: true },
   'gemini-3-flash-preview': { in: 0.50, out: 3.00, free: true },
@@ -132,12 +188,14 @@ function deepseekPeak(d = new Date()) {
   const h = d.getUTCHours(), wd = d.getUTCDay();
   return wd >= 1 && wd <= 5 && ((h >= 1 && h < 4) || (h >= 6 && h < 10));
 }
-function priceOf(model) {
-  const p = PRICES[model];
+function priceOf(model, d = new Date()) {
+  let p = PRICES[model];
   if (!p) return null;
-  return p.offpeak && !deepseekPeak() ? { ...p, in: p.offpeak.in, out: p.offpeak.out, now: '離峰' } : p;
+  if (p.until && p.next && d >= new Date(p.until + 'T00:00:00Z')) p = { ...p, ...p.next };
+  const { until, next, offpeak, ...base } = p;
+  return offpeak && !deepseekPeak(d) ? { ...base, in: offpeak.in, out: offpeak.out, now: '離峰' } : base;
 }
-const costOf = (model, inTok, outTok) => { const p = priceOf(model); return p ? (inTok * p.in + outTok * p.out) / 1e6 : null; };
+const costOf = (model, inTok, outTok, d) => { const p = priceOf(model, d); return p ? (inTok * p.in + outTok * p.out) / 1e6 : null; };
 
 const keyHint = (k) => (k ? '…' + k.slice(-4) : '');
 const keyOf = (c, p) => c[p + 'Key'];
@@ -177,6 +235,7 @@ async function aiRoute(p, body) {
   if (p === '/ai/dict') return aiDict(c, body);
   if (p === '/ai/grammar') return aiGrammar(c, body);
   if (p === '/ai/song') return aiSong(c, body);
+  if (p === '/ai/explain') return aiExplain(c, body);
   return { error: 'not found' };
 }
 
@@ -289,9 +348,24 @@ async function geminiCall(key, url, body) {
   return j;
 }
 // 候選模型：最新的 Flash 排前面，接著較舊的 Flash，最後 Flash-Lite
-let geminiList = null, geminiGood = null;
+// 每把金鑰各自記（不同使用者能用的模型不一樣）：用金鑰的 SHA-256 當索引，最多記 50 把、1 小時過期
+const GEMINI_TTL = 60 * 60 * 1000;
+const geminiCache = new Map();
+async function geminiState(key) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key || ''));
+  const h = [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
+  let st = geminiCache.get(h);
+  if (st && Date.now() - st.at > GEMINI_TTL) { geminiCache.delete(h); st = null; }
+  if (!st) {
+    st = { list: null, good: null, at: Date.now() };
+    geminiCache.set(h, st);
+    while (geminiCache.size > 50) geminiCache.delete(geminiCache.keys().next().value);
+  }
+  return st;
+}
 async function geminiModels(key) {
-  if (geminiList) return geminiList;
+  const st = await geminiState(key);
+  if (st.list) return st.list;
   let names = [];
   try {
     const j = await geminiCall(key, 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200');
@@ -301,12 +375,13 @@ async function geminiModels(key) {
   const ver = (n) => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
   const rank = (n) => (/-lite$/.test(n) ? 100 : 0) - ver(n);
   if (!names.length) names = [...KNOWN_MODELS.gemini];
-  return (geminiList = [...new Set(names)].sort((a, b) => rank(a) - rank(b)));
+  return (st.list = [...new Set(names)].sort((a, b) => rank(a) - rank(b)));
 }
 async function geminiChat(c, system, user, opt = {}) {
   const pick = c.geminiModel || 'auto';
+  const st = await geminiState(c.geminiKey);
   let list = pick === 'auto' ? (await geminiModels(c.geminiKey)).slice(0, 4) : [pick];
-  if (pick === 'auto' && geminiGood) list = [geminiGood, ...list.filter(m => m !== geminiGood)];
+  if (pick === 'auto' && st.good) list = [st.good, ...list.filter(m => m !== st.good)];
   const body = {
     systemInstruction: { parts: [{ text: system }] },
     contents: [{ role: 'user', parts: [{ text: user }] }],
@@ -318,11 +393,11 @@ async function geminiChat(c, system, user, opt = {}) {
       const cand = (j.candidates || [])[0];
       if (!cand) throw aiError('Gemini 拒絕處理這段歌詞' + (j.promptFeedback && j.promptFeedback.blockReason ? `（${j.promptFeedback.blockReason}）` : ''), 'skip');
       const text = ((cand.content && cand.content.parts) || []).filter(p => !p.thought).map(p => p.text || '').join('');
-      if (pick === 'auto') geminiGood = model;
+      if (pick === 'auto') st.good = model;
       const u = j.usageMetadata || {};
       return { text, model, inTok: u.promptTokenCount || 0, outTok: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) };
     });
-  } catch (err) { if (geminiGood && list[0] === geminiGood) geminiGood = null; throw err; }
+  } catch (err) { if (st.good && list[0] === st.good) st.good = null; throw err; }
 }
 
 // ---- DeepSeek（OpenAI 相容格式，很便宜） ----
@@ -397,12 +472,35 @@ async function aiTranslate(c, lines, title, artist, want) {
 }
 
 
-// 從 AI 的回答裡取出 JSON
+// 從 AI 的回答裡取出 JSON（跟桌面版 lib/ai.js 一樣用平衡括號掃描，前後文含有 { } 也不會被截斷）
+// 另外：最多看前 200k 字；整段本身就是 JSON 時直接解析；掃到結尾括號還沒關就停（不再從裡面的 { 重掃，避免很慢）
 function pickJson(text) {
-  const t = String(text || '').replace(/```(?:json)?/g, '');
-  const a = t.indexOf('{'), b = t.lastIndexOf('}');
-  if (a < 0 || b <= a) return null;
-  try { return JSON.parse(t.slice(a, b + 1)); } catch { return null; }
+  const s = String(text || '').slice(0, 200000);
+  const t = s.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  if (t.startsWith('{')) { try { const j = JSON.parse(t); if (j && typeof j === 'object') return j; } catch { /* 往下掃 */ } }
+  for (let start = s.indexOf('{'); start >= 0; start = s.indexOf('{', start + 1)) {
+    let depth = 0, inStr = false, esc = false, closed = false;
+    for (let i = start; i < s.length; i++) {
+      const ch = s[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') { inStr = true; continue; }
+      if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth === 0) {
+          closed = true;
+          try { return JSON.parse(s.slice(start, i + 1)); } catch { break; }
+        }
+      }
+    }
+    if (!closed) return null;
+  }
+  return null;
 }
 const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
 
@@ -467,6 +565,47 @@ async function aiGrammar(c, b) {
     points: arr(j.points, 6).map(x => ({ pattern: clip(x && x.pattern, 60), jlpt: clip(x && x.jlpt, 8), explain: clip(x && x.explain, 500), example: clip(x && x.example, 300) })).filter(x => x.pattern || x.explain),
   };
   return { g: out, provider: r.provider, model: r.model, usage: r.usage };
+}
+
+// ---- 聽寫的「AI 講解」：講解答錯（或要問）的字，再講整句（跟桌面版 lib/ai.js 一樣） ----
+const EXPLAIN_SYSTEM = [
+  '你是日語老師，學生剛做完一句日文歌詞的聽寫，有些字聽錯了。用繁體中文（台灣用語）講解，簡單好懂。',
+  '先逐一講解要講的字：讀音、在這句裡的意思、詞性或活用；如果有學生的錯答案，說明錯答案是什麼意思（或不是一個詞）、跟正確答案聽起來哪裡像、怎麼分辨（清濁音、長音、促音、助詞等）。',
+  '再講整句：自然的中文翻譯，拆開說明用到的文法句型和助詞。',
+  '只輸出一個 JSON 物件，不要其他文字：',
+  '{"words":[{"word":"正確的字（照歌詞原文）","kana":"讀音（平假名）","meaning":"在這句裡的意思","explain":"詞性、活用、用法（1～2 句）","mistake":"學生的錯答案為什麼不對、怎麼分辨；沒有錯答案就空字串"}],',
+  '"zh":"整句自然的中文翻譯",',
+  '"parts":[{"jp":"歌詞裡的一小段（依順序）","kana":"讀音","role":"這段的作用或意思（簡短）"}],',
+  '"points":[{"pattern":"句型，例如 ～てしまう","jlpt":"大約的 JLPT 等級，例如 N4；不確定就空字串","explain":"在這句裡的意思和用法（1～2 句）"}],',
+  '"tip":"下次聽這種音的小技巧（一句話）；沒有就空字串"}',
+  'words 依照學生要問的字的順序；points 列 1～4 個真正用到的句型。',
+].join('\n');
+async function aiExplain(c, b) {
+  const line = clip(b.line, 300).trim();
+  if (!line) throw new Error('沒有歌詞');
+  const words = (Array.isArray(b.words) ? b.words : []).slice(0, 12)
+    .map(w => ({ word: clip(w && w.word, 40).trim(), wrong: (Array.isArray(w && w.wrong) ? w.wrong : []).slice(0, 4).map(x => clip(x, 40).trim()).filter(Boolean) }))
+    .filter(w => w.word);
+  const user = [
+    b.title ? `歌曲：${clip(b.title, 120)}` : '',
+    b.prev || b.next ? `前一句：${clip(b.prev, 150) || '（無）'}\n後一句：${clip(b.next, 150) || '（無）'}` : '',
+    `這句歌詞：${line}`,
+    words.length ? '要講解的字：\n' + words.map((w, i) => `${i + 1}. ${w.word}${w.wrong.length ? `（學生答成：${w.wrong.join('、')}）` : ''}`).join('\n') : '學生沒有答錯，請挑這句裡 1～3 個值得學的字講解。',
+  ].filter(Boolean).join('\n');
+  const r = await aiRun(c, EXPLAIN_SYSTEM, user, { quick: true, json: true });
+  const j = pickJson(r.text);
+  if (!j || (!Array.isArray(j.words) && !j.zh)) throw new Error('AI 回傳的格式看不懂，請再試一次');
+  const arr = (v, n) => (Array.isArray(v) ? v.slice(0, n) : []);
+  const out = {
+    words: arr(j.words, 12).map(x => ({
+      word: clip(x && x.word, 40), kana: clip(x && x.kana, 60), meaning: clip(x && x.meaning, 200),
+      explain: clip(x && x.explain, 500), mistake: clip(x && x.mistake, 500),
+    })).filter(x => x.word),
+    zh: clip(j.zh, 400), tip: clip(j.tip, 300),
+    parts: arr(j.parts, 20).map(x => ({ jp: clip(x && x.jp, 60), kana: clip(x && x.kana, 80), role: clip(x && x.role, 160) })).filter(x => x.jp),
+    points: arr(j.points, 6).map(x => ({ pattern: clip(x && x.pattern, 60), jlpt: clip(x && x.jlpt, 8), explain: clip(x && x.explain, 500) })).filter(x => x.pattern || x.explain),
+  };
+  return { e: out, provider: r.provider, model: r.model, usage: r.usage };
 }
 
 // ---- 從 YouTube 影片標題判斷歌名、歌手（找歌詞用） ----

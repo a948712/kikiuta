@@ -202,23 +202,30 @@ const toast = (msg) => App.toast(msg);
   window.addEventListener('orientationchange', () => setTimeout(layoutSub, 300));
 
   // ---------------- 每 250ms 更新按鈕狀態 ----------------
+  // 畫面在背景時不更新；值沒變就不動 DOM（省電、不觸發重排）
+  const last = {};
+  const setText = (node, v) => { if (node && node.textContent !== v) node.textContent = v; };
+  const setOn = (k, ids, v) => { if (last[k] === v) return; last[k] = v; for (const id of ids) { const n = $(id); if (n) n.classList.toggle('on', v); } };
   setInterval(() => {
+    if (document.hidden) return;
     const p = playing();
-    for (const id of ['#mPlay', '#mfsPlay']) {
-      const b = $(id); if (!b) continue;
-      b.querySelector('.mi').textContent = p ? '⏸' : '▶';
-      b.querySelector('.ml').textContent = p ? '暫停' : '播放';
+    if (last.p !== p) {
+      last.p = p;
+      for (const id of ['#mPlay', '#mfsPlay']) {
+        const b = $(id); if (!b) continue;
+        b.querySelector('.mi').textContent = p ? '⏸' : '▶';
+        b.querySelector('.ml').textContent = p ? '暫停' : '播放';
+      }
     }
-    const rep = typeof ab !== 'undefined' && !!ab;
-    $('#mRep').classList.toggle('on', rep); $('#mfsRep').classList.toggle('on', rep);
-    const zh = typeof transOn !== 'undefined' && transOn;
-    $('#mZh').classList.toggle('on', zh); $('#mfsZh').classList.toggle('on', zh);
+    setOn('rep', ['#mRep', '#mfsRep'], typeof ab !== 'undefined' && !!ab);
+    setOn('zh', ['#mZh', '#mfsZh'], !!(typeof transOn !== 'undefined' && transOn));
     if (body.classList.contains('m-fs')) {
       const d = videoDuration() || 0, t = now();
-      range.max = String(d || 100);
-      if (!seeking) { range.value = String(t); $('#mfsCur').textContent = fmt(t); }
-      $('#mfsDur').textContent = fmt(d);
-      if (!p) body.classList.add('mfs-ui');      // 暫停時控制列一直顯示
+      const max = String(d || 100);
+      if (range.max !== max) range.max = max;
+      if (!seeking) { const tv = String(t); if (range.value !== tv) range.value = tv; setText($('#mfsCur'), fmt(t)); }
+      setText($('#mfsDur'), fmt(d));
+      if (!p && !body.classList.contains('mfs-ui')) body.classList.add('mfs-ui');      // 暫停時控制列一直顯示
     }
   }, 250);
 

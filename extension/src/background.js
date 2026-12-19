@@ -59,9 +59,20 @@ B.runtime.onInstalled.addListener(setupRules);
 if (B.runtime.onStartup) B.runtime.onStartup.addListener(setupRules);
 
 // ---- 側邊欄與影片頁上的字幕都透過這裡連網 ----
+// 影片頁上的 content.js 跑在 YouTube 的網頁裡，只開放它真的會用到的幾種（AI 只能查字典）；
+// AI 設定、翻譯、文法、認歌名這些只給擴充功能自己的頁面（側邊欄／面板）用。
+const CONTENT_TYPES = new Set(['ui:open', 'eng:ensure', 'eng:find', 'eng:apply', 'eng:zh', 'eng:offset', 'api:lookup', 'api:ai']);
+const EXT_BASE = B.runtime.getURL('');
 B.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || typeof msg.type !== 'string' || !/^(api|eng|ui):/.test(msg.type)) return;
   if (sender.id !== B.runtime.id) return;
+  // 用網址判斷是不是擴充功能自己的頁面（面板開成彈出視窗時 sender.tab 也會有值，所以不只看 sender.tab）
+  const extPage = typeof sender.url === 'string' && sender.url.startsWith(EXT_BASE);
+  if (!extPage) {
+    const ok = !!sender.tab && CONTENT_TYPES.has(msg.type) && (msg.type !== 'api:ai' || msg.path === '/ai/dict');
+    if (!ok) { reply({ ok: false, error: '不允許的要求' }); return; }
+    msg.forceAi = false;     // 強制用 AI 重翻（要花錢）只能從面板按
+  }
   if (msg.type === 'ui:open') { openPanel(sender, msg.tab); reply({ ok: true }); return; }
   const run = {
     'eng:ensure': () => ensure(msg.video || {}),
@@ -82,13 +93,57 @@ B.runtime.onMessage.addListener((msg, sender, reply) => {
   return true;   // 非同步回覆
 });
 
-// ---- AI（Gemini／DeepSeek／Claude）：金鑰存在這個瀏覽器的 storage 'aiCfg'，每次請求時交給 ai.js（沿用網頁版） ----
+// ---- AI（Gemini／DeepSeek／Claude）：金鑰存在背景程式自己的 IndexedDB（'aiCfg'），每次請求時交給 ai.js（沿用網頁版） ----
+// 不放 storage.local：影片頁上的 content.js 也能讀 storage.local（存取權限只能整個開或整個關），放那裡金鑰等於攤在 YouTube 網頁旁邊。
+// content.js 和面板只看 storage.local 的 'aiOn'（能不能用 AI）；要改設定或用 AI 都要透過背景程式。
 const PROVIDERS = ['gemini', 'deepseek', 'claude'];
-const loadAi = async () => (await B.storage.local.get('aiCfg')).aiCfg || {};
+let aiDb = null;
+function secretDb() {
+  if (!aiDb) {
+    aiDb = new Promise((res, rej) => {
+      const r = indexedDB.open('kikiuta-secret', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    aiDb.catch(() => { aiDb = null; });
+  }
+  return aiDb;
+}
+async function secretGet(k) {
+  const db = await secretDb();
+  return new Promise((res, rej) => {
+    const r = db.transaction('kv').objectStore('kv').get(k);
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function secretSet(k, v) {
+  const db = await secretDb();
+  return new Promise((res, rej) => {
+    const t = db.transaction('kv', 'readwrite');
+    t.objectStore('kv').put(v, k);
+    t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  });
+}
+// 舊版把金鑰存在 storage.local 'aiCfg'：搬到 IndexedDB 後刪掉
+let aiMigrated = null;
+function migrateAi() {
+  if (!aiMigrated) {
+    aiMigrated = (async () => {
+      const { aiCfg } = await B.storage.local.get('aiCfg');
+      if (aiCfg === undefined) return;
+      if (aiCfg && typeof aiCfg === 'object' && !(await secretGet('aiCfg'))) await secretSet('aiCfg', aiCfg);
+      await B.storage.local.remove('aiCfg');
+    })().catch((err) => { console.warn('Kikiuta: 搬移 AI 設定失敗', err); aiMigrated = null; });
+  }
+  return aiMigrated;
+}
+migrateAi();
+const loadAi = async () => { await migrateAi(); return (await secretGet('aiCfg')) || {}; };
 async function saveAi(c) {
   const provider = PROVIDERS.includes(c.provider) ? c.provider : (PROVIDERS.find(p => c[p + 'Key']) || 'gemini');
-  // content.js 只需要知道「能不能用 AI」，看不到金鑰
-  await B.storage.local.set({ aiCfg: c, aiOn: !!c[provider + 'Key'] });
+  await secretSet('aiCfg', c);
+  await B.storage.local.set({ aiOn: !!c[provider + 'Key'] });
 }
 async function ai(path, body) {
   if (!/^\/ai\/(config|translate|dict|grammar|song)$/.test(path)) throw new Error('bad path');
@@ -121,6 +176,39 @@ async function aiSongFor(vid, title, author) {
   await B.storage.local.set({ aiSong: cache });
   return r.song;
 }
+
+// ---- 舊歌詞自動清理：最多留 300 首（依 saved 時間，最久沒更新的先刪，song: 和 ov: 一起刪） ----
+// 索引存在 'songIdx'（{影片 id: saved}），不用每次讀整個 storage；沒有索引時才整理一次。
+// 用 storage.onChanged 更新，面板或還原備份寫進來的歌也算得到。
+const SONG_MAX = 300;
+let songIdx = null, songQ = Promise.resolve();
+async function songIndex() {
+  if (songIdx) return songIdx;
+  const { songIdx: saved } = await B.storage.local.get('songIdx');
+  if (saved && typeof saved === 'object') return (songIdx = saved);
+  const all = await B.storage.local.get(null);
+  const idx = {};
+  for (const [k, v] of Object.entries(all)) if (k.startsWith('song:')) idx[k.slice(5)] = (v && v.saved) || 0;
+  return (songIdx = idx);
+}
+B.storage.onChanged.addListener((ch, area) => {
+  if (area !== 'local') return;
+  const keys = Object.keys(ch).filter(k => k.startsWith('song:'));
+  if (!keys.length) return;
+  songQ = songQ.then(async () => {
+    const idx = await songIndex();
+    for (const k of keys) {
+      const nv = ch[k].newValue;
+      if (nv) idx[k.slice(5)] = nv.saved || Date.now(); else delete idx[k.slice(5)];
+    }
+    const ids = Object.keys(idx), remove = [];
+    if (ids.length > SONG_MAX) {
+      for (const id of ids.sort((a, b) => idx[a] - idx[b]).slice(0, ids.length - SONG_MAX)) { delete idx[id]; remove.push('song:' + id, 'ov:' + id); }
+    }
+    await B.storage.local.set({ songIdx: idx });
+    if (remove.length) await B.storage.local.remove(remove);
+  }).catch((err) => { console.warn('Kikiuta: 整理舊歌詞失敗', err); songIdx = null; });
+});
 
 // ============ 歌詞引擎：不用開側邊欄也會自己找歌詞、加振假名（影片上的「聴」按鈕叫這裡） ============
 const VID_RE = /^[\w-]{11}$/;
