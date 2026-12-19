@@ -746,3 +746,17 @@ input.slot.typ.bad { border-color: var(--red); color: var(--red-text); backgroun
 
 /* 網頁版沒有自動備份（資料在瀏覽器裡）：不顯示「從自動備份還原」 */
 html.web #bkAuto { display: none; }
+
+/* 演唱進度條（測試功能）：--lp 是 0～1，由 app.js paintProgress 每一格更新 */
+body.prog-on.sub-below #nowLine { position: relative; }
+body.prog-on #nowLine.has-prog:not(:empty)::after {
+  content: ''; position: absolute; left: 1.2em; right: 1.2em; bottom: .12em; height: 3px; border-radius: 2px; pointer-events: none;
+  background: linear-gradient(to right, #8a7cff calc(var(--lp, 0) * 100%), rgba(255, 255, 255, .16) 0);
+}
+body.prog-on.sub-overlay #nowLine.has-prog:not(:empty)::after { left: .6em; right: .6em; bottom: .08em; }
+body.prog-on #lyrics li.current { position: relative; }
+body.prog-on #lyrics li.current::after {
+  content: ''; position: absolute; left: 12px; right: 12px; bottom: 3px; height: 3px; border-radius: 2px; pointer-events: none;
+  background: linear-gradient(to right, var(--tint) calc(var(--lp, 0) * 100%), var(--fill) 0);
+}
+body.prog-on #lyrics li.current:not([style*="--lp"])::after { display: none; }

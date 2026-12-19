@@ -7,7 +7,7 @@ process.env.SMOKE_DATA = DATA;
 require('./server');
 const FAKE_YT = `
 window.YT = { loaded: 1, Player: class {
-  constructor(id, o) { this.o = o; this.t = 0; this.st = -1; this.vid = null; this.rate = 1;
+  constructor(id, o) { window.__yt = this; this.o = o; this.t = 0; this.st = -1; this.vid = null; this.rate = 1;
     const el = document.getElementById(id); const f = document.createElement('iframe'); f.id = id; el.replaceWith(f);
     setTimeout(() => o.events.onReady({ target: this }), 10); }
   _set(s) { this.st = s; this.o.events.onStateChange({ data: s }); }
@@ -46,6 +46,24 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     await p.selectOption('#library', 'aaaaaaaaaaa'); await p.waitForTimeout(300);
     const n = await p.$$eval('#lyrics li', l => l.length); if (n !== 2) throw new Error('lines ' + n);
     const off = await p.textContent('#offsetVal'); if (!off.includes('+0.5')) throw new Error(off);
+  });
+  await step('演唱進度條跟著時間走', async () => {
+    // 舊歌：1 秒、5 秒兩行，微調 +0.5 秒 → 播到 3 秒時第一行唱了 (3-0.5-1)/4 = 0.375
+    await p.evaluate(() => { window.__yt.t = 3; window.__yt.playVideo(); });
+    await p.waitForTimeout(300);
+    const r = await p.evaluate(() => ({
+      on: document.body.classList.contains('prog-on'),
+      sub: parseFloat(document.querySelector('#nowLine').style.getPropertyValue('--lp')),
+      li: parseFloat(document.querySelector('#lyrics li.current')?.style.getPropertyValue('--lp')),
+      bar: getComputedStyle(document.querySelector('#nowLine'), '::after').content,
+    }));
+    if (!r.on || Math.abs(r.sub - 0.375) > 0.01 || Math.abs(r.li - 0.375) > 0.01 || r.bar === 'none') throw new Error(JSON.stringify(r));
+    if (process.env.SMOKE_SHOT) await p.screenshot({ path: process.env.SMOKE_SHOT });
+    await p.evaluate(() => { document.querySelector('#progOn').click(); });
+    await p.waitForTimeout(200);
+    const off = await p.evaluate(() => [document.body.classList.contains('prog-on'), document.querySelector('#nowLine').style.getPropertyValue('--lp')]);
+    if (off[0] || off[1]) throw new Error('關掉後還在 ' + off);
+    await p.evaluate(() => { document.querySelector('#progOn').click(); window.__yt.pauseVideo(); window.__yt.t = 0; });
   });
   await step('切換所有分頁', async () => {
     for (const t of ['study', 'dict', 'vocab', 'stats', 'plist', 'settings', 'find', 'view']) {

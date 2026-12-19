@@ -601,10 +601,50 @@ export function tick() {
         items[idx].scrollIntoView({ block: 'center', behavior: 'smooth' });
       }
     }
+    paintProgress(idx, now() - offset);
   }
   if (shouldKeepTicking()) tickRaf = requestAnimationFrame(tick);
 }
 scheduleTick();
+
+// ---------- 演唱進度條（測試功能）：目前這行唱到哪 ----------
+// 這行從自己的時間開始，到下一行的時間結束；中間空很久（間奏）時，用字數估計這行大概唱多久，唱完就停在滿格。
+export let progOn = store.get('progOn', true);
+let progEl = null;   // 上一次畫進度的歌詞串那一行
+export function lineSpan(idx) {
+  const start = lines[idx].time;
+  let end = null;
+  for (let j = idx + 1; j < lines.length; j++) if (lines[j].time !== null && lines[j].time > start) { end = lines[j].time; break; }
+  if (end === null) { const d = videoDuration(); end = d > start ? d : start + 8; }
+  const chars = String(lines[idx].text || '').replace(/\s/g, '').length;
+  const guess = Math.min(12, Math.max(3, chars * 0.45));
+  let dur = end - start;
+  if (dur > 12) dur = Math.min(dur, guess);   // 間奏前的最後一句：不要讓進度條慢慢爬到間奏結束
+  return { start, dur: Math.max(0.3, dur) };
+}
+export function paintProgress(idx, t) {
+  const nl = $('#nowLine');
+  const li = idx >= 0 ? $('#lyrics').children[idx] : null;
+  if (progEl && progEl !== li) progEl.style.removeProperty('--lp');
+  progEl = li || null;
+  if (!progOn || idx < 0 || !lines[idx] || lines[idx].time === null || !String(lines[idx].text || '').trim()) {
+    nl.style.removeProperty('--lp'); nl.classList.remove('has-prog');
+    if (li) li.style.removeProperty('--lp');
+    return;
+  }
+  const { start, dur } = lineSpan(idx);
+  const p = Math.min(1, Math.max(0, (t - start) / dur)).toFixed(4);
+  nl.style.setProperty('--lp', p); nl.classList.add('has-prog');
+  if (li) li.style.setProperty('--lp', p);
+}
+export function setProgOn(v) {
+  progOn = !!v; store.set('progOn', progOn);
+  document.body.classList.toggle('prog-on', progOn);
+  const cb = $('#progOn'); if (cb) cb.checked = progOn;
+  currentIdx = -2; scheduleTick();
+}
+document.body.classList.toggle('prog-on', progOn);
+{ const cb = $('#progOn'); if (cb) { cb.checked = progOn; cb.onchange = (e) => setProgOn(e.target.checked); } }
 
 // ---------- 振假名（Web Worker 背景斷詞 + 同步快取） ----------
 export let tokenizer = null;       // { tokenize(text) -> Token[] }
