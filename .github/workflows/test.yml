@@ -1,6 +1,8 @@
-# 每次 push／開 PR 自動跑測試和靜態檢查（不用裝 Electron）
+# 每次 push／開 PR 自動跑測試、靜態檢查，並確認網頁版和擴充功能還能建置（不用裝 Electron）
 name: test
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -8,6 +10,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22.12'
       - run: npm test
       - run: npm run check
+      # build.js 依賴 src/index.html、web/worker.js、src/jlpt.js 裡的固定標記；改桌面版時這裡會提早發現建置壞掉
+      - run: npm ci --prefix web --ignore-scripts --no-audit --no-fund
+      - run: node web/build.js
+      - run: npm ci --prefix extension --ignore-scripts --no-audit --no-fund
+      - run: node extension/build.js

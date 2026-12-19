@@ -37,7 +37,8 @@ export let abVid = null, abSeekAt = 0;
 export let playStop = null;    // 單字卡「聽例句」：播到這個時間就暫停
 // 給 extra.js 用：從 t 開始播，播到 end 就停（取代直接改全域變數）
 export let playStopAt = 0;     // 跳轉的時間：剛跳轉時播放器回報的可能還是舊時間，先不要判斷要不要停
-export function playRange(t, end) { seek(t); playStop = end; playStopAt = performance.now(); }
+let playStart = 0;
+export function playRange(t, end) { seek(t); playStart = t; playStop = end; playStopAt = performance.now(); }
 App.setPlayStop = playRange;
 App.on('videoChange', () => { playStop = null; });
 
@@ -68,7 +69,12 @@ $('#abOff').onclick = (e) => { blurSoon(e); ab = null; abShow(); };
 // 每個畫面更新都會由 app.js 的 tick() 發出 'tick' 事件
 export function studyTick() {
   if (ab && abVid !== videoId) { ab = null; abShow(); }
-  if (playStop !== null && performance.now() - playStopAt >= 700 && now() >= playStop) { playStop = null; pause(); }
+  if (playStop !== null && performance.now() - playStopAt >= 700) {
+    const t = now();
+    // 使用者自己跳到別的地方（點歌詞、AB 重複、聽寫）：不再管這個停止點，免得之後莫名其妙暫停
+    if (t > playStop + 1.5 || t < playStart - 1) playStop = null;
+    else if (t >= playStop) { playStop = null; pause(); }
+  }
   if (!ab || ab.b === null || dictActive() || syncing) return;
   if (performance.now() - abSeekAt < 600) return;   // 剛跳轉時播放器回報的時間可能還是舊的
   if (now() >= ab.b) { abSeekAt = performance.now(); seek(ab.a); }
@@ -534,8 +540,12 @@ export function dueCards() {
   const t = Date.now();
   return Object.values(vocabAll()).filter(c => c.due <= t).sort((a, b) => a.due - b.due);
 }
+let lastDue = -1;
 export function updateDueBadge() {
   const n = dueCards().length;
+  // 單字本開著（沒在複習）時，該複習的數量變了：面板上的「開始複習」和剩餘時間也要跟著更新
+  if (n !== lastDue && lastDue !== -1 && $('#vocab').classList.contains('active') && !review) { lastDue = n; renderVocab(); }
+  lastDue = n;
   $('#vocabTab').textContent = n ? `單字本 (${n})` : '單字本';
   $('#studyTab').textContent = n ? `學習 (${n})` : '學習';
   $('#studyTab').title = n ? `聽寫、單字本、學習紀錄｜有 ${n} 個單字該複習了` : '聽寫、單字本、學習紀錄';
@@ -543,25 +553,8 @@ export function updateDueBadge() {
 setInterval(updateDueBadge, 30000);
 updateDueBadge();
 
-// 依回答排下次複習（簡化版 SM-2）：1 忘記 2 有點難 3 記得 4 很簡單
-export function schedule(c, g) {
-  c = { ...c };
-  if (g === 1) {
-    c.lapses = (c.lapses || 0) + 1; c.reps = 0; c.ivl = 0;
-    c.ease = Math.max(1.3, (c.ease || 2.5) - 0.2);
-    c.due = Date.now() + 10 * 60 * 1000;   // 10 分鐘後再出現
-    c.upd = Date.now();
-    return c;
-  }
-  const reps = c.reps || 0, ivl = c.ivl || 0, ease = c.ease || 2.5;
-  if (g === 2) { c.ivl = reps ? Math.max(1, Math.round(ivl * 1.2)) : 1; c.ease = Math.max(1.3, ease - 0.15); }
-  if (g === 3) c.ivl = reps === 0 ? 1 : reps === 1 ? 3 : Math.max(ivl + 1, Math.round(ivl * ease));
-  if (g === 4) { c.ivl = reps === 0 ? 4 : Math.max(ivl + 2, Math.round(ivl * ease * 1.3)); c.ease = ease + 0.15; }
-  c.reps = reps + 1;
-  c.due = Date.now() + c.ivl * DAY;
-  c.upd = Date.now();
-  return c;
-}
+// 依回答排下次複習：邏輯在 srs.js（純函式，有單元測試）
+export function schedule(c, g) { return SRS.schedule(c, g, Date.now()); }
 export const ivlText = (c) => c.ivl ? `${c.ivl} 天` : '10 分';
 
 export function dueText(c) {
@@ -679,6 +672,7 @@ $('#vPlay').onclick = async (e) => {
     await App.saveIfDirty();
     loadVideo(c.vid); setLines(LRC.parse(s.lrc)); setOffset(s.offset || 0);
     setInfo({ ...(s.info || {}), title: s.title, source: '歌曲清單' });
+    $('#library').value = c.vid;   // 歌曲清單也要跟著換，不然「刪除」會刪到上一首
     $('#vPlay').textContent = '▶ 影片載入中，稍後再按一次';
     setTimeout(() => { $('#vPlay').textContent = '▶ 聽例句'; }, 3000);
     return;
@@ -1000,7 +994,10 @@ export async function translateAll() {
   };
   await Promise.all([work(), work()]);
   if (transBusyVid === vid) transBusyVid = null;
-  if (vid !== videoId) { transFor = null; checkTrans(); return; }   // 翻到一半換了歌：替新歌重新檢查
+  if (vid !== videoId) {   // 翻到一半換了歌：替新歌重新檢查；按鈕上不要留著上一首的進度
+    if (!transBusyNow()) { transProg = ''; setTransBtn(); }
+    transFor = null; checkTrans(); return;
+  }
   transProg = failed && still() ? '部分沒翻成功' : '';
   setTransBtn();
   if (src === lines) paintTrans();
@@ -1378,6 +1375,7 @@ async function runAI(job, manual) {
       if (!oldSrc || oldSrc.type === 'ai' || oldSrc.type === 'google') { store.set('zh:' + vid, map); store.set('zhsrc:' + vid, aiSrc); }
       logSpend(r);
     }
+    if (!transBusyNow()) { transProg = ''; setTransBtn(); }
     transFor = null; checkTrans();
     return null;
   }

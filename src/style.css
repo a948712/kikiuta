@@ -743,3 +743,6 @@ input.slot.typ.bad { border-color: var(--red); color: var(--red-text); backgroun
 #dExplainBox .aiwarn { color: var(--orange-text); }
 #dExplainBox .gpp { background: var(--bg-cell, var(--fill)); }
 #dCheck[hidden] { display: none; }
+
+/* 網頁版沒有自動備份（資料在瀏覽器裡）：不顯示「從自動備份還原」 */
+html.web #bkAuto { display: none; }

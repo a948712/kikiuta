@@ -59,7 +59,14 @@
       }
     }
     // 用 /、｜、兩個以上空白、全形空白、一個空白隔開：從左邊找第一個「後面完全沒有假名」的切點
+    // 超長的一行不是正常歌詞，不找切點（每個切點都要重新檢查後半段，太長會讓畫面卡住）
+    if (t.length > 2000) return null;
+    // 切點後面不能有假名：直接從最後一個假名之後開始找，前面的切點一定不成立
+    let lastKana = -1;
+    for (let i = t.length - 1; i >= 0; i--) if (KANA.test(t[i])) { lastKana = i; break; }
+    if (lastKana < 0) return null;
     const re = /\s*[／/|｜]\s*|\s{2,}|　+|\s/g;
+    re.lastIndex = lastKana + 1;
     let mm;
     while ((mm = re.exec(t))) {
       const head = t.slice(0, mm.index), tail = t.slice(mm.index + mm[0].length);

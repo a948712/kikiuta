@@ -329,6 +329,7 @@ function apReplay() {
 }
 document.addEventListener('keydown', (e) => {
   if (!apOn || apWait === null || dictActive()) return;
+  if (!$('#view').classList.contains('active')) return;   // 只在歌詞分頁：單字本複習時按空白鍵不要順便讓影片繼續
   if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(e.target.tagName) || e.target.isContentEditable || e.ctrlKey || e.altKey || e.metaKey) return;
   if (!$('#dictPop').hidden || !$('#gramPop').hidden) return;
   if (e.key === ' ') { e.preventDefault(); apContinue(); }

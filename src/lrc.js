@@ -25,7 +25,9 @@
       const words = raw.slice(last).replace(INLINE_TAG, '').trim();
       if (times.length) {
         hasTime = true;
-        const minT = Math.min(...times);
+        // 不用 Math.min(...times)：一行有幾十萬個時間標籤時展開參數會超過呼叫堆疊
+        let minT = times[0];
+        for (const t of times) if (t < minT) minT = t;
         for (const t of times) lines.push({ time: t, text: words, minT });
       } else if (words) {
         lines.push({ time: null, text: words });

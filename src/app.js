@@ -18,6 +18,7 @@ export let dataOk = false;
 // 讀不到資料（主程式有回應但出錯）：不要默默改用 localStorage（那次的修改下次開程式會看不到），
 // 改成「唯讀」並在畫面上提示重新開啟。只有主程式根本沒有 /data（例如用很舊的方式開）才退回 localStorage。
 export let dataBroken = '';
+let migrateRetry = null;   // 搬移舊資料時沒寫成功的 key：等下面的存檔機制準備好再重送
 (() => {
   const getAll = () => {
     const x = new XMLHttpRequest();
@@ -37,6 +38,8 @@ export let dataBroken = '';
     const j = JSON.parse(x.responseText);
     for (const [k, v] of Object.entries(j.data || {})) DATA.set(k, v);
     dataOk = true;
+    // 有資料檔讀不到（例如被防毒軟體鎖住）：不能當成「沒有這筆」，不然之後存檔會把檔案裡的資料蓋掉
+    if (Array.isArray(j.broken) && j.broken.length) throw new Error(`有 ${j.broken.length} 個資料檔讀不到（${j.broken.slice(0, 3).join('、')}）`);
     if (!j.migrated) {
       const set = {};
       for (let i = 0; i < localStorage.length; i++) {
@@ -49,6 +52,13 @@ export let dataBroken = '';
       y.setRequestHeader('Content-Type', 'application/json');
       y.send(JSON.stringify({ set, migrated: true }));
       if (y.status !== 200) throw new Error('搬移舊資料失敗 HTTP ' + y.status);
+      let r = null;
+      try { r = JSON.parse(y.responseText); } catch { /* 舊版主程式沒有回 JSON */ }
+      // 有些沒寫進檔案：主程式不會標記「已搬移」，下次開啟會再搬一次；這次先放進待寫清單重送
+      if (r && (r.ok === false || (Array.isArray(r.failed) && r.failed.length))) {
+        migrateRetry = {};
+        for (const k of (r.failed || Object.keys(set))) if (k in set) migrateRetry[k] = set[k];
+      }
     }
   } catch (err) {
     console.error('[store]', err);
@@ -57,14 +67,16 @@ export let dataBroken = '';
   }
 })();
 export let pendingSet = {}, pendingDel = new Set(), flushTimer = 0, saveFailShown = false, frozen = false;
-let inflight = null, retryDelay = 3000, lastFlushOk = true;
+let inflight = null, retryDelay = 3000, lastFlushOk = true, paused = false;
 const schedule = (ms) => { if (!flushTimer) flushTimer = setTimeout(flushData, ms); };
+if (migrateRetry) { Object.assign(pendingSet, migrateRetry); migrateRetry = null; setTimeout(() => schedule(0)); }
 // 把待寫的資料送去主程式寫檔。回傳 Promise<true|false>：這一批有沒有全部寫成功。
 // 寫失敗的 key 放回待寫清單（只重送失敗的那幾個），隔一段時間再試（3 秒起、最長 1 分鐘）。
 export function flushData() {
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = 0; }
   if (dataBroken) return Promise.resolve(false);
   if (frozen) return Promise.resolve(true);
+  if (paused) return Promise.resolve(false);   // 主程式正在還原備份：先留在待寫清單，還原完再說
   if (inflight) return inflight.then(() => flushData());   // 上一批還在寫：寫完再送這一批
   const set = pendingSet, del = [...pendingDel];
   pendingSet = {}; pendingDel = new Set();
@@ -82,6 +94,7 @@ export function flushData() {
   }).then(async (r) => {
     let j = null;
     try { j = await r.json(); } catch { /* 不是 JSON */ }
+    if (r.status === 409 && j && j.restoring) { const e = new Error('restoring'); e.quiet = true; throw e; }   // 主程式正在還原：等一下再送
     if (!r.ok && !(j && Array.isArray(j.failed))) throw new Error((j && j.error) || 'HTTP ' + r.status);
     if (j && Array.isArray(j.bad) && j.bad.length) console.warn('[store] 不會儲存的資料：', j.bad);
     const failed = j && Array.isArray(j.failed) ? j.failed.filter(k => k !== '.migrated') : [];
@@ -95,6 +108,7 @@ export function flushData() {
     return true;
   }).catch((err) => {
     if (!(err && err.partial)) requeue([...Object.keys(set), ...del]);
+    if (err && err.quiet) { schedule(1000); return false; }
     schedule(retryDelay);
     retryDelay = Math.min(retryDelay * 2, 60000);
     if (!saveFailShown) { saveFailShown = true; showToast('資料存檔失敗，稍後會再試：' + err.message); }
@@ -168,7 +182,10 @@ export const store = {
   flush: () => flushData(),
   pending: () => Object.keys(pendingSet).length + pendingDel.size + (inflight ? 1 : 0),
   // 主程式已經整個換掉資料（從自動備份還原）：畫面重新整理前不要再寫任何東西回去
-  freeze() { frozen = true; pendingSet = {}; pendingDel = new Set(); if (flushTimer) { clearTimeout(flushTimer); flushTimer = 0; } },
+  freeze() { frozen = true; paused = false; pendingSet = {}; pendingDel = new Set(); if (flushTimer) { clearTimeout(flushTimer); flushTimer = 0; } },
+  // 還原自動備份前：暫停送出（待寫的資料留著），並等正在送的那一批寫完。還原成功改用 freeze，失敗用 resume
+  async pause() { paused = true; if (flushTimer) { clearTimeout(flushTimer); flushTimer = 0; } if (inflight) await inflight.catch(() => {}); },
+  resume() { paused = false; if (Object.keys(pendingSet).length || pendingDel.size) schedule(0); },
 };
 // pagehide 在所有 beforeunload（例如 study.js 存學習紀錄）之後才觸發：最後再送一次
 window.addEventListener('pagehide', () => { if (Object.keys(pendingSet).length || pendingDel.size) flushData(); });
@@ -191,6 +208,7 @@ $('#theme').onchange = (e) => setTheme(e.target.value);
 
 // 程式內的對話框（取代會卡住整個畫面的 alert／confirm）：
 // askDialog('訊息', ['確定', '取消']) → Promise<按了第幾個按鈕>（按 Esc 或點外面 = 最後一個）
+const dialogStack = [];   // 同時開了好幾個對話框：只有最上面那個接鍵盤
 export function askDialog(msg, buttons = ['確定']) {
   return new Promise((resolve) => {
     const prev = document.activeElement;
@@ -201,6 +219,7 @@ export function askDialog(msg, buttons = ['確定']) {
     const row = document.createElement('div'); row.className = 'askBtns';
     const done = (i) => {
       wrap.remove(); document.removeEventListener('keydown', onKey, true);
+      const at = dialogStack.indexOf(onKey); if (at >= 0) dialogStack.splice(at, 1);
       if (prev && prev.focus) try { prev.focus(); } catch {}
       resolve(i);
     };
@@ -211,10 +230,12 @@ export function askDialog(msg, buttons = ['確定']) {
       row.appendChild(b);
     });
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(buttons.length - 1); }
-      else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); e.stopPropagation(); done(0); }
-      else e.stopPropagation();
+      if (dialogStack[dialogStack.length - 1] !== onKey) return;   // 不是最上面的對話框：交給上面那個
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); done(buttons.length - 1); }
+      else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); e.stopImmediatePropagation(); done(0); }
+      else e.stopImmediatePropagation();
     };
+    dialogStack.push(onKey);
     document.addEventListener('keydown', onKey, true);
     wrap.onclick = (e) => { if (e.target === wrap) done(buttons.length - 1); };
     box.append(p, row); wrap.appendChild(box); document.body.appendChild(wrap);
@@ -276,6 +297,7 @@ export let currentIdx = -2;
 export let syncing = null;      // { lines, next }
 export let dict = null;        // { idx, blocks, pool:[{text,used}], answer:[poolIndex|null], locked:[bool], tries }
 export let segEnd = null, segStart = 0, segAt = 0, segStarted = false;
+let dictTimer = 0;   // 聽寫答對後自動跳下一行的計時器
 // 這首有沒有使用者自己改過、還沒存進歌曲清單的歌詞／時間（自動找到的歌詞不算，下次會再自動找）
 export let songDirty = false;
 export function markDirty() { if (videoId && lines.length) songDirty = true; if (autoWant) autoWant.userPicked = true; }
@@ -349,6 +371,7 @@ export function loadVideo(id, { fromBareId = false } = {}) {
   videoId = id;
   if (changed) {
     findResults = []; appliedIdx = -1; autoFoundFor = null; autoWant = null;
+    segEnd = null; segStarted = false;
     setOffset(0);   // 換歌：上一首的時間微調不要帶過來（openSaved／applyFound 之後會再設定）
     renderFound();
     $('#fStatus').textContent = '';
@@ -499,6 +522,8 @@ export function setLines(newLines) {
   lines = newLines;
   currentIdx = -2;
   dict = null;
+  segEnd = null; segStarted = false;   // 上一首的聽寫片段不要帶到新歌
+  if (dictTimer) { clearTimeout(dictTimer); dictTimer = 0; }
   const ol = $('#lyrics');
   ol.innerHTML = '';
   const uniqTexts = [];
@@ -545,7 +570,8 @@ let userScrollUntil = 0;
 
 let tickRaf = 0;
 export function shouldKeepTicking() {
-  if (segEnd !== null) return true;
+  // 聽寫片段：剛開始播的幾秒（播放器狀態還沒變成播放）繼續看；暫停了就不用一直跑
+  if (segEnd !== null && performance.now() - segAt < 3000) return true;
   if (mode === 'page') return !pageState.paused;
   if (playerReady && player.getPlayerState) {
     const st = player.getPlayerState();
@@ -1036,9 +1062,12 @@ document.querySelectorAll('.tab, .subtab').forEach(t => t.onclick = () => showTa
 document.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => { showTab(b.dataset.goto); if (b.dataset.goto === 'sync') renderSync(); });
 
 // ---------- 載入 ----------
+let pickSeq = 0;
 export async function pickVideo(id, opts) {
+  const seq = ++pickSeq;
   if (videoId && id !== videoId) {
     await saveIfDirty();
+    if (seq !== pickSeq) return;   // 等存檔對話框時又選了別首：以最後選的為準
     setLines([]);
   }
   if (store.peek('library', {})[id]) return openSaved(id);
@@ -1262,6 +1291,8 @@ $('#ytLogout').onclick = async () => {
 };
 loadAcct();
 
+// 在「編輯／貼上歌詞」打字或貼上：還在自動找的歌詞就不要再蓋掉這裡的內容
+$('#lrcText').addEventListener('input', () => { if (autoWant) autoWant.userPicked = true; });
 $('#applyBtn').onclick = () => {
   setInfo({ source: '自己貼上' });
   const before = lines;
@@ -1744,6 +1775,7 @@ export function openSaved(id) {
 }
 $('#library').onchange = async (e) => {
   const id = e.target.value;
+  if (!id) return;   // 選到「— 歌曲清單 —」：什麼都不做
   if (id !== videoId) await saveIfDirty();
   openSaved(id);
 };
@@ -1755,6 +1787,8 @@ setLines([]);
 export const DSTAT = { ok: '一次就對', retry: '重試後答對', shown: '看了答案' };
 
 export function dictActive() { return $('#dict').classList.contains('active'); }
+// 歌詞換了（換歌、自動找到歌詞、套用貼上的歌詞）：正在聽寫分頁就換成新歌詞的題目，不要留著上一首的
+App.on('linesChange', () => { if (dictActive()) dictOpen(); });
 export let playCache = { src: null, list: [] };
 export function playable() {
   if (playCache.src !== lines) {
@@ -1763,6 +1797,15 @@ export function playable() {
   return playCache.list;
 }
 export function dictStats() { return store.get('dict:' + (videoId || ''), {}); }
+// 聽寫成績的鍵「時間|歌詞」：時間一律四捨五入到 0.01 秒（跟存檔時 LRC.fmt 一樣），存檔重開後才找得到
+const t2 = (t) => (Math.round(t * 100) / 100).toFixed(2);
+export const dictLineKey = (t, text) => t2(t) + '|' + text;
+// 舊版用 toFixed(2)（沒有先四捨五入）存的鍵可能差 0.01 秒：找不到時往前後各找一格
+function dictKeyIn(s, t, text) {
+  for (const d of [0, -0.01, 0.01]) { const k = dictLineKey(t + d, text); if (s[k] !== undefined) return k; }
+  return null;
+}
+export function dictStatOf(s, i) { const k = dictKeyIn(s, lines[i].time, lines[i].text); return k ? s[k] : undefined; }
 // 聽寫成績的鍵是「時間|歌詞」：重新打拍對時、重新套用歌詞後，依「同一句歌詞的第幾次出現」把成績搬到新時間
 export function remapDictKeys(oldLines, newLines) {
   if (!videoId || !oldLines || !oldLines.length || oldLines === newLines) return;
@@ -1773,7 +1816,7 @@ export function remapDictKeys(oldLines, newLines) {
     for (const l of arr) {
       if (l.time === null) continue;
       const n = seen[l.text] = (seen[l.text] || 0) + 1;
-      out.set(l.text + '#' + n, l.time.toFixed(2) + '|' + l.text);
+      out.set(l.text + '#' + n, dictLineKey(l.time, l.text));
     }
     return out;
   };
@@ -1781,8 +1824,10 @@ export function remapDictKeys(oldLines, newLines) {
   const out = {};
   let moved = false;
   for (const [key, v] of Object.entries(m)) out[key] = v;
-  for (const [id, oldKey] of a) {
+  for (let [id, oldKey] of a) {
     const newKey = b.get(id);
+    const oldHit = dictKeyIn(m, Number(oldKey.split('|')[0]), id.replace(/#\d+$/, ''));
+    if (oldHit && oldHit !== oldKey) oldKey = oldHit;
     if (newKey && newKey !== oldKey && m[oldKey] !== undefined) { out[newKey] = m[oldKey]; delete out[oldKey]; moved = true; }
   }
   if (moved) store.set(k, out);
@@ -1790,7 +1835,9 @@ export function remapDictKeys(oldLines, newLines) {
 export function saveStat(i, v) {
   if (!videoId) return;
   const s = dictStats();
-  const key = lines[i].time.toFixed(2) + '|' + lines[i].text;
+  const key = dictLineKey(lines[i].time, lines[i].text);
+  const old = dictKeyIn(s, lines[i].time, lines[i].text);
+  if (old && old !== key) { if (s[key] === undefined) s[key] = s[old]; delete s[old]; }   // 舊格式的鍵改成新的
   if (!s[key] || v === 'ok' || (v === 'retry' && s[key] === 'shown')) s[key] = v;
   store.set('dict:' + videoId, s);
   if (typeof App.logDict === 'function') App.logDict(v, playable().length);
@@ -1799,7 +1846,14 @@ export function saveStat(i, v) {
 export function dictOpen() {
   const list = playable();
   $('#dEmpty').style.display = list.length && videoId ? 'none' : '';
-  if (!list.length || !videoId) { $('#dAnswer').innerHTML = $('#dPool').innerHTML = $('#dProgress').innerHTML = ''; return; }
+  if (!list.length || !videoId) {
+    dict = null;
+    $('#dAnswer').innerHTML = $('#dPool').innerHTML = $('#dProgress').innerHTML = '';
+    for (const id of ['#dLineNo', '#dScore', '#dResult', '#dPoints']) $(id).textContent = '';
+    $('#dResult').className = '';
+    $('#dChoices').innerHTML = ''; $('#dChoices').hidden = true;
+    return;
+  }
   if (!dict || !list.includes(dict.idx)) {
     const cur = LRC.indexAt(lines, now() - offset);
     dictLoad(list.find(i => i >= cur) ?? list[0], false);
@@ -1829,14 +1883,24 @@ function lineReadingSegs(text) {
   if (!tokenizer || !tkReady) return null;
   try { const toks = tokenizer.tokenize(text); return toks && toks.length ? Furigana.annotate(toks, text) : null; } catch { return null; }
 }
+// 答對後自動跳下一行：記住是哪一行設的，換行了就取消（不然會跳過剛答完的下一行）
+function autoNext() {
+  if (dictTimer) clearTimeout(dictTimer);
+  const idx = dict && dict.idx;
+  dictTimer = setTimeout(() => { dictTimer = 0; if (dict && dict.idx === idx && dict.done && dictActive()) dictMove(1); }, 1300);
+}
 export function dictLoad(i, play = true) {
+  if (!lines[i] || lines[i].time === null) return;
+  if (dictTimer) { clearTimeout(dictTimer); dictTimer = 0; }
   if (wrongTimer) { clearTimeout(wrongTimer); wrongTimer = 0; }
   let blocks = Dictation.split(lines[i].text, $('#dMode').value);
   blocks = Dictation.pickBlanks(blocks, parseFloat(dLevel));
   const typing = dInput === 'type', choice = dInput === 'choice';
+  let needReadings = false;
   if (typing) {
     const segs = lineReadingSegs(lines[i].text);
     if (segs) blocks = Dictation.attachReadings(blocks, lines[i].text, segs);
+    else needReadings = tkReady;   // 這行還沒斷詞過：等一下斷完再補上讀音（打假名也算對）
   }
   const pool = Dictation.shuffle(blocks.filter(b => !b.fixed).map(b => b.text)).map(text => ({ text, used: false }));
   const n = blocks.filter(b => !b.fixed).length;
@@ -1853,6 +1917,17 @@ export function dictLoad(i, play = true) {
   App.emit('dictLoad', i);
   dictRender(true);
   if (play) playSeg();
+  if (needReadings) {
+    const d0 = dict, text = lines[i].text;
+    tokenizeAsync(text).then((toks) => {
+      if (dict !== d0 || !toks || !toks.length) return;
+      const segs = Furigana.annotate(toks, text);
+      if (!segs) return;
+      const withR = Dictation.attachReadings(d0.blocks, text, segs);
+      // 只補讀音，不重排：已經打的字、方塊順序都不動
+      d0.blocks.forEach((b, k) => { if (withR[k] && withR[k].reading) b.reading = withR[k].reading; });
+    }).catch(() => {});
+  }
 }
 // 四選一的錯誤選項：這首歌所有行的方塊（同一份歌詞只算一次）
 let blockTextMemo = { src: null, list: [] };
@@ -1878,7 +1953,7 @@ export function dictScore(how) {
   const n = dict.blocks.filter(b => !b.fixed).length;
   const early = segEnd !== null && segStarted && now() <= segEnd;
   const pts = Dictation.linePoints(n, how, dict.choice ? 'choice' : dict.typing, early);
-  const k = lines[dict.idx].time.toFixed(2) + '|' + lines[dict.idx].text;
+  const k = dictLineKey(lines[dict.idx].time, lines[dict.idx].text);
   dPts.lines[k] = Math.max(dPts.lines[k] || 0, pts);
   const total = Object.values(dPts.lines).reduce((a, b) => a + b, 0);
   const best = store.get('dictBest', {});
@@ -1929,7 +2004,7 @@ export function dictRender(focus) {
   const prog = $('#dProgress'); prog.innerHTML = '';
   list.forEach((i, k) => {
     const d = document.createElement('span');
-    const st = s[lines[i].time.toFixed(2) + '|' + lines[i].text];
+    const st = dictStatOf(s, i);
     d.className = 'dot' + (st ? ' ' + st : '') + (i === dict.idx ? ' cur' : '');
     d.title = `第 ${k + 1} 行${st ? '：' + DSTAT[st] : ''}`;
     d.onclick = () => dictLoad(i);
@@ -1978,7 +2053,7 @@ export function dictRender(focus) {
     const inp = [...ans.querySelectorAll('input.slot')].find(x => !x.disabled && (x.classList.contains('bad') || !x.value)) || ans.querySelector('input.slot:not([disabled])');
     if (inp && $('#dict').classList.contains('active')) { inp.focus(); if (inp.classList.contains('bad')) inp.select(); }
   }
-  const vals = list.map(i => s[lines[i].time.toFixed(2) + '|' + lines[i].text]);
+  const vals = list.map(i => dictStatOf(s, i));
   const ok = vals.filter(v => v === 'ok').length, retry = vals.filter(v => v === 'retry').length, shown = vals.filter(v => v === 'shown').length;
   $('#dScore').textContent = `這首歌：一次就對 ${ok} 行、重試後答對 ${retry} 行、看答案 ${shown} 行，還沒練 ${list.length - ok - retry - shown} 行。`;
 }
@@ -2020,7 +2095,7 @@ export function dictChoose(k) {
       $('#dResult').textContent = (how === 'ok' ? '◎ 全部一次選對！' : '○ 選對了（中間有選錯）') + ptsText();
       $('#dResult').className = 'good';
       dictRender();
-      if ($('#dAuto').checked) setTimeout(() => { if (dict && dict.done && dictActive()) dictMove(1); }, 1300);
+      if ($('#dAuto').checked) autoNext();
       return;
     }
     $('#dResult').textContent = ''; $('#dResult').className = '';
@@ -2082,7 +2157,7 @@ export function dictCheck() {
     $('#dResult').textContent = (dict.tries === 1 ? '◎ 一次就答對！' : `○ 答對了（第 ${dict.tries} 次）`) + ptsText();
     $('#dResult').className = 'good';
     dictRender();
-    if ($('#dAuto').checked) setTimeout(() => { if (dict && dict.done && dictActive()) dictMove(1); }, 1300);
+    if ($('#dAuto').checked) autoNext();
     return;
   }
   res.forEach((r, i) => { if (!r) addMiss(i, dict.pool[dict.answer[i]].text); });
@@ -2119,7 +2194,7 @@ function dictCheckTyped() {
     $('#dResult').textContent = (dict.tries === 1 ? '◎ 一次就答對！' : `○ 答對了（第 ${dict.tries} 次）`) + ptsText();
     $('#dResult').className = 'good';
     dictRender();
-    if ($('#dAuto').checked) setTimeout(() => { if (dict && dict.done && dictActive()) dictMove(1); }, 1300);
+    if ($('#dAuto').checked) autoNext();
     return;
   }
   dict.locked = res.map((r, i) => r || dict.locked[i]);

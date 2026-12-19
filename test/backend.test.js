@@ -272,3 +272,98 @@ test('AI 講解（/ai/explain）：把答錯的字送給 AI，回傳整理好的
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('學習資料：有 key 寫入失敗時不標記「已從 localStorage 搬移」，下次還會再搬', async () => {
+  const { createDataStore } = require('../lib/datastore');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-mig-'));
+  const data = path.join(dir, 'data');
+  fs.mkdirSync(data, { recursive: true });
+  // 用同名資料夾讓 vocab 的檔案寫不進去
+  fs.mkdirSync(path.join(data, Buffer.from('vocab').toString('hex') + '.json'));
+  const a = createDataStore({ getUserDataDir: () => dir });
+  const r = await a.apply({ set: { library: '{}', vocab: '{}' }, migrated: true });
+  assert.deepEqual(r.failed, ['vocab']);
+  assert.equal(fs.existsSync(path.join(data, '.migrated')), false);
+  assert.equal(createDataStore({ getUserDataDir: () => dir }).isMigrated(), false);
+  // 全部寫成功才標記
+  fs.rmdirSync(path.join(data, Buffer.from('vocab').toString('hex') + '.json'));
+  const b = createDataStore({ getUserDataDir: () => dir });
+  const r2 = await b.apply({ set: { vocab: '{}' }, migrated: true });
+  assert.deepEqual(r2.failed, []);
+  assert.equal(createDataStore({ getUserDataDir: () => dir }).isMigrated(), true);
+});
+
+test('學習資料：讀不到的資料檔會列在 broken；還原時備份檔讀不到就不還原', async () => {
+  const { createDataStore } = require('../lib/datastore');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-broken-'));
+  const data = path.join(dir, 'data');
+  fs.mkdirSync(data, { recursive: true });
+  fs.writeFileSync(path.join(data, Buffer.from('ok').toString('hex') + '.json'), '1');
+  fs.mkdirSync(path.join(data, Buffer.from('library').toString('hex') + '.json'));   // 讀檔會失敗（EISDIR）
+  const a = createDataStore({ getUserDataDir: () => dir });
+  assert.deepEqual(a.broken(), ['library']);
+  assert.equal(a.load().get('ok'), '1');
+  // /data/all 回應帶 broken
+  const res = fakeRes();
+  await a.dataRoute('/data/all', { method: 'GET' }, res);
+  assert.deepEqual(JSON.parse(res.body).broken, ['library']);
+  // 備份裡有讀不到的檔案：還原失敗，目前的資料不動
+  const bk = path.join(dir, 'backups', '2026-01-01');
+  fs.mkdirSync(path.join(bk, Buffer.from('vocab').toString('hex') + '.json'), { recursive: true });
+  await assert.rejects(() => a.restoreBackup('2026-01-01'), /讀不到/);
+  assert.equal(a.load().get('ok'), '1');
+  assert.equal(a.isRestoring(), false);
+});
+
+test('學習資料：還原備份進行中，一般寫入會被拒絕（409），還原完才恢復', async () => {
+  const { createDataStore } = require('../lib/datastore');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-rest-'));
+  const day = new Date(2026, 0, 2);
+  const a = createDataStore({ getUserDataDir: () => dir, now: () => day });
+  await a.apply({ set: { stats: '"backup"' } });
+  assert.equal(a.dailyBackup(), '2026-01-02');
+  await a.apply({ set: { stats: '"newer"' } });
+  const p = a.restoreBackup('2026-01-02');
+  assert.equal(a.isRestoring(), true);
+  const res = fakeRes();
+  await a.dataRoute('/data/set', fakeReq({ set: { stats: '"stale-client"' } }), res);
+  assert.equal(res.code, 409);
+  assert.deepEqual(JSON.parse(res.body), { ok: false, restoring: true });
+  await p;
+  assert.equal(a.isRestoring(), false);
+  assert.equal(createDataStore({ getUserDataDir: () => dir }).load().get('stats'), '"backup"');
+  // 還原前的快照是完整換名的，不會留下 .partial
+  const names = fs.readdirSync(path.join(dir, 'backups'));
+  assert.ok(names.some(n => /before-restore/.test(n)));
+  assert.ok(!names.some(n => n.endsWith('.partial')));
+});
+
+test('AI 設定檔內容壞掉時先另存一份，不會默默蓋掉；讀不到時拒絕存檔', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-aicorrupt-'));
+  const file = path.join(dir, 'ai.json');
+  fs.writeFileSync(file, '{"claudeKey":"sk-ant-abc');   // 寫到一半
+  const svc = createAiService({ getUserDataDir: () => dir, safeStorage: null });
+  assert.deepEqual(svc.aiLoad(), {});
+  const saved = fs.readdirSync(dir).filter(n => n.startsWith('ai.json.corrupt-'));
+  assert.equal(saved.length, 1);
+  assert.match(fs.readFileSync(path.join(dir, saved[0]), 'utf8'), /sk-ant-abc/);
+  // 讀不到（用資料夾模擬）：存檔要丟錯，不能蓋掉
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-ailock-'));
+  fs.mkdirSync(path.join(dir2, 'ai.json'));
+  const svc2 = createAiService({ getUserDataDir: () => dir2, safeStorage: null });
+  assert.deepEqual(svc2.aiLoad(), {});
+  assert.throws(() => svc2.aiSave({ provider: 'gemini' }), /讀不到/);
+});
+
+function fakeRes() {
+  return {
+    code: 0, body: '', destroyed: false, writableEnded: false,
+    writeHead(c) { this.code = c; }, end(b) { this.body = b || ''; this.writableEnded = true; }, on() {},
+  };
+}
+function fakeReq(obj) {
+  const { Readable } = require('stream');
+  const r = Readable.from([Buffer.from(JSON.stringify(obj))]);
+  r.method = 'POST';
+  return r;
+}

@@ -60,6 +60,19 @@
 
 以後電腦版程式有改，再點一次 `deploy.bat` 就會更新網頁版。
 
+### 建議：加一條「速率限制」防止被濫用（免費）
+
+網頁版的轉送網址（歌詞、字典、翻譯、網頁抓取）只認自己網頁送來的請求，但懂程式的人可以假裝成你的網頁。
+如果網址被別人知道、拿來大量使用，會用掉你 Cloudflare 的免費額度。建議加一條速率限制：
+
+1. 需要先把 Worker 綁在**自己的網域**上（Worker → Settings → Domains & Routes → Add → Custom domain）。
+   只用 `*.workers.dev` 網址的話無法加規則，額度用完時 Cloudflare 只會暫停服務、不會收費。
+2. 進該網域 → **Security → Security rules（WAF）→ Rate limiting rules → Create rule**。
+3. 條件選 **URI Path**，用「starts with」填 `/raw`、`/lrclib/`、`/jisho`、`/zh`、`/ytm`、`/ai/`（用 Or 連起來）。
+4. 同一個 IP 每 10 秒超過 30 次就 **Block** 10 秒（免費方案可設一條規則）。
+
+一個人正常使用遠遠不會碰到這個限制。
+
 ## 在手機上「加入主畫面」
 
 - **iPhone（Safari）**：打開網址 → 下方「分享」按鈕 → **加入主畫面**。

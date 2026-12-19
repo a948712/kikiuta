@@ -20,3 +20,7 @@ Thumbs.db
 desktop.ini
 *.log
 npm-debug.log*
+
+# 網頁版建置輸出（build.js / wrangler 產生）
+web/public/
+web/.wrangler/
