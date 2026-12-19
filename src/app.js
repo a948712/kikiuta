@@ -587,6 +587,7 @@ export function tick() {
   tickRaf = 0;
   dictTick();
   App.emit('tick');
+  if (syncing && progEl) { clearKaraoke($('#nowLine')); clearKaraoke(progEl); progEl = null; }   // 點行對時中：不要留著上一次亮的字
   if (!syncing && lines.length && lines[0].time !== null) {
     const idx = LRC.indexAt(lines, now() - offset);
     if (idx !== currentIdx) {
@@ -645,7 +646,14 @@ function karaokeUnits(el) {
         c.replaceWith(frag);
       } else if (c.nodeType === 1) {
         if (c.tagName === 'RT' || c.classList.contains('zhline') || c.classList.contains('roline')) continue;
-        if (c.tagName === 'RUBY') { const rt = c.querySelector('rt'); units.push({ el: c, w: Math.max(1, beats(rt ? rt.textContent : c.textContent)) }); continue; }
+        if (c.tagName === 'RUBY') {
+          // 底下的小線畫在包住漢字的 span.kb 上：直接在 ruby 加 ::after 會讓 Chrome 重排振假名，字會變寬、後面的字跳動
+          const base = [...c.childNodes].find(x => x.nodeType === 3);
+          if (base) { const kb = document.createElement('span'); kb.className = 'kb'; base.replaceWith(kb); kb.appendChild(base); }
+          const rt = c.querySelector('rt');
+          units.push({ el: c, w: Math.max(1, beats(rt ? rt.textContent : c.textContent)) });
+          continue;
+        }
         if (c.classList.contains('kana')) { units.push({ el: c, w: Math.max(1, beats(c.textContent)) }); continue; }
         // 已經包過的字（之後這行又加了中文翻譯／羅馬拼音、要重新整理一次）：照樣算進去
         if (c.classList.contains('kc')) { units.push({ el: c, w: beats(c.textContent) }); continue; }

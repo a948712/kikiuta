@@ -60,6 +60,15 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     const r = await get();
     if (!r.on || !r.subDone || r.subNow !== 1 || !r.liDone || r.liNow !== 1 || !r.text.includes('夢')) throw new Error(JSON.stringify(r));
     if (process.env.SMOKE_SHOT) await p.screenshot({ path: process.env.SMOKE_SHOT });
+    // 正在唱的字是有振假名的漢字時，字不能變寬（以前在 ruby 上畫 ::after，Chrome 會重排振假名、後面的字跳動）
+    const wide = await p.evaluate(() => {
+      const r = document.querySelector('#nowLine ruby'); const m = () => r.getBoundingClientRect().width;
+      const on = r.classList.contains('k-now'); r.classList.remove('k-now'); const w0 = m();
+      r.classList.add('k-now'); r.style.setProperty('--kp', '.5'); const w1 = m();
+      const bar = getComputedStyle(r.querySelector('.kb'), '::after').width;
+      r.classList.toggle('k-now', on); return { w0, w1, bar };
+    });
+    if (Math.abs(wide.w1 - wide.w0) > 0.5 || wide.bar === 'auto') throw new Error('振假名的字變寬或沒有小線 ' + JSON.stringify(wide));
     // 這行畫好之後字幕又多了一行（真的程式裡是中文翻譯 .zhline 下一格才加上）：重新整理後，已經包過的字還是要跟著亮
     await p.evaluate(() => { const z = document.createElement('div'); z.className = 'roline'; z.textContent = 'yume wo'; document.querySelector('#nowLine').appendChild(z); });
     await p.evaluate(() => { window.__yt.t = 4.4; });
