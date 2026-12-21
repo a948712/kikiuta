@@ -22,13 +22,17 @@
         times.push(parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + frac);
         last = TAG.lastIndex;
       }
-      const words = raw.slice(last).replace(INLINE_TAG, '').trim();
+      const body = raw.slice(last);
+      const words = body.replace(INLINE_TAG, '').trim();
       if (times.length) {
         hasTime = true;
         // 不用 Math.min(...times)：一行有幾十萬個時間標籤時展開參數會超過呼叫堆疊
         let minT = times[0];
         for (const t of times) if (t < minT) minT = t;
-        for (const t of times) lines.push({ time: t, text: words, minT });
+        // 逐字時間（Enhanced LRC：[00:12.00]<00:12.00>今日<00:12.50>は<00:13.10>）：存成相對這行開頭的秒數，
+        // 這樣整行調時間、歌詞時間微調時，字的時間會跟著一起移動
+        const wt = words ? inlineWords(body, minT) : null;
+        for (const t of times) lines.push(wt ? { time: t, text: words, minT, words: wt.map(w => ({ ...w })) } : { time: t, text: words, minT });   // 重複時間標籤的每行各有一份逐字資料
       } else if (words) {
         lines.push({ time: null, text: words });
       }
@@ -38,7 +42,11 @@
     fillMissing(lines);
     // LRC 的 offset 為正代表歌詞提早出現
     const shift = offsetMs / 1000;
-    const timed = lines.map(l => ({ time: Math.round(Math.max(0, l.time - shift) * 1000) / 1000, text: l.text }));
+    const timed = lines.map(l => {
+      const o = { time: Math.round(Math.max(0, l.time - shift) * 1000) / 1000, text: l.text };
+      if (l.words) o.words = l.words;
+      return o;
+    });
     timed.sort((a, b) => a.time - b.time);   // sort 是穩定排序，同時間的行維持原本順序
     return timed;
   }
@@ -63,6 +71,47 @@
     }
   }
 
+  const tagSec = (tag) => {
+    const m = tag.match(/<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>/);
+    return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + (m[3] ? parseInt(m[3].padEnd(3, '0').slice(0, 3), 10) / 1000 : 0) : null;
+  };
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  // 一行裡的 <時間>字 → [{ text, t: 相對這行開頭的秒數, e: 結束（相對，可能是 null） }]；沒有逐字時間就傳回 null
+  function inlineWords(body, lineT) {
+    const re = new RegExp(INLINE_TAG.source, 'g');
+    const parts = [];
+    let m, last = 0, cur = null;
+    while ((m = re.exec(body))) {
+      const seg = body.slice(last, m.index);
+      const at = tagSec(m[0]);
+      if (cur) { cur.text = seg; parts.push(cur); }
+      else if (seg.trim()) parts.push({ text: seg, at: lineT });   // 第一個時間標籤前面還有字：從這行開頭開始唱
+      cur = { at };
+      last = re.lastIndex;
+    }
+    if (cur) { cur.text = body.slice(last); parts.push(cur); }
+    if (!parts.some(p => p.at !== lineT || parts.length > 1)) return null;
+    const out = [];
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      if (!p.text) {   // 空的一段＝前一個字的結束時間（中間停頓）
+        if (out.length && out[out.length - 1].e === null) out[out.length - 1].e = r3(Math.max(0, p.at - lineT));
+        continue;
+      }
+      out.push({ text: p.text, t: r3(Math.max(0, p.at - lineT)), e: null });
+    }
+    if (!out.length) return null;
+    // 去掉整行頭尾的空白（這行的文字也是 trim 過的）
+    out[0].text = out[0].text.replace(/^\s+/, '');
+    out[out.length - 1].text = out[out.length - 1].text.replace(/\s+$/, '');
+    return out.filter(w => w.text);
+  }
+
+  // 逐字時間能不能拼回這行的文字（拼不回來＝文字被改過，逐字時間不能用）
+  function wordsOk(l) {
+    return !!(l && Array.isArray(l.words) && l.words.length && l.words.map(w => w.text).join('') === l.text);
+  }
+
   function fmt(t) {
     const cs = Math.round(Math.max(0, Number(t) || 0) * 100);
     const m = Math.floor(cs / 6000);
@@ -71,7 +120,18 @@
   }
 
   function stringify(lines) {
-    return lines.map(l => (l.time === null ? '' : fmt(l.time)) + l.text).join('\n');
+    return lines.map(l => {
+      if (l.time === null) return l.text;
+      if (!wordsOk(l)) return fmt(l.time) + l.text;
+      // Enhanced LRC：每個字前面放開始時間；字和下一個字中間有停頓、或最後一個字有結束時間，就多放一個結束時間
+      let s = fmt(l.time);
+      l.words.forEach((w, i) => {
+        s += '<' + fmt(l.time + w.t).slice(1, -1) + '>' + w.text;
+        const nx = l.words[i + 1];
+        if (w.e !== null && w.e !== undefined && (!nx || Math.abs(nx.t - w.e) > 0.005)) s += '<' + fmt(l.time + w.e).slice(1, -1) + '>';
+      });
+      return s;
+    }).join('\n');
   }
 
   // 傳回目前時間應高亮的行（最後一個 time <= t），沒有則 -1
@@ -122,6 +182,6 @@
   // 自動產生的合輯（RD…）、稍後觀看（WL）、喜歡的影片（LL、LM）是每個人不同或不公開的，不行
   const listOk = (list) => !!list && !/^(RD(?!CLAK)|WL$|LL$|LM$)/.test(list);
 
-  const api = { parse, stringify, indexAt, videoId, ytLink, listOk, fmt };
+  const api = { parse, stringify, indexAt, videoId, ytLink, listOk, fmt, wordsOk };
   if (typeof module !== 'undefined') module.exports = api; else root.LRC = api;
 })(this);

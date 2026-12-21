@@ -241,12 +241,15 @@
     if (path === '/yt/loginmsg') return jsonRes({ msg: '' });
     if (/^\/yt\/(music\/(info|find)|playlist)$/.test(path)) return jsonRes(await ytMusic(path, q));
     if (/^\/yt\/(account|login|logout)$/.test(path)) return jsonRes({ loggedIn: false, web: true });
+    // 影片字幕要從 YouTube 的 App 介面下載（手機瀏覽器有跨網域限制）：網頁版還沒有，當作沒有字幕
+    if (path === '/yt/captions') return jsonRes({ ok: false, web: true, tracks: [] });
     if (path === '/web/search') return jsonRes(await webSearch(q));
     if (path === '/web/page') return jsonRes(await webPage(q));
     if (path.startsWith('/ai/')) {
       let body = {};
       try { body = JSON.parse(init.body || '{}'); } catch {}
       if (path === '/ai/title') return aiTitle(body);
+      if (path === '/ai/align') return jsonRes({ error: '網頁版還不能用 AI 對時，請用電腦版 Kikiuta。' });
       return ai(path, body);
     }
     return realFetch(input, init);

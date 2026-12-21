@@ -162,9 +162,11 @@ async function ytm({ ep, payload }) {
 const PROVIDERS = ['gemini', 'deepseek', 'claude'];
 const KNOWN_MODELS = {
   claude: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
-  gemini: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
+  gemini: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
   deepseek: ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-chat'],
 };
+// Google 已停用（新使用者呼叫會 404「no longer available」）的模型：清單不列、選了也改用自動（跟桌面版 lib/ai.js 的 GEMINI_GONE 一致）
+const GEMINI_GONE = new Set(['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-4-argon', 'gemini-3.7-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite']);
 // 價格：美元／每百萬 tokens（in 輸入、out 輸出）。2026-11 的公開價格，僅供估算，實際以各家官網為準。
 // free：有免費額度；offpeak：離峰時段價格（DeepSeek 離峰半價）；next：到 until 那天（UTC）以後改用的價格（優惠期結束）
 // 跟桌面版 lib/ai.js 的 PRICES 保持一致
@@ -376,11 +378,12 @@ async function geminiModels(key) {
   } catch (err) { if (err.kind === 'fatal') throw err; return KNOWN_MODELS.gemini; }
   const ver = (n) => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
   const rank = (n) => (/-lite$/.test(n) ? 100 : 0) - ver(n);
+  names = names.filter(n => !GEMINI_GONE.has(n));
   if (!names.length) names = [...KNOWN_MODELS.gemini];
   return (st.list = [...new Set(names)].sort((a, b) => rank(a) - rank(b)));
 }
 async function geminiChat(c, system, user, opt = {}) {
-  const pick = c.geminiModel || 'auto';
+  const pick = !c.geminiModel || GEMINI_GONE.has(c.geminiModel) ? 'auto' : c.geminiModel;
   const st = await geminiState(c.geminiKey);
   let list = pick === 'auto' ? (await geminiModels(c.geminiKey)).slice(0, 4) : [pick];
   if (pick === 'auto' && st.good) list = [st.good, ...list.filter(m => m !== st.good)];

@@ -3,7 +3,7 @@ import {
   tokenizeAsync, repaintLyrics, setOffset, showTab, setInfo, dictActive, $, store,
   confirmAsk, App, player, playerReady, videoId, lines, offset, syncing,
   dict, speed, singMode, mode, webview, pageState, lyricSig, tokenizer,
-  tokenCache, info,
+  tokenCache, info, ccZh,
 } from './app.js';
 // 學習功能：查字典、單字本（間隔重複）、段落重複與速度、跟唱模式、學習紀錄。
 // 這個檔案在 app.js 之後載入，直接使用 app.js 裡的變數和函式。
@@ -1057,14 +1057,15 @@ App.on('tabChange', () => { if (transOn) paintNowZh(true); });
 
 
 // ============ 翻譯來源：現成人工翻譯優先 ============
-// 'zhsrc:<影片ID>' = { type: 'lrclib'|'web'|'paste'|'google'|'ai', label, url?, hit?, total?, sig? }
+// 'zhsrc:<影片ID>' = { type: 'lrclib'|'ytcc'|'web'|'paste'|'google'|'ai', label, url?, hit?, total?, sig?, user? }
+// ytcc＝影片上傳者附的中文字幕（不含自動翻譯），照時間對到歌詞
 // lrclib＝歌詞本身附的中文（LRCLIB／貼上的歌詞裡日文後面帶的中文），由 app.js 的 cleanLyrics 存，另存一份在 'zhlrc:<影片ID>'
 export const srcKey = () => 'zhsrc:' + (videoId || '');
 export function transSrc() {
   const s = videoId ? store.get(srcKey(), null) : null;
   if (!s) return null;
   if (s.type === 'yt' || s.type === 'ytauto') return null;          // 「用影片的中文字幕」已拿掉，舊的當作沒有
-  if (s.type === 'lrclib' && s.sig !== lyricSig()) return null;     // 換了歌詞，原本附的翻譯不適用
+  if ((s.type === 'lrclib' || s.type === 'ytcc') && s.sig !== lyricSig()) return null;     // 換了歌詞，原本附的翻譯不適用
   return s;
 }
 // 這份歌詞本身附的中文翻譯（沒有就回 null）
@@ -1081,6 +1082,8 @@ export function showSrc() {
   $('#trSrc').textContent = s ? `目前使用：${s.label}${cov}` : (videoId ? '這首歌還沒有中文翻譯。' : '');
   const z = lrcZh();
   $('#trLrc').hidden = !z || (s && s.type === 'lrclib');
+  const cz = ccZhNow();
+  $('#trCc').hidden = !cz || (s && s.type === 'ytcc');
   $('#trClear').hidden = !s || !['web', 'paste'].includes(s.type);
   $('#trSrcView').textContent = transOn && s ? `中文翻譯來源：${s.label}${s.type === 'google' ? '' : cov}　（到「找歌詞」分頁可以換）` : '';
 }
@@ -1162,12 +1165,26 @@ export function renderCands() {
   }
 }
 
+// 影片的人工中文字幕做成的翻譯（同一首、同一份歌詞、同樣的時間微調只算一次）
+export const ccZhCache = new Map();   // 影片 ID → { key, val }
+const ccZhKey = () => lyricSig() + '|' + offset;
+export function ccZhNow() { const c = videoId && ccZhCache.get(videoId); return c && c.key === ccZhKey() ? c.val : null; }
+export async function ccZhLoad(vid) {
+  const key = ccZhKey(), c = ccZhCache.get(vid);
+  if (c && c.key === key) return c.val;
+  const val = await ccZh(vid).catch(() => null);
+  if (vid === videoId && key === ccZhKey()) ccZhCache.set(vid, { key, val });
+  return val;
+}
+
 // 打開翻譯時自動選來源：已選過就沿用；沒有的話用 AI 翻譯（有金鑰）→ 沒金鑰用 Google
 export async function autoTranslate() {
   if (!transOn || !videoId || !lines.length) { showSrc(); return; }
   await aiConfig();
   const s = transSrc();
   showSrc();
+  // 背景先看影片有沒有人工中文字幕：就算這次不自動用，也要讓「用影片的中文字幕」按鈕出現
+  { const v0 = videoId; ccZhLoad(v0).then(() => { if (v0 === videoId) showSrc(); }, () => {}); }
   if (s && s.type === 'ai') {
     const map = transMap();
     const tried = aiTried[videoId] || new Set();
@@ -1179,6 +1196,16 @@ export async function autoTranslate() {
   if (s && s.type !== 'google') { paintTrans(); return; }
   const z = lrcZh();
   if (!s && z) { setTranslation(z.map, z.src); return; }
+  // 影片有人工上傳的中文字幕：直接當中文翻譯，不用 AI、Google
+  const vid = videoId, sig = lyricSig();
+  const cz = await ccZhLoad(vid);
+  if (vid !== videoId || sig !== lyricSig() || !transOn) return;
+  // 等字幕的時候使用者可能自己選了來源（改用 Google、網路翻譯、貼上、AI）：不要蓋掉，也不要自動花錢跑 AI
+  const s2 = transSrc();
+  if ((s2 && s2.type) !== (s && s.type) || (s2 && s2.user && !(s && s.user))) { showSrc(); paintTrans(); return; }
+  showSrc();
+  // 這裡的 s 只會是沒有或 Google；使用者自己按「改用 Google 翻譯」的（user）就不換掉
+  if (cz && !(s && s.user)) { setTranslation(cz.map, cz.src); return; }
   const ai = store.get('zhai:' + videoId, null);
   if (!s && ai && ai.map && !lyricTexts().some(t => t.trim() && norm2(t) && !(t.trim() in ai.map))) { setTranslation(ai.map, ai.src); return; }
   if (aiReady() && !aiFailed[videoId]) { translateAI(false); return; }
@@ -1192,7 +1219,7 @@ export const aiFailed = {};          // 這次開程式 AI 翻失敗的影片，
 export const aiTried = {};           // 影片 ID → 這次開程式已經送去 AI 翻過的行（AI 漏翻的行不要一直重送）
 export const AI_NAME = { claude: 'Claude', gemini: 'Gemini', deepseek: 'DeepSeek' };
 export const AI_INFO = {
-  gemini: { ph: '貼上 AIza… 開頭的金鑰', how: '申請：到 <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> 用 Google 帳號登入 → Create API key → 複製貼上。免費額度內不用錢。<br><span class="warn">⚠ Gemini 的失敗率較高：常常伺服器忙碌、翻譯失敗。常失敗的話，建議換別的模型，或改用 DeepSeek／Claude。</span>' },
+  gemini: { ph: '貼上 AIza… 開頭的金鑰', how: '申請：到 <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> 用 Google 帳號登入 → Create API key → 複製貼上。免費額度內不用錢。' },
   deepseek: { ph: '貼上 sk-… 開頭的金鑰', how: '申請：到 <a href="https://platform.deepseek.com/api_keys" target="_blank">platform.deepseek.com</a> 註冊、儲值（儲值幾美元就能翻很多首）→ API keys → Create new API key → 複製貼上。' },
   claude: { ph: '貼上 sk-ant-… 開頭的金鑰', how: '申請：到 <a href="https://platform.claude.com/settings/keys" target="_blank">platform.claude.com</a> 註冊、儲值 → API Keys → Create Key → 複製貼上。' },
 };
@@ -1202,7 +1229,7 @@ export const MODEL_NAME = {
 };
 export const AUTO_NOTE = {
   claude: '自動（整首翻譯用 Sonnet 5.5，查字典／文法用 Haiku 5.5；Opus 要自己選）',
-  gemini: '自動（用最新的 Flash，忙碌或免費額度用完就換別的；Gemini 失敗率較高）',
+  gemini: '自動（用最新的 Flash，忙碌或免費額度用完就換別的）',
   deepseek: '自動（先用 Flash，忙碌就換 V4 Pro）',
 };
 // 大約的匯率，只用來顯示（主程式的 /ai/config 會給 usdTwd）
@@ -1263,7 +1290,7 @@ export function renderCost() {
   } else html += '<div class="muted">這個模型的價格不在內建表裡，請看官網。</div>';
   html += `<div class="muted small">價格：每百萬 tokens 輸入 ${price ? 'US$' + escH(price.in) : '?'}／輸出 ${price ? 'US$' + escH(price.out) : '?'}（${escH(aiCfg.pricesChecked || '2026-11')} 核對的公開價格，實際以官網為準；匯率以 1 美元＝${usdTwd()} 台幣估算）。${tuned ? '已依上次實際用量校正。' : ''}</div>`;
   const mine = spend().by[prov];
-  if (mine && (mine.songs || mine.calls)) html += `<div class="cspent">${AI_NAME[prov]} ${[mine.songs ? `已翻 ${mine.songs} 首` : '', mine.calls ? `查字典／文法解說 ${mine.calls} 次` : ''].filter(Boolean).join('、')}，實際花費 ${mine.usd ? fmtTWD(mine.usd) : 'NT$0'}${mine.free ? `（其中 ${mine.free} 首在免費額度內可能不收費）` : ''} <button id="aiSpendReset" class="link">歸零</button></div>`;
+  if (mine && (mine.songs || mine.calls || mine.aligns)) html += `<div class="cspent">${AI_NAME[prov]} ${[mine.songs ? `已翻 ${mine.songs} 首` : '', mine.calls ? `查字典／文法解說 ${mine.calls} 次` : '', mine.aligns ? `AI 對時 ${mine.aligns} 次` : ''].filter(Boolean).join('、')}，實際花費 ${mine.usd ? fmtTWD(mine.usd) : 'NT$0'}${mine.free ? `（其中 ${mine.free} 首在免費額度內可能不收費）` : ''} <button id="aiSpendReset" class="link">歸零</button></div>`;
   box.innerHTML = html;
   const rb = $('#aiSpendReset');
   if (rb) rb.onclick = () => { const s = spend(); delete s.by[prov]; store.set('aiSpend', s); renderCost(); };
@@ -1272,7 +1299,7 @@ export function logSpend(r, kind = 'song') {
   if (!r || !r.usage) return '';
   const s = spend();
   const m = s.by[r.provider] || (s.by[r.provider] = { songs: 0, usd: 0, free: 0 });
-  if (kind === 'song') m.songs++; else m.calls = (m.calls || 0) + 1;
+  if (kind === 'song') m.songs++; else if (kind === 'align') m.aligns = (m.aligns || 0) + 1; else m.calls = (m.calls || 0) + 1;
   if (r.usage.usd) m.usd += r.usage.usd;
   if (r.usage.free && kind === 'song') m.free++;
   store.set('aiSpend', s);
@@ -1474,6 +1501,8 @@ $('#aiTest').onclick = async (e) => {
     if (!r.error && !out) r.error = 'AI 有回應，但沒有翻譯內容（可以換個模型再試）';
     st.textContent = r.error ? '✗ ' + r.error : `✓ 可以用（${r.model || ''}）：「夜空に光る星を見ていた」→「${out}」`;
     st.className = r.error ? 'bad' : 'ok';
+    // 模型被 Google 停用時，主程式會把它從清單拿掉、改回「自動」：重新讀設定，選單跟著更新
+    if (r.error && /已經停用/.test(r.error)) { aiCfg = null; await aiConfig(); }
   } catch (err) { st.className = 'bad'; st.textContent = '✗ ' + err.message; }
 };
 // 換歌、換歌詞、打開設定頁時更新預估（事件觸發，取代輪詢）
@@ -1505,7 +1534,14 @@ $('#trLrc').onclick = (e) => {
   setTranslation(z.map, z.src);
   $('#trStatus').textContent = `已改回歌詞附的中文翻譯（對到 ${z.src.hit}/${z.src.total} 行）。`;
 };
-$('#trGoogle').onclick = (e) => { blurSoon(e); setTranslation({}, { type: 'google', label: 'Google 翻譯（機器翻譯，僅供參考）' }); };
+$('#trCc').onclick = (e) => {
+  blurSoon(e);
+  const c = ccZhNow();
+  if (!c) return;
+  setTranslation(c.map, c.src);
+  $('#trStatus').textContent = `已改用影片的中文字幕（對到 ${c.src.hit}/${c.src.total} 行）。`;
+};
+$('#trGoogle').onclick = (e) => { blurSoon(e); setTranslation({}, { type: 'google', label: 'Google 翻譯（機器翻譯，僅供參考）', user: true }); };
 $('#trPasteApply').onclick = () => {
   const pasted = $('#trPaste').value.split(/\r?\n/);
   const a = TransAlign.alignPage(lyricTexts(), pasted);

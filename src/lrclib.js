@@ -265,8 +265,9 @@
         _close: diff !== null && diff <= 15 ? 1 : 0,
       };
     });
+    // pin：用影片字幕做出來的那筆（這部影片自己的時間），一定排第一
     const key = (r) => [
-      hasLyrics(r) ? 1 : 0, r.nameOk ? 1 : 0, r.ja ? 1 : 0,
+      r.pin ? 1 : 0, hasLyrics(r) ? 1 : 0, r.nameOk ? 1 : 0, r.ja ? 1 : 0,
       r._close, r._close ? (r.syncedLyrics ? 1 : 0) : 0,
       r.diff === null ? -1e6 : -r.diff,
       r.syncedLyrics ? 1 : 0, r.score,
@@ -285,6 +286,7 @@
     const { duration } = want;
     for (let i = 0; i < list.length; i++) {
       const r = list[i];
+      if (r.pin && r.syncedLyrics) return i;
       if (!r.syncedLyrics || r.instrumental || !r.nameOk || !isJa(r)) continue;
       if (duration && r.duration) { if (Math.abs(r.duration - duration) <= 4) return i; continue; }
       if (artistOk(r, want)) return i;
@@ -292,6 +294,20 @@
     return -1;
   }
 
-  const api = { parseTitle, candidates, strip, find, findAi, rank, pick, jaRatio, isLong };
+  // 拿影片字幕的時間來對的那份歌詞：能自動套用的那筆；沒有的話（例如只有純文字），
+  // 歌名對上的日文歌詞，而且歌手對上或時長差 20 秒內
+  function basePick(list, want) {
+    const i = pick(list, want);
+    if (i >= 0) return i;
+    const d = want.duration || 0;
+    for (let k = 0; k < list.length; k++) {
+      const r = list[k];
+      if (r.pin || !hasLyrics(r) || !nameOk(r, want.track) || !isJa(r)) continue;
+      if (artistOk(r, want) || (d && r.duration && Math.abs(r.duration - d) <= 20)) return k;
+    }
+    return -1;
+  }
+
+  const api = { parseTitle, candidates, strip, find, findAi, rank, pick, basePick, jaRatio, isLong };
   if (typeof module !== 'undefined') module.exports = api; else root.LRCLIB = api;
 })(this);

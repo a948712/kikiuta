@@ -93,7 +93,7 @@ const toast = (msg) => App.toast(msg);
     el('h4', { text: '歌詞時間' }), ctl1,
   ]);
   // 會改變畫面狀態的按鈕：按了就收起面板，才看得到歌詞
-  for (const id of ['#tapSync', '#lineAdj', '#abLine', '#abB']) { const b = $(id); if (b) b.addEventListener('click', () => setTimeout(closeSheets, 80)); }
+  for (const id of ['#tapSync', '#lineAdj', '#abLine', '#abB', '#aiAlignBtn']) { const b = $(id); if (b) b.addEventListener('click', () => setTimeout(closeSheets, 80)); }
 
   // ---------------- 影片下方：大按鈕列 ----------------
   const bar = el('div', { id: 'mBar' }, [

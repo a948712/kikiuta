@@ -196,7 +196,7 @@ async function openGrammar(ctx, x, y, force) {
   }, ctx.aiAbort.signal);
   if (gramCtx !== ctx || r.cancelled) return;
   if (!r.error && !r.g) r.error = 'AI 回傳的內容看不懂';
-  if (r.error) { body.innerHTML = `<p class="aiwarn">沒有成功：${esc(r.error)}</p><p class="muted">可以按「↻ 重新解說」再試一次${aiCfg.provider === 'gemini' ? '，或到設定換成 DeepSeek／Claude（Gemini 失敗率較高）' : ''}。</p>`; return; }
+  if (r.error) { body.innerHTML = `<p class="aiwarn">沒有成功：${esc(r.error)}</p><p class="muted">可以按「↻ 重新解說」再試一次。</p>`; return; }
   logSpend(r, 'call');
   gramCache(key, { g: r.g, model: r.model });
   renderGram(r.g, r.model);
@@ -501,8 +501,8 @@ $('#plDel').onclick = async () => {
 $('#plAdd').onclick = (e) => {
   e.target.blur();
   if (!videoId) { toast('先播一首歌。'); return; }
-  if (!lines.length) { toast('這首還沒有歌詞，先套用歌詞再加入。'); return; }
-  if (!store.peek('library', {})[videoId]) $('#saveBtn').click();     // 先存進歌曲清單
+  if (!App.hasLyrics()) { toast('這首還沒有歌詞，先套用歌詞再加入。'); return; }
+  if (!store.peek('library', {})[videoId]) $('#saveBtn').click();     // 先存進歌曲清單（有歌詞，會馬上存）
   const d = plData();
   if (d.cur === '*') {
     if (!Object.keys(d.lists).length) d.lists['我的歌單'] = [];

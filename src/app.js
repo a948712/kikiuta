@@ -1,4 +1,4 @@
-/* global LRC, LRCLIB, Furigana, kuromoji, YT, Dictation, LyricClean */
+/* global LRC, LRCLIB, Furigana, kuromoji, YT, Dictation, LyricClean, CCAlign */
 export const $ = (s) => document.querySelector(s);
 
 export function showToast(msg) {
@@ -18,6 +18,7 @@ export let dataOk = false;
 // 讀不到資料（主程式有回應但出錯）：不要默默改用 localStorage（那次的修改下次開程式會看不到），
 // 改成「唯讀」並在畫面上提示重新開啟。只有主程式根本沒有 /data（例如用很舊的方式開）才退回 localStorage。
 export let dataBroken = '';
+let videoLoadedAt = 0;   // 影片載入的時間（lyricsPending 用）
 let migrateRetry = null;   // 搬移舊資料時沒寫成功的 key：等下面的存檔機制準備好再重送
 (() => {
   const getAll = () => {
@@ -371,6 +372,7 @@ export function loadVideo(id, { fromBareId = false } = {}) {
   videoId = id;
   if (changed) {
     findResults = []; appliedIdx = -1; autoFoundFor = null; autoWant = null;
+    videoLoadedAt = Date.now();
     segEnd = null; segStarted = false;
     setOffset(0);   // 換歌：上一首的時間微調不要帶過來（openSaved／applyFound 之後會再設定）
     renderFound();
@@ -635,13 +637,15 @@ export function lineSpan(idx) {
 function karaokeUnits(el) {
   if (el._ku && el._kuFirst === el.firstChild && el._kuLen === el.childNodes.length) return el._ku;
   const units = [];
+  let pos = 0;   // 每個單位對應到這行文字的第幾個字（逐字時間要用）
+  const add = (u, len) => { u.a = pos; pos += len; u.b = pos; units.push(u); };
   (function walk(n) {
     for (const c of [...n.childNodes]) {
       if (c.nodeType === 3) {
         const frag = document.createDocumentFragment();
         for (const ch of c.nodeValue) {
           const sp = document.createElement('span'); sp.className = 'kc'; sp.textContent = ch;
-          frag.appendChild(sp); units.push({ el: sp, w: beats(ch) });
+          frag.appendChild(sp); add({ el: sp, w: beats(ch) }, ch.length);
         }
         c.replaceWith(frag);
       } else if (c.nodeType === 1) {
@@ -649,14 +653,16 @@ function karaokeUnits(el) {
         if (c.tagName === 'RUBY') {
           // 底下的小線畫在包住漢字的 span.kb 上：直接在 ruby 加 ::after 會讓 Chrome 重排振假名，字會變寬、後面的字跳動
           const base = [...c.childNodes].find(x => x.nodeType === 3);
+          const kbOld = c.querySelector('.kb');
+          const baseLen = (c.dataset.base || (base ? base.nodeValue : kbOld ? kbOld.textContent : '')).length;
           if (base) { const kb = document.createElement('span'); kb.className = 'kb'; base.replaceWith(kb); kb.appendChild(base); }
           const rt = c.querySelector('rt');
-          units.push({ el: c, w: Math.max(1, beats(rt ? rt.textContent : c.textContent)) });
+          add({ el: c, w: Math.max(1, beats(rt ? rt.textContent : c.textContent)) }, baseLen);
           continue;
         }
-        if (c.classList.contains('kana')) { units.push({ el: c, w: Math.max(1, beats(c.textContent)) }); continue; }
+        if (c.classList.contains('kana')) { add({ el: c, w: Math.max(1, beats(c.textContent)) }, (c.dataset.base || c.textContent).length); continue; }
         // 已經包過的字（之後這行又加了中文翻譯／羅馬拼音、要重新整理一次）：照樣算進去
-        if (c.classList.contains('kc')) { units.push({ el: c, w: beats(c.textContent) }); continue; }
+        if (c.classList.contains('kc')) { add({ el: c, w: beats(c.textContent) }, c.textContent.length); continue; }
         walk(c);
       }
     }
@@ -664,9 +670,19 @@ function karaokeUnits(el) {
   el._ku = units; el._kuFirst = el.firstChild; el._kuLen = el.childNodes.length;
   return units;
 }
-function paintKaraoke(el, p) {
+function paintKaraoke(el, p, c) {
   if (!el) return;
   const units = karaokeUnits(el);
+  if (c !== null && c !== undefined) {   // 有逐字時間：c＝唱到這行文字的第幾個字（可以是小數）
+    for (const u of units) {
+      const done = u.b <= c, nowOn = !done && u.a <= c && u.b > u.a;
+      u.el.classList.toggle('k-done', done);
+      u.el.classList.toggle('k-now', nowOn);
+      if (nowOn) u.el.style.setProperty('--kp', ((c - u.a) / (u.b - u.a)).toFixed(3));
+      else if (u.el.style.length) u.el.style.removeProperty('--kp');
+    }
+    return;
+  }
   let total = 0; for (const u of units) total += u.w;
   if (!total) return;
   const sung = p * total;
@@ -696,9 +712,25 @@ export function paintProgress(idx, t) {
     return;
   }
   const { start, dur } = lineSpan(idx);
+  const c = wordPos(lines[idx], t - start, dur);
   const p = Math.min(1, Math.max(0, (t - start) / dur));
-  paintKaraoke(nl, p);
-  paintKaraoke(txt, p);
+  paintKaraoke(nl, p, c);
+  paintKaraoke(txt, p, c);
+}
+// 逐字時間（Lyricsfile、Enhanced LRC 帶來的）：rel 秒時唱到這行文字的第幾個字；沒有逐字時間傳回 null（改用依拍數估計）
+export function wordPos(line, rel, dur) {
+  if (!LRC.wordsOk(line)) return null;
+  const ws = line.words;
+  let k = -1;
+  for (let j = 0; j < ws.length; j++) if (ws[j].t <= rel) k = j; else break;
+  if (k < 0) return 0;
+  let a = 0;
+  for (let j = 0; j < k; j++) a += ws[j].text.length;
+  const w = ws[k], b = a + w.text.length;
+  let end = w.e !== null && w.e !== undefined ? w.e : ws[k + 1] ? ws[k + 1].t : Math.max(w.t + 0.3, dur);
+  if (end <= w.t) end = w.t + 0.05;
+  if (rel >= end) return b;
+  return a + (b - a) * ((rel - w.t) / (end - w.t));
 }
 export function setProgOn(v) {
   progOn = !!v; store.set('progOn', progOn);
@@ -1137,6 +1169,7 @@ document.addEventListener('keydown', (e) => {
 });
 App.on('linesChange', (ls) => {
   if (!ls || !ls.length || store.get('hintShown', false)) return;
+  if (document.documentElement.classList.contains('m')) return;   // 手機網頁版有自己的「長按」提示
   store.set('hintShown', true);
   setTimeout(() => showToast('小提示：在歌詞上按右鍵可以查字典、看文法解說；按 ? 看所有快捷鍵。'), 1500);
 });
@@ -1149,7 +1182,7 @@ export function showTab(name) {
   const sub = STUDY_SUBS.includes(name);
   if (sub) store.set('studySub', name);
   const panelName = sub ? 'study' : name;
-  const tabName = ['edit', 'sync'].includes(name) ? 'settings' : panelName;
+  const tabName = ['edit', 'sync', 'aialign'].includes(name) ? 'settings' : panelName;
   document.querySelectorAll('.tab').forEach(t => { t.classList.toggle('active', t.dataset.tab === tabName); t.setAttribute('aria-selected', String(t.dataset.tab === tabName)); });
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === panelName));
   document.querySelectorAll('.subtab').forEach(t => { t.classList.toggle('active', t.dataset.tab === name); t.setAttribute('aria-selected', String(t.dataset.tab === name)); });
@@ -1397,26 +1430,57 @@ loadAcct();
 
 // 在「編輯／貼上歌詞」打字或貼上：還在自動找的歌詞就不要再蓋掉這裡的內容
 $('#lrcText').addEventListener('input', () => { if (autoWant) autoWant.userPicked = true; });
+// 貼上／開啟的歌詞：Lyricsfile（YAML）或 LRC／純文字都可以
+export function parseLyricsText(text) {
+  if (typeof Lyricsfile !== 'undefined' && Lyricsfile.looksLike(text)) {
+    const r = Lyricsfile.parse(text);
+    return { lines: r.lines, lf: r };
+  }
+  return { lines: LRC.parse(text), lf: null };
+}
 $('#applyBtn').onclick = () => {
-  setInfo({ source: '自己貼上' });
+  let parsed;
+  try { parsed = parseLyricsText($('#lrcText').value); }
+  catch (e) { return notify(String(e && e.message || e)); }
+  const lf = parsed.lf;
+  if (lf && lf.instrumental && !lf.lines.some(l => l.text)) return notify('這份 Lyricsfile 標成純音樂（instrumental），沒有歌詞。');
+  if (lf && !lf.lines.length) return notify('這份 Lyricsfile 裡沒有歌詞。');
+  setInfo(lf ? { source: `Lyricsfile${lf.wordLines ? '（逐字時間）' : ''}`, ...(lf.meta.title ? { track: String(lf.meta.title) } : {}), ...(lf.meta.artist ? { artist: String(lf.meta.artist) } : {}), ...(lf.meta.album ? { album: String(lf.meta.album) } : {}) } : { source: '自己貼上' });
   const before = lines;
-  const c = cleanLyrics(LRC.parse($('#lrcText').value), '貼上的歌詞');
+  const c = cleanLyrics(parsed.lines, lf ? 'Lyricsfile ' : '貼上的歌詞');
   remapDictKeys(before, lines);
   markDirty();
-  if (c.removed) setTimeout(() => notify(cleanNote(c)), 0);
+  if (lf) {
+    const n = lines.filter(l => LRC.wordsOk(l)).length;
+    const msg = `已套用 Lyricsfile（${lines.length} 行${n ? `，其中 ${n} 行有逐字時間，演唱進度會照實際唱的時間一個字一個字亮` : '，沒有逐字時間，演唱進度用估計的'}）。${cleanNote(c)}`;
+    setTimeout(() => notify(msg), 0);
+  } else if (c.removed) setTimeout(() => notify(cleanNote(c)), 0);
   showTab(lines.length && lines[0].time === null ? 'sync' : 'view');
-  if (lines.length && lines[0].time === null) renderSync();
+  if (lines.length && lines[0].time === null) { renderSync(); App.emit('needTiming', 'paste'); }   // aialign.js：可以自動用 AI 對時
 };
 $('#openFileBtn').onclick = () => $('#fileInput').click();
 $('#fileInput').onchange = async (e) => {
   const f = e.target.files[0]; if (!f) return;
   $('#lrcText').value = await f.text(); e.target.value = '';
 };
-$('#saveFileBtn').onclick = () => {
-  const blob = new Blob([$('#lrcText').value], { type: 'text/plain;charset=utf-8' });
+function downloadText(text, name, type) {
+  const blob = new Blob([text], { type: (type || 'text/plain') + ';charset=utf-8' });
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = `${videoId || 'lyrics'}.lrc`; a.click();
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+$('#saveFileBtn').onclick = () => downloadText($('#lrcText').value, `${videoId || 'lyrics'}.lrc`);
+// 另存 Lyricsfile：用目前套用中的歌詞（含逐字時間），「歌詞時間微調」直接算進時間裡
+$('#saveLfBtn').onclick = () => {
+  if (!lines.length || !lines.some(l => l.text)) return notify('目前沒有歌詞可以匯出。先找歌詞或貼上歌詞並按「套用歌詞」。');
+  if (lines[0].time === null) return notify('這份歌詞還沒有時間軸。Lyricsfile 要有時間，先用「打拍對時」加上時間再匯出。');
+  const title = info.track || info.title || '';
+  const text = Lyricsfile.stringify(lines, {
+    title, artist: info.artist || '', album: info.album || '',
+    durationSec: videoDuration() || info.lyricDur || 0, offsetSec: offset, language: 'ja',
+  });
+  // 檔名跟「另存 .lrc 檔」一樣用影片 ID（中文／日文檔名在下載時可能被換成「download」），存檔視窗裡可以再改名
+  downloadText(text, `${videoId || 'lyrics'}.lyricsfile.yaml`, 'application/yaml');
 };
 
 // ---------- 歌曲資訊（左下） ----------
@@ -1503,6 +1567,60 @@ async function ytmCands(id, want) {
   return out;
 }
 
+// ---------- 影片字幕（有時間的字幕）→ 歌詞 ----------
+// /yt/captions?id= → { ok, all: [{ lang, name, asr }], tracks: [{ lang, name, asr, cues: [{ s, e, text, segs }] }] }
+// 人工上傳的日文字幕：直接當歌詞。其他語言的人工字幕：只用時間（自動產生、自動翻譯的字幕都不用），歌詞文字用 LRCLIB／YouTube Music 找到的那份
+// （跟「不用影片字幕做中文翻譯」不衝突：這裡只拿來當歌詞來源和時間）
+export const ccInfo = (id) => ytmGet('/yt/captions?id=' + encodeURIComponent(id));
+const ccJa = (cc) => (cc && cc.tracks || []).find(t => !t.asr && /^ja/i.test(t.lang));
+const ccLangName = (t) => (t.name || t.lang || '') + (t.asr ? '（自動產生）' : '');
+// 人工上傳的中文字幕 → 中文翻譯（自動翻譯的字幕不在清單裡；自動產生的字幕不算）。照時間對到目前的歌詞
+// → { map, src } 或 null。src.type 'ytcc'，sig 記住是哪份歌詞（換了歌詞就不適用）
+const zhPref = (l) => { const i = ['zh-tw', 'zh-hant', 'zh-hk', 'zh', 'zh-cn', 'zh-hans', 'zh-sg'].indexOf(String(l).toLowerCase()); return i < 0 ? 99 : i; };
+export async function ccZh(id) {
+  if (!id || typeof CCAlign === 'undefined' || !lines.length) return null;
+  const cc = await ccInfo(id);
+  if (id !== videoId || !cc || !cc.tracks) return null;
+  const zh = cc.tracks.filter(t => !t.asr && /^zh/i.test(t.lang)).sort((a, b) => zhPref(a.lang) - zhPref(b.lang))[0];
+  if (!zh) return null;
+  const r = CCAlign.zhFromCues(lines, zh.cues, offset);
+  if (!r) return null;
+  return { map: r.map, src: { type: 'ytcc', label: `影片的中文字幕「${zh.name || zh.lang}」（上傳者附的）`, hit: r.hit, total: r.total, sig: lyricSig() } };
+}
+
+// 這部影片的字幕做成的候選（放在清單最前面）
+async function ccCands(id, want, list) {
+  if (!id || typeof CCAlign === 'undefined') return [];
+  const cc = await ccInfo(id);
+  if (!cc || !cc.tracks || !cc.tracks.length) return [];
+  const dur = want.duration || 0;
+  const ja = ccJa(cc);
+  const jaLines = ja ? CCAlign.fromJaCues(ja.cues) : null;
+  if (jaLines) {
+    const last = jaLines[jaLines.length - 1].time;
+    return [{
+      id: 'cc:ja:' + id, src: 'cc', ccKind: 'ja', ccTrack: ccLangName(ja), pin: true,
+      trackName: want.track || info.track || '', artistName: want.artist || info.artist || '', albumName: '',
+      duration: dur || Math.round(last + 5), syncedLyrics: LRC.stringify(jaLines),
+      plainLyrics: jaLines.map(l => l.text).join('\n'), instrumental: false,
+    }];
+  }
+  // 只拿時間：對上 LRCLIB／YouTube Music 找到的那份歌詞
+  const bi = LRCLIB.basePick(list, want);
+  const base = list[bi];
+  if (!base) return [];
+  const text = base.syncedLyrics || base.plainLyrics;
+  if (!text || foundWordLines(base)) return [];   // 有逐字時間的就不動它
+  const tracks = cc.tracks.filter(t => t !== ja && !t.asr);   // 自動產生的字幕時間不準，不用
+  const r = CCAlign.align(LRC.parse(text), tracks);
+  if (!r) return [];
+  return [{
+    ...base, id: 'cc:' + base.id, src: 'cc', ccKind: 'time', baseSrc: base.src || 'lrclib', pin: true,
+    ccTrack: ccLangName(r.track), ccHow: r.how,
+    syncedLyrics: LRC.stringify(r.lines), plainLyrics: base.plainLyrics || r.lines.map(l => l.text).join('\n'),
+  }];
+}
+
 export let autoWant = null;
 export const autoFails = new Map();   // 影片 ID → 自動找歌詞連線失敗幾次（失敗可以再試，但最多 3 次）
 export let autoAppliedSig = null;     // 自動套用的那份歌詞（使用者改過就不要再自動換）
@@ -1510,6 +1628,11 @@ export async function autoFind(title, author, duration) {
   const id = videoId;
   if (!id || autoFoundFor === id) return;
   autoFoundFor = id;
+  findBusy++;
+  try { await autoFindRun(id, title, author, duration); }
+  finally { findBusy--; }
+}
+async function autoFindRun(id, title, author, duration) {
   const sig0 = lyricSig();
   const want = LRCLIB.parseTitle(title, author);
   want.duration = Math.round(duration) || 0;
@@ -1626,6 +1749,16 @@ export async function runFind(want) {
     findResults = Object.assign(LRCLIB.rank([...extra, ...findResults], { ...w0, duration: want.duration }),
       { want: findResults.want, tried: findResults.tried });
   }
+  // 影片本身的字幕（日文字幕直接當歌詞；其他字幕拿時間對上面找到的歌詞）
+  if (id) {
+    status.textContent = '看看影片有沒有字幕…';
+    const ccE = await ccCands(id, { ...w0, title: want.title, author: want.author, duration: want.duration }, findResults).catch(() => []);
+    if (id !== videoId) return null;
+    if (ccE.length) {
+      findResults = Object.assign(LRCLIB.rank([...ccE, ...findResults], { ...w0, duration: want.duration }),
+        { want: findResults.want, tried: findResults.tried });
+    }
+  }
   if (lrcErr && !findResults.length) {
     status.textContent = `連不到 LRCLIB（${lrcErr.message}）。檢查網路後再按一次搜尋。`;
     $('#findTab').textContent = '找歌詞';
@@ -1638,7 +1771,9 @@ export async function runFind(want) {
     : fw && (fw.track !== want.track || fw.artist !== want.artist || (want.hints && want.hints.length))
       ? `（${want.hints && want.hints.length ? 'AI 認的歌名沒找到歌詞，改用' : `標題拆成 ${findResults.tried} 組關鍵字搜尋，採用`}「${fw.track}${fw.artist ? ' / ' + fw.artist : ''}」）` : '';
   const ytmN = findResults.filter(r => r.src === 'ytm').length;
-  const ytmNote = ytmN ? `（其中 ${ytmN} 筆來自 YouTube Music）` : '';
+  const ccR = findResults.find(r => r.src === 'cc');
+  const ytmNote = (ytmN ? `（其中 ${ytmN} 筆來自 YouTube Music）` : '') +
+    (ccR ? (ccR.ccKind === 'ja' ? '（第一筆是這部影片的日文字幕）' : `（第一筆用了這部影片的字幕「${ccR.ccTrack}」的時間）`) : '');
   status.textContent = (lrcErr ? `LRCLIB 連不上（${lrcErr.message}），只列出 YouTube Music 的歌詞。` : '') + (findResults.length
     ? `找到 ${findResults.length} 筆${ytmNote}${used}，${want.duration ? '依跟影片時長的接近程度排序，' : ''}點一筆套用（綠色「同步」代表有時間軸）。`
     : '沒找到。試試只填歌名、改用日文原名，或到「設定 → 編輯／貼上歌詞」自己貼。');
@@ -1659,7 +1794,7 @@ export function renderFound(applied = -1) {
     meta.textContent = `${r.artistName || ''} · ${mmss(r.duration)}${diff}${r.albumName ? ' · ' + r.albumName : ''}`;
     const tag = document.createElement('span');
     tag.className = 'tag' + (r.syncedLyrics ? ' sync' : '');
-    tag.textContent = r.instrumental ? '純音樂' : r.syncedLyrics ? '同步' : r.plainLyrics ? '純文字' : '無歌詞';
+    tag.textContent = r.instrumental ? '純音樂' : foundWordLines(r) ? '逐字同步' : r.syncedLyrics ? '同步' : r.plainLyrics ? '純文字' : '無歌詞';
     const lang = document.createElement('span');
     if (!r.instrumental && (r.syncedLyrics || r.plainLyrics)) {
       if (!r.ja) { lang.className = 'tag nonja'; lang.textContent = '非日文'; }
@@ -1667,7 +1802,11 @@ export function renderFound(applied = -1) {
       else { lang.className = 'tag'; lang.textContent = '日文'; }
     }
     const src = document.createElement('span');
-    if (r.src === 'ytm') {
+    if (r.src === 'cc') {
+      src.className = 'tag ytm'; src.textContent = r.ccKind === 'ja' ? 'YouTube 日文字幕' : 'YouTube 字幕時間';
+      src.title = r.ccKind === 'ja' ? '影片上傳者附的日文字幕，直接當歌詞'
+        : `歌詞文字來自 ${r.baseSrc === 'ytm' ? 'YouTube Music' : 'LRCLIB'}，時間用影片字幕「${r.ccTrack}」對上`;
+    } else if (r.src === 'ytm') {
       src.className = 'tag ytm'; src.textContent = 'YouTube Music';
       src.title = [r.ytmType === 'ATV' ? '歌曲版' : r.ytmType === 'OMV' ? '官方 MV' : '', r.ytmSource].filter(Boolean).join('・');
     }
@@ -1688,38 +1827,59 @@ export function renderFound(applied = -1) {
 export async function replaceSavedOk(r) {
   const s = videoId && store.peek('library', {})[videoId];
   const text = r.syncedLyrics || r.plainLyrics;
-  if (!s || !text) return true;
-  const lrc = LRC.stringify(LyricClean.clean(LRC.parse(text)).lines);
+  const wl = foundWordLines(r);
+  if (!s || (!text && !wl)) return true;
+  const lrc = LRC.stringify(LyricClean.clean(wl ? copyLines(wl) : LRC.parse(text)).lines);
   if (lrc === s.lrc && !(s.offset || 0)) return true;
   const id = videoId;
   const ok = await confirmAsk('要用這筆歌詞取代已儲存的歌詞和時間嗎？', '取代');
   return ok && id === videoId;
 }
 
+// LRCLIB 的結果如果附了 Lyricsfile 而且有逐字時間，就用它（演唱進度可以一個字一個字照實際時間亮）
+export function foundWordLines(r) {
+  if (!r || typeof r.lyricsfile !== 'string' || !r.lyricsfile.trim() || r.lyricsfile.length > 2e6 || typeof Lyricsfile === 'undefined') return null;
+  if (r._lfLines !== undefined) return r._lfLines;
+  let out = null;
+  try { const p = Lyricsfile.parse(r.lyricsfile); if (p.wordLines && p.lines.length) out = p.lines; } catch { /* 讀不懂就照舊用 LRC */ }
+  Object.defineProperty(r, '_lfLines', { value: out, enumerable: false, writable: true });
+  return out;
+}
+const copyLines = (ls) => ls.map(l => (l.words ? { ...l, words: l.words.map(w => ({ ...w })) } : { ...l }));
 export function applyFound(i, auto) {
   const r = findResults[i]; if (!r) return;
   const text = r.syncedLyrics || r.plainLyrics;
-  if (!text) return notify('這筆沒有歌詞內容（可能是純音樂）。');
-  const SRC = r.src === 'ytm' ? 'YouTube Music' : 'LRCLIB';
-  const c = cleanLyrics(LRC.parse(text), SRC + ' 歌詞');
+  const wl = foundWordLines(r);
+  if (!text && !wl) return notify('這筆沒有歌詞內容（可能是純音樂）。');
+  const SRC = r.src === 'cc' ? (r.ccKind === 'ja' ? 'YouTube 日文字幕' : `${r.baseSrc === 'ytm' ? 'YouTube Music' : 'LRCLIB'} 歌詞＋影片字幕時間`)
+    : r.src === 'ytm' ? 'YouTube Music' : 'LRCLIB';
+  const c = cleanLyrics(wl ? copyLines(wl) : LRC.parse(text), r.src === 'cc' ? SRC : SRC + ' 歌詞');
   setOffset(0);
   appliedIdx = i;
   if (auto) autoAppliedSig = lyricSig(); else markDirty();
   renderFound(i);
   setInfo({ track: r.trackName, artist: r.artistName, album: r.albumName || '', lyricDur: r.duration || 0,
-    source: `${SRC}（${r.syncedLyrics ? '有時間軸' : '純文字'}）` });
+    source: `${SRC}（${wl ? '逐字時間' : r.syncedLyrics ? '有時間軸' : '純文字'}）` });
   const who = `${r.trackName} / ${r.artistName}`;
-  if (!r.syncedLyrics) {
+  if (!r.syncedLyrics && !wl) {
     $('#fStatus').textContent = `已套用「${who}」，但這筆沒有時間軸，請用「打拍對時」加上時間。${cleanNote(c)}`;
     showTab('sync'); renderSync();
+    App.emit('needTiming', 'found');   // aialign.js：可以自動用 AI 對時
     return;
   }
-  $('#fStatus').textContent = `已${auto ? '自動' : ''}套用「${who}」（來源：${SRC}${r.ytmSource ? '・' + r.ytmSource : ''}）。${cleanNote(c)}太早／太晚用影片下方的「歌詞時間微調」；不對就點別筆。`;
+  const ccNote = r.src !== 'cc' ? '' : r.ccKind === 'ja' ? `字幕：${r.ccTrack}。`
+    : `時間來自影片字幕「${r.ccTrack}」${r.ccHow === 'lines' ? '（照順序一句對一句，只是大致對上，可能有幾句要微調）' : ''}。`;
+  $('#fStatus').textContent = `已${auto ? '自動' : ''}套用「${who}」（來源：${SRC}${r.ytmSource ? '・' + r.ytmSource : ''}）。${ccNote}${cleanNote(c)}太早／太晚用影片下方的「歌詞時間微調」；不對就點別筆。`;
   if (auto) $('#nowLine').textContent = `已自動找到歌詞：${who}（${SRC}）`;
   if (!auto) showTab('view');
 }
 
 $('#fSearch').onclick = async () => {
+  findBusy++;
+  try { return await manualFind(); }
+  finally { findBusy--; }
+};
+async function manualFind() {
   if (autoWant) autoWant.userPicked = true;
   const want = { track: $('#fTrack').value.trim(), artist: $('#fArtist').value.trim(), duration: Math.round(videoDuration()) || 0 };
   // 歌名欄貼的是整串長標題：也先請 AI 分出歌名和歌手
@@ -1733,7 +1893,7 @@ $('#fSearch').onclick = async () => {
     }
   }
   return runFind(want);
-};
+}
 for (const el of ['#fTrack', '#fArtist']) $(el).onkeydown = (e) => { if (e.key === 'Enter') $('#fSearch').click(); };
 
 // ---------- 打拍對時 ----------
@@ -1792,20 +1952,20 @@ document.addEventListener('keydown', (e) => {
 
 // 換歌前：改過的歌詞／時間還沒存。已在歌曲清單的直接更新；不在清單的問一次
 export async function saveIfDirty() {
-  if (!songDirty || !videoId || !lines.length) { songDirty = false; return; }
+  if (!songDirty || !videoId || !hasLyrics()) { songDirty = false; return; }
   const inLib = !!store.peek('library', {})[videoId];
   if (inLib || await confirmAsk('這首的歌詞或時間改過還沒儲存，要存進歌曲清單嗎？（下次打開就不用重新找、重新調）', '儲存')) saveSong();
   songDirty = false;
 }
 App.saveIfDirty = saveIfDirty;
 window.addEventListener('beforeunload', () => {
-  if (songDirty && videoId && lines.length && store.peek('library', {})[videoId]) saveSong();
+  if (songDirty && videoId && hasLyrics() && store.peek('library', {})[videoId]) saveSong();
 });
 // 關視窗前主程式會先呼叫這個（main.js 的 close），等資料真的寫進檔案才關：
 //  - 改過、但不在歌曲清單的歌：回傳 'ask'，主程式問要不要存，再用 'save'／'discard' 呼叫一次
 //  - 回傳 'ok'（都寫好了）或 'fail'（有資料沒寫成功，主程式會問要不要照樣關）
 window.__kkBeforeClose = async (choice) => {
-  const unsaved = songDirty && videoId && lines.length;
+  const unsaved = songDirty && videoId && hasLyrics();
   if (!choice && unsaved && !store.peek('library', {})[videoId]) return 'ask';
   if (unsaved && (choice === 'save' || store.peek('library', {})[videoId])) saveSong();
   if (choice === 'discard') songDirty = false;
@@ -1826,12 +1986,48 @@ export function refreshLibrary() {
   });
   if (videoId && lib[videoId]) sel.value = videoId;
 }
-$('#saveBtn').onclick = () => {
+// 有沒有真正的歌詞（不是空陣列、也不是只有空白行）
+export const hasLyrics = () => lines.some(l => (l.text || '').trim());
+App.hasLyrics = hasLyrics;
+// 這首的歌詞還在找嗎：自動找歌詞還沒開始（影片剛載入）或正在找、或「找歌詞」分頁正在搜尋
+export let findBusy = 0;
+// 「自動找歌詞還沒開始」只在影片剛載入的 10 秒內算在找（沒有標題、網路失敗時自動找歌詞不會開始，不要讓儲存白等 30 秒）
+export const lyricsPending = () => !!videoId && (findBusy > 0 ||
+  (autoFoundFor !== videoId && !store.peek('library', {})[videoId] && Date.now() - videoLoadedAt < 10000));
+// 等這首的歌詞：有歌詞 → true；換歌、找完了還是沒有、或逾時 → false
+export function waitForLyrics(id, ms = 30000) {
+  const t0 = Date.now();
+  return new Promise((res) => {
+    const check = () => {
+      if (id !== videoId) return res(false);
+      if (hasLyrics()) return res(true);
+      if (!lyricsPending() || Date.now() - t0 > ms) return res(false);
+      setTimeout(check, 300);
+    };
+    check();
+  });
+}
+let saveWaiting = false;
+$('#saveBtn').onclick = async () => {
   if (!videoId) return notify('請先載入影片。');
-  saveSong();
+  if (hasLyrics()) { saveSong(); return; }
+  // 剛按搜尋／載入就按儲存：歌詞還沒找到，等找完再存（不要存一首空的歌詞）
+  if (saveWaiting) return;
+  const btn = $('#saveBtn'), label = btn.textContent, id = videoId;
+  if (lyricsPending()) {
+    saveWaiting = true; btn.disabled = true; btn.textContent = '等歌詞…';
+    showToast('歌詞還在找，找到後會自動儲存。');
+    let ok;
+    try { ok = await waitForLyrics(id); }
+    finally { saveWaiting = false; btn.disabled = false; btn.textContent = label; }
+    if (id !== videoId) return;
+    if (ok) { if (saveSong()) showToast('已儲存（含歌詞）。'); return; }
+  }
+  notify('這首還沒有歌詞，所以沒有儲存。請到「找歌詞」分頁選一筆，或到「設定 → 編輯／貼上歌詞」貼上歌詞後再儲存。');
 };
 export function saveSong() {
   if (!videoId) return false;
+  if (!hasLyrics()) return false;   // 沒有歌詞不存（也不會把清單裡存好的歌詞蓋成空的）
   const lib = store.get('library', {});
   let title = mode === 'page' && webview
     ? webview.getTitle().replace(/^\(\d+\)\s*/, '').replace(/\s*-\s*YouTube$/, '')
