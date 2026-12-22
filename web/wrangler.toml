@@ -4,6 +4,11 @@ name = "kikiuta"
 main = "worker.js"
 compatibility_date = "2026-11-01"
 
+# 小幫手固定在台灣執行（使用者所在地）。不設的話 Cloudflare 會看線路分到新加坡，YouTube Music 在那裡很多日文歌
+# 只回「歌詞無法顯示」，或只給沒有時間的歌詞。人在別的國家的話，改成離你最近的地區（例如 gcp:asia-northeast1 是東京）。
+[placement]
+region = "gcp:asia-east1"
+
 [assets]
 directory = "./public"
 binding = "ASSETS"
