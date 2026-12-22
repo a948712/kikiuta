@@ -50,6 +50,8 @@ html.m #left { flex:none; padding:0; gap:0; overflow:visible; }
 html.m #playerWrap { border-radius:0; }
 html.m #songInfo, html.m #fsBtn { display:none !important; }
 html.m #nowLine { font-size:calc(1.3em * var(--sub, 1)); min-height:0; padding:6px 10px 2px; }
+/* 桌面版的字幕框往上疊 12px 蓋住影片圓角；手機沒有那段空隙，會把振假名上緣切掉 */
+html.m body.sub-below #nowLine { margin-top:0; padding-top:10px; border-radius:0; }
 html.m #nowLine:empty { display:none; }
 html.m #playerNotice { padding:4px 10px; margin:0; }
 html.m #lineAdjBar, html.m #syncBox { flex-wrap:wrap; padding:6px 10px; margin:0; font-size:.9em; gap:6px; }

@@ -140,6 +140,23 @@
       .catch(err => ({ title: '', items: [], why: '連不到 YouTube Music：' + err.message }));
   }
 
+  // ---- 影片字幕（同桌面版 lib/yt-auth.js 的 ytCaptions）：人工上傳的日文當歌詞、中文當翻譯，其他語言只拿時間 ----
+  async function ytCaptions(id) {
+    const P = window.YTParse;
+    if (!/^[\w-]{11}$/.test(id)) return { ok: false, tracks: [] };
+    const j = await ytmCall('player', P.playerPayload(id));
+    const all = P.captionTracks(j);
+    const got = await Promise.all(P.pickTracks(all).map(async (t) => {
+      try {
+        const r = await realFetch('/ytcc?url=' + encodeURIComponent(t.url));
+        const cues = r.ok ? P.timedText(await r.json()) : [];
+        return cues.length ? { lang: t.lang, name: t.name, asr: t.asr, cues } : null;
+      } catch { return null; }   // 這個字幕下載不了就跳過
+    }));
+    const st = (j && j.playabilityStatus) || {};
+    return { ok: true, id, status: st.status || '', all: all.map(t => ({ lang: t.lang, name: t.name, asr: t.asr })), tracks: got.filter(Boolean) };
+  }
+
   // ---- AI：設定存在這個瀏覽器 ----
   // 等 AI 對時的時候不要讓螢幕自動關掉（關掉的話連線會斷）；不支援的瀏覽器就算了
   async function keepAwake(run) {
@@ -256,8 +273,7 @@
     if (path === '/yt/loginmsg') return jsonRes({ msg: '' });
     if (/^\/yt\/(music\/(info|find)|playlist)$/.test(path)) return jsonRes(await ytMusic(path, q));
     if (/^\/yt\/(account|login|logout)$/.test(path)) return jsonRes({ loggedIn: false, web: true });
-    // 影片字幕要從 YouTube 的 App 介面下載（手機瀏覽器有跨網域限制）：網頁版還沒有，當作沒有字幕
-    if (path === '/yt/captions') return jsonRes({ ok: false, web: true, tracks: [] });
+    if (path === '/yt/captions') return jsonRes(await ytCaptions(q.get('id') || '').catch(err => ({ ok: false, error: err.message, tracks: [] })));
     if (path === '/web/search') return jsonRes(await webSearch(q));
     if (path === '/web/page') return jsonRes(await webPage(q));
     if (path.startsWith('/ai/')) {

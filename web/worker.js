@@ -40,7 +40,7 @@ export default {
     // 這能擋住「別的網站」從瀏覽器借用這裡（瀏覽器不讓網頁偽造這兩個標頭），也擋掉沒帶標頭的簡單機器人。
     // 注意：curl 或程式可以自己填這兩個標頭，所以這不是密碼；要防止被大量濫用，請在 Cloudflare 加
     // 「速率限制規則」（做法見 web/README.md）。畫面檔案（public/）不受影響。
-    const api = /^\/(lrclib\/(search|get)|jisho|zh|raw|ytm|ai\/(config|translate|dict|grammar|song|explain|align))$/.test(p);
+    const api = /^\/(lrclib\/(search|get)|jisho|zh|raw|ytm|ytcc|ai\/(config|translate|dict|grammar|song|explain|align))$/.test(p);
     if (!api) return env.ASSETS ? withSecurity(await env.ASSETS.fetch(req)) : new Response('not found', { status: 404 });
     const site = req.headers.get('sec-fetch-site');
     const origin = req.headers.get('origin');
@@ -56,6 +56,7 @@ export default {
         return await pass(`https://translate.googleapis.com/translate_a/single?${params}&dt=t&dt=bd`, { 'User-Agent': 'Mozilla/5.0' });
       }
       if (p === '/raw') return await raw(url.searchParams.get('url') || '', url.searchParams.get('yt') === '1');
+      if (p === '/ytcc') return await ytcc(url.searchParams.get('url') || '');
       if (req.method !== 'POST') return new Response('', { status: 405 });
       // content-length 可以亂填（或根本沒有），以實際讀到的大小為準
       if (+(req.headers.get('content-length') || 0) > MAX_BODY) return json({ error: '請求太大' }, 400);
@@ -164,15 +165,29 @@ async function raw(target, yt) {
 
 // YouTube Music 的內部介面（youtubei/v1）：手機上的 web.js 組好要送的內容（ytparse.js 的 musicPayload），
 // 這裡只轉送、不解析。只開放 next／browse／search 三種，也不帶任何登入資料。
+// 下載影片字幕（json3）。網址由手機從 player 的回應取出；這裡只准連 www.youtube.com/api/timedtext
+async function ytcc(target) {
+  let u;
+  try { u = new URL(target); } catch { return json({ error: 'bad url' }, 400); }
+  if (u.protocol !== 'https:' || u.hostname !== 'www.youtube.com' || u.pathname !== '/api/timedtext' || u.port || u.username || u.password) return json({ error: 'blocked' }, 400);
+  const r = await fetch(u, { headers: { 'User-Agent': BROWSER_UA, 'Accept-Language': 'ja,zh-TW;q=0.9' }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+  if (r.status !== 200 || +(r.headers.get('content-length') || 0) > 4 * 1024 * 1024) {
+    if (r.body) r.body.cancel().catch(() => {});
+    return json({ error: 'HTTP ' + r.status }, 502);
+  }
+  return new Response(r.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' } });
+}
+
 async function ytm({ ep, payload }) {
-  if (!/^(next|browse|search)$/.test(ep || '') || !payload || typeof payload !== 'object') return json({ error: 'bad request' }, 400);
+  const player = ep === 'player';   // 影片字幕清單：跟桌面版一樣問 www.youtube.com 的 Android 介面
+  if (!/^(next|browse|search|player)$/.test(ep || '') || !payload || typeof payload !== 'object') return json({ error: 'bad request' }, 400);
   const body = JSON.stringify(payload);
   if (body.length > 8000) return json({ error: '請求太大' }, 400);
-  const r = await fetch(`https://music.youtube.com/youtubei/v1/${ep}?alt=json&prettyPrint=false`, {
+  const r = await fetch(`https://${player ? 'www' : 'music'}.youtube.com/youtubei/v1/${ep}?alt=json&prettyPrint=false`, {
     method: 'POST', body,
     headers: {
-      'User-Agent': BROWSER_UA, 'Content-Type': 'application/json',
-      Origin: 'https://music.youtube.com', Referer: 'https://music.youtube.com/',
+      'User-Agent': player ? 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip' : BROWSER_UA, 'Content-Type': 'application/json',
+      ...(player ? {} : { Origin: 'https://music.youtube.com', Referer: 'https://music.youtube.com/' }),
       'Accept-Language': 'ja,zh-TW;q=0.9', Cookie: 'SOCS=CAI; CONSENT=YES+1',
     },
     signal: AbortSignal.timeout(15000),
