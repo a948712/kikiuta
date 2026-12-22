@@ -68,8 +68,10 @@ test('人數前面有數字時不套用「一人＝ひとり」：二十一人',
 });
 
 test('Furigana.tokenize：連續表情符號後面的字不會不見、位置用 JS 字串算、斷詞出錯也留著原文', async () => {
-  const kuromoji = require('kuromoji'), path = require('node:path');
-  const dicPath = path.join(path.dirname(require.resolve('kuromoji/package.json')), 'dict/');
+  // GitHub 上只裝 web/ 的套件，所以也從那裡找
+  const path = require('node:path'), root = path.join(__dirname, '..');
+  const pkg = require.resolve('kuromoji/package.json', { paths: [root, path.join(root, 'web')] });
+  const kuromoji = require(path.dirname(pkg)), dicPath = path.join(path.dirname(pkg), 'dict/');
   const tk = await new Promise((res, rej) => kuromoji.builder({ dicPath }).build((e, t) => (e ? rej(e) : res(t))));
   for (const s of ['夜に駆ける', '🎵🎵夢を見ていた', '夜🎵🎵君と　歩く', '𠮟られて泣いた', 'a\u0000夜', '\ud842']) {
     const toks = Furigana.tokenize(tk, s);

@@ -11,10 +11,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.12'
-      - run: npm test
+      - run: npm ci --prefix web --ignore-scripts --no-audit --no-fund
+      - run: npm test   # 斷詞的測試要用 web/ 裡的 kuromoji
       - run: npm run check
       # build.js 依賴 src/index.html、web/worker.js、src/jlpt.js 裡的固定標記；改桌面版時這裡會提早發現建置壞掉
-      - run: npm ci --prefix web --ignore-scripts --no-audit --no-fund
       - run: node web/build.js
       - run: npm ci --prefix extension --ignore-scripts --no-audit --no-fund
       - run: node extension/build.js
