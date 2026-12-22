@@ -153,8 +153,9 @@
         return cues.length ? { lang: t.lang, name: t.name, asr: t.asr, cues } : null;
       } catch { return null; }   // 這個字幕下載不了就跳過
     }));
+    // YouTube 有時會要雲端的連線登入驗證（LOGIN_REQUIRED）、不給字幕：算失敗，一分鐘後可以再試（app.js ytmGet）
     const st = (j && j.playabilityStatus) || {};
-    return { ok: true, id, status: st.status || '', all: all.map(t => ({ lang: t.lang, name: t.name, asr: t.asr })), tracks: got.filter(Boolean) };
+    return { ok: all.length > 0 || st.status !== 'LOGIN_REQUIRED', id, status: st.status || '', all: all.map(t => ({ lang: t.lang, name: t.name, asr: t.asr })), tracks: got.filter(Boolean) };
   }
 
   // ---- AI：設定存在這個瀏覽器 ----

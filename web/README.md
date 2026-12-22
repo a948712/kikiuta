@@ -37,7 +37,8 @@
 
 - **YouTube Music**：網址、專輯／播放清單匯入、YouTube Music 歌詞都跟電腦版一樣（雲端小幫手的 `/ytm` 只轉送，資料在手機上解析）。
   如果 YouTube 擋 Cloudflare 雲端的請求，就只會少了 YouTube Music 的結果，LRCLIB 照常可以用。
-- **影片的字幕**：網頁版還讀不到 YouTube 影片自己的字幕（電腦版可以拿來當歌詞或翻譯）。
+- **影片的字幕**：跟電腦版一樣，人工上傳的日文字幕直接當歌詞、中文字幕當翻譯。要雲端小幫手轉送，YouTube 有時會要求登入驗證而不給，那時就只用 YouTube Music 和 LRCLIB。
+- **小幫手的執行地點**：`wrangler.toml` 的 `[placement]` 設在台灣。Cloudflare 沒設定時常把台灣的連線分到新加坡，YouTube Music 在那裡很多日文歌會回「歌詞無法顯示」。
 - **YouTube 登入**：網頁版不能在程式裡登入。播放器用的是手機瀏覽器本身的 YouTube 狀態。
 - **不允許嵌入的影片**（錯誤 150 等）：電腦版會改用 YouTube 網頁播放，網頁版做不到，要換別的版本（官方 Topic 或別人上傳的）。
 - **「找網路上的中文翻譯」通常找不到**：Bing、DuckDuckGo 等搜尋引擎會擋 Cloudflare 雲端的請求。可以改用 AI 翻譯、Google 翻譯、歌詞附的中文，或自己找好翻譯後用「自己貼上翻譯」。

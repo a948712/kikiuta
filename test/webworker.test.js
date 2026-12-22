@@ -51,3 +51,16 @@ test('/ai/align：沒有金鑰、影片 ID 不對、沒有歌詞', async () => {
   for (const [b, re] of [[{ ...BODY, _cfg: {} }, /Gemini 金鑰/], [{ ...BODY, videoId: 'x' }, /影片 ID/], [{ ...BODY, lines: [''] }, /沒有歌詞/]])
     assert.match((await (await w.fetch(post(b), {})).json()).error, re);
 });
+
+test('影片字幕：player 送到 www.youtube.com（不帶 YouTube Music 的來源），字幕只准從 timedtext 下載', async () => {
+  const w = await load(), sent = [], H = { 'Content-Type': 'application/json', Origin: 'https://k.test' };
+  const get = (u) => w.fetch(new Request('https://k.test/ytcc?url=' + encodeURIComponent(u), { headers: { Origin: 'https://k.test' } }), {});
+  await withFetch(async (u, o) => { sent.push([String(u), o.headers]); return J({ events: [] }); }, async () => {
+    const r = await w.fetch(new Request('https://k.test/ytm', { method: 'POST', headers: H, body: JSON.stringify({ ep: 'player', payload: { videoId: 'aaaaaaaaaaa' } }) }), {});
+    assert.equal(r.status, 200);
+    assert.match(sent[0][0], /^https:\/\/www\.youtube\.com\/youtubei\/v1\/player\?/); assert.equal(sent[0][1].Origin, undefined);
+    assert.equal((await get('https://www.youtube.com/api/timedtext?v=a&fmt=json3')).status, 200);
+    for (const bad of ['https://www.youtube.com/watch?v=a', 'https://evil.test/api/timedtext', 'http://www.youtube.com/api/timedtext', 'https://a:b@www.youtube.com/api/timedtext', 'x']) assert.equal((await get(bad)).status, 400, bad);
+    assert.equal(sent.length, 2);
+  });
+});

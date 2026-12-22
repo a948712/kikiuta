@@ -91,6 +91,18 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       must(s.calls.slice(k).some(x => x.body && x.body.contents && x.body.contents[0].parts[0].fileData), '沒有送出');
       await tap('#aaApply'); await wait(400); must((await times())[1] === 6, String(await times()));
     });
+    await step('影片有人工日文字幕：直接當歌詞', async () => {
+      s.mock.player = true;
+      await p.evaluate(() => { window.__yt.getVideoData = () => ({ title: '小さな恋のうた', author: '天月' }); });
+      await p.fill('#url', 'https://youtu.be/ccccccccccc'); await tap('#loadBtn'); await wait(500);
+      const a = await p.$('.askBtns button'); if (a) await a.tap();
+      await p.waitForFunction(() => /広/.test(document.querySelector('#lyrics').textContent), null, { timeout: 15000 });
+      must((await times())[0] === 7, String(await times())); s.mock.player = false;
+      await p.evaluate(() => { window.__yt.t = 13; window.__yt.playVideo(); }); await wait(500);
+      // 字幕排在影片下面時，振假名上緣不能被影片蓋住
+      const gap = await p.evaluate(async () => { const b = document.body.className; document.body.classList.remove('sub-overlay'); document.body.classList.add('sub-below'); document.querySelector('#mBar').before(document.querySelector('#nowLine')); const g = document.querySelector('#nowLine').getBoundingClientRect().top - document.querySelector('#playerWrap').getBoundingClientRect().bottom; document.querySelector('#playerWrap').append(document.querySelector('#nowLine')); document.body.className = b; return g; });
+      must(gap >= 0, '字幕框被影片蓋住 ' + gap);
+    });
     await step('中文翻譯', async () => { await tap('#mZh'); await wait(1200); must(/中文：/.test(await p.textContent('#lyrics')), '沒有中文'); });
     await step('全螢幕：進入、控制列、離開；橫拿也可以', async () => {
       await tap('#mFsBtn'); await wait(300); must(await p.isVisible('#mfsPlay'), '沒有控制列'); await tap('#mfsNext'); await tap('#mfsExit'); await wait(200);
