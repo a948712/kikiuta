@@ -39,7 +39,7 @@
 
   // 自動找歌詞：流程同桌面版 autoFind／runFind（沒有 AI 認歌名）
   // 回傳 { want, results:[…排序好], pick: 自動套用的索引或 -1, note, error }
-  // opts.songFn(id, title, author)：AI 從影片標題認歌名歌手（有填 AI 金鑰才有）
+  // opts.songFn(id, title, author)：AI 從影片標題認歌名歌手（有填 AI 金鑰才有）；opts.roma(text)：轉成羅馬拼音
   async function findLyrics({ id, title, author, duration, track, artist }, opts = {}) {
     let want;
     let note = '';
@@ -65,11 +65,11 @@
     // 3. LRCLIB
     let list = [], lrcErr = null;
     try {
-      list = song ? await LRCLIB.findAi(song, want, lrclibFetch) : await LRCLIB.find(want, lrclibFetch);
+      list = song ? await LRCLIB.findAi(song, want, lrclibFetch) : await LRCLIB.find({ ...want, roma: opts.roma }, lrclibFetch);
       if (song) {
         const a = list.ai;
         note = `🤖 AI 認出「${song.track}${song.artist ? ' / ' + song.artist : ''}」` + (a ? `，歌名＋歌手找到 ${a.withArtist} 筆、只用歌名找到 ${a.titleOnly} 筆。` : '。');
-        if (!list.length) { note = `🤖 AI 認出「${song.track}」，但用它找不到歌詞，改用影片標題搜尋。`; list = await LRCLIB.find(orig, lrclibFetch); }
+        if (!list.length) { note = `🤖 AI 認出「${song.track}」，但用它找不到歌詞，改用影片標題搜尋。`; list = await LRCLIB.find({ ...orig, roma: opts.roma }, lrclibFetch); }
       }
     } catch (err) { lrcErr = err; }
     const w0 = list.want || want;

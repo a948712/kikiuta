@@ -1,7 +1,7 @@
 import {
   now, seek, repaintLyrics, showTab, openSaved, pickVideo, $, store, App,
   player, playerReady, videoId, lines, offset, mode, pageState, tokenizer,
-  info, dictLineKey,
+  info, remapDictKeys, dataBroken,
 } from './app.js';
 import {
   closeDict, cardMatches, locateWord, flushStats, reloadStats, dictTotals, aiConfig, aiReady,
@@ -272,26 +272,14 @@ function addLineAdj() {
     items[i].insertBefore(box, items[i].firstChild);
   }
 }
-App.on('linesChange', addLineAdj);   // app.js 每次換歌詞（setLines）後發出
+// app.js 每次換歌詞（setLines）後發出；換過的歌詞（套用 AI 對時、選別筆）不能用之前的時間復原
+App.on('linesChange', () => { laHist.length = 0; addLineAdj(); });
 addLineAdj();
 
-// 聽寫成績是用「時間|歌詞」記的，時間改了要一起搬過去，成績才不會不見
-function moveDictKeys(oldTimes) {
-  if (!videoId) return;
-  const k = 'dict:' + videoId, m = store.get(k, null);
-  if (!m) return;
-  let changed = false;
-  lines.forEach((l, i) => {
-    if (oldTimes[i] === null || l.time === null || oldTimes[i] === l.time) return;
-    const a = dictLineKey(oldTimes[i], l.text), b = dictLineKey(l.time, l.text);
-    if (m[a] !== undefined) { m[b] = m[a]; delete m[a]; changed = true; }
-  });
-  if (changed) store.set(k, m);
-}
 function applyTimes(times) {
-  const old = lines.map(l => l.time);
+  const old = lines.map(l => ({ time: l.time, text: l.text }));
   times.forEach((t, i) => { if (lines[i]) lines[i].time = t; });
-  moveDictKeys(old);
+  remapDictKeys(old, lines);   // 聽寫成績是用「時間|歌詞」記的，時間改了要一起搬過去，成績才不會不見
   const items = $('#lyrics').children;
   lines.forEach((l, i) => {
     const t = items[i] && items[i].querySelector('.t');
@@ -310,11 +298,12 @@ function adjLine(i, act) {
   if (!after) {   // 只動這一行：不能跑到前一行之前、後一行之後
     const prev = lines.slice(0, i).reverse().find(x => x.time !== null);
     const next = lines.slice(i + 1).find(x => x.time !== null);
-    if (prev) t = Math.max(prev.time + 0.05, t);
-    if (next) t = Math.min(next.time - 0.05, t);
+    // 本來就跟前後行靠得很近（或同時）：最多留在原本的位置，不要往反方向跑
+    if (prev) t = Math.max(Math.min(prev.time + 0.05, l.time), t);
+    if (next) t = Math.min(Math.max(next.time - 0.05, l.time), t);
   } else {
     const prev = lines.slice(0, i).reverse().find(x => x.time !== null);
-    if (prev) t = Math.max(prev.time + 0.05, t);
+    if (prev) t = Math.max(Math.min(prev.time + 0.05, l.time), t);
   }
   t = Math.max(0, Math.round(t * 100) / 100);
   const d = t - l.time;
@@ -371,6 +360,8 @@ App.on('deleteSong', ({ id, all }) => {
   if (!all) return;
   const p = store.get('progress', {});
   if (p[id]) { delete p[id]; store.set('progress', p); }
+  const best = store.get('dictBest', {}), ks = Object.keys(best).filter(k => k.startsWith(id + '|'));   // 聽寫最高分也是聽寫成績
+  if (ks.length) { for (const k of ks) delete best[k]; store.set('dictBest', best); }
 });
 App.on('tabChange', (n) => { if (n === 'plist') renderPlist(); });
 function songScore(id, dt) {
@@ -469,7 +460,10 @@ function renderPlist() {
   $('#plStop').hidden = !plPlaying;
 }
 function plSave(d) { store.set('playlists', d); renderPlist(); }
-$('#plSel').onchange = (e) => { const d = plData(); d.cur = e.target.value; plSave(d); };
+$('#plSel').onchange = (e) => {
+  if (plNameFor === 'rename') $('#plNameBox').hidden = true;   // 改名改到一半換歌單：不要改到別的歌單
+  const d = plData(); d.cur = e.target.value; plSave(d);
+};
 let plNameFor = null;   // 'new' 或 'rename'
 function plAsk(kind) {
   plNameFor = kind;
@@ -525,8 +519,10 @@ $('#plShuffle').onchange = (e) => store.set('plShuffle', e.target.checked);
 
 // 連續播放
 let plPlaying = null;   // { order:[影片ID], idx }
+let plAsking = false;   // 換歌前正在問要不要存檔：這時候還沒換到下一首，不能當成「使用者自己換了別首」
 async function plPlayIdx() {
-  await App.saveIfDirty();
+  plAsking = true;
+  try { await App.saveIfDirty(); } finally { plAsking = false; }
   if (!plPlaying) return;   // 等存檔對話框時已經停止連續播放
   const id = plPlaying.order[plPlaying.idx];
   const tab = App.currentTab;
@@ -591,8 +587,28 @@ $('#plStop').onclick = () => { plPlaying = null; if (plWait) plWait.cancel(); re
 let plEndAt = 0;
 // app.js 在一首播完時呼叫（App.onSongEnd）；回傳 true 表示已經換下一首
 App.onSongEnd = onSongEnd;
+// app.js 在影片不能播（已刪除、不公開、不能嵌入…）時呼叫：正在播歌單就跳下一首；回傳 true 表示有處理
+let plSkipped = 0;   // 連續跳過幾首
+App.onSongError = (id, why) => {
+  if (!plPlaying || plAsking || !store.get('plAuto', true) || plPlaying.order[plPlaying.idx] !== id) return false;
+  const song = store.peek('library', {})[id], meta = store.get('plMeta', {})[id];
+  const name = (song && libName(song, id)) || (meta && meta.title) || info.title || id;
+  plSkipped++;
+  if (plPlaying.idx + 1 >= plPlaying.order.length) {
+    plPlaying = null; if (plWait) plWait.cancel();
+    toast(`「${name}」不能播放（${why}），後面沒有歌了，歌單播完了。`);
+    renderPlist();
+    return true;
+  }
+  plPlaying.idx++;
+  toast(`「${name}」不能播放（${why}），自動跳到下一首${plSkipped > 1 ? `（已連續跳過 ${plSkipped} 首）` : ''}。`);
+  plPlayIdx();
+  return true;
+};
+App.on('playerState', (st) => { if (st === 1) plSkipped = 0; });
 function onSongEnd() {
   if (!plPlaying || !store.get('plAuto', true)) return false;
+  if (plAsking) return true;
   if (performance.now() - plEndAt < 3000) return true;   // 同一次播完只處理一次
   if (plPlaying.order[plPlaying.idx] !== videoId) { plPlaying = null; return false; }   // 中途自己換了別首
   plEndAt = performance.now();
@@ -617,7 +633,12 @@ $('#bkSave').onclick = (e) => {
   store.set('lastBackup', Date.now());
   $('#bkState').textContent = `已備份：${out.songs} 首歌、${out.words} 個單字。`;
 };
-$('#bkLoad').onclick = (e) => { e.target.blur(); $('#bkFile').click(); };
+$('#bkLoad').onclick = (e) => {
+  e.target.blur();
+  // 唯讀（有資料檔讀不到）時什麼都寫不進去，不要讓人以為會在背景重試
+  if (dataBroken) { App.ask('這次開啟讀不到學習資料，修改都不會儲存，所以不能從檔案還原。請關掉程式再開一次，或用「從自動備份還原」。', ['知道了']); return; }
+  $('#bkFile').click();
+};
 // 哪些資料可以還原、格式檢查、合併規則：在 backupmerge.js（純函式，有單元測試）
 const { bkAllowed, restoreValue } = BackupMerge;
 $('#bkFile').onchange = async (e) => {
@@ -628,6 +649,7 @@ $('#bkFile').onchange = async (e) => {
   if (!bk || bk.app !== BK_APP || !isObj(bk.data)) { App.ask('這不是聴き歌的備份檔。', ['知道了']); return; }
   const when = bk.at ? new Date(bk.at).toLocaleString() : '不明';
   if ((await App.ask(`要從這個備份還原嗎？\n\n備份時間：${when}\n內容：${bk.songs ?? '?'} 首歌、${bk.words ?? '?'} 個單字\n\n目前沒有的歌、單字、紀錄會從備份補回來；兩邊都有的，保留比較新的那份（單字複習進度、歌詞時間軸不會被舊備份蓋掉；舊版存的資料沒有更新時間，會用加入的時間比）。\n同名的歌單會把兩邊的歌合在一起；之後刪掉的單字或歌，如果備份裡有，會再被加回來。\n還原後程式畫面會重新整理。`, ['還原', '取消'])) !== 0) return;
+  await App.saveIfDirty();   // 重新整理時來不及寫大的歌曲清單：改過的歌詞／時間先存
   flushStats();
   let n = 0, skipped = 0, failed = 0;
   let bad = 0;
@@ -661,10 +683,11 @@ $('#bkAuto').onclick = async (e) => {
     const m = b.name.match(/^(\d{4}-\d{2}-\d{2})(-before-restore-(\d+))?$/);
     return m[2] ? `${new Date(+m[3]).toLocaleString()}（還原前的資料）` : m[1];
   };
-  const shown = list.slice(0, 6);
+  const shown = list.slice(0, 10);   // 最多就是 7 天＋3 份還原前的資料，全部列出來
   const pick = await App.ask('要還原到哪一天的資料？\n\n選了之後，目前所有的學習資料（歌曲清單、單字本、紀錄…）會整個換成那天的內容；' +
     '換之前會先把目前的資料另存一份，還原錯了可以再從這裡選「還原前的資料」改回來。', [...shown.map(label), '取消']);
   if (pick < 0 || pick >= shown.length) return;
+  await App.saveIfDirty();   // 改過還沒存的也要進「還原前的資料」
   flushStats();
   await store.flush();
   await store.pause();   // 還原時不要把畫面上舊的資料送去寫檔（會蓋掉剛還原的）

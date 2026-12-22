@@ -3,7 +3,7 @@
   const PARTICLES = new Set(['は', 'が', 'を', 'に', 'で', 'と', 'も', 'の', 'へ', 'や', 'か', 'ね', 'よ', 'な', 'さ', 'わ', 'から', 'まで', 'より', 'けど', 'だけ', 'ほど', 'など', 'でも', 'には', 'では', 'とは', 'へと', 'のに', 'ので']);
   const HIRA = /^[ぁ-ゟー]+$/;
   const KANJI_END = /[一-鿿々]$/;
-  const PUNCT = /^[\s\p{P}\p{S}]+$/u;
+  const PUNCT = /^[\s\p{P}\p{S}\p{Cf}\ufe0f]+$/u;   // \p{Cf}、\ufe0f：❤️ 後面看不見的字、零寬空白，不能變成一格
   const seg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('ja', { granularity: 'word' }) : null;
 
   // 回傳 [{text, fixed}]；fixed = 標點符號，直接顯示、不用填
@@ -73,7 +73,7 @@
   // 手打模式：比對時不分平假名／片假名、全形／半形、大小寫，忽略空白和標點
   const toHira = (s) => String(s || '').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
   function norm(s) {
-    return toHira(String(s || '').normalize('NFKC').toLowerCase()).replace(/[\s\p{P}\p{S}]/gu, '');
+    return toHira(String(s || '').normalize('NFKC').toLowerCase()).replace(/[\s\p{P}\p{S}\p{Cf}\ufe0f]/gu, '');
   }
   // 打的字對不對：寫法一樣，或打的是讀音（漢字可以只打假名）
   function typedOk(typed, block) {
@@ -120,7 +120,7 @@
   // ---- 四選一 ----
   // 聽起來很像的假名（清濁音、半濁音、長短音、促音、拗音大小）：拿來做「聽力陷阱」選項
   const SWAP = [
-    'かが', 'きぎ', 'くぐ', 'けげ', 'こご', 'さざ', 'しじ', 'すず', 'せぜ', 'そぞ', 'たど', 'てで', 'とど', 'ちじ', 'つず',
+    'かが', 'きぎ', 'くぐ', 'けげ', 'こご', 'さざ', 'しじ', 'すず', 'せぜ', 'そぞ', 'ただ', 'てで', 'とど', 'ちじ', 'つず',
     'はばぱ', 'ひびぴ', 'ふぶぷ', 'へべぺ', 'ほぼぽ', 'やゃ', 'ゆゅ', 'よょ', 'つっ', 'おう', 'えい', 'カガ', 'キギ', 'クグ', 'ケゲ', 'コゴ',
     'サザ', 'シジ', 'スズ', 'タダ', 'テデ', 'トド', 'ハバパ', 'ヒビピ', 'フブプ', 'ヘベペ', 'ホボポ', 'ツッ', 'ヤャ', 'ユュ', 'ヨョ',
   ];

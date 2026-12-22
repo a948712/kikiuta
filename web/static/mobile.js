@@ -47,6 +47,7 @@ const toast = (msg) => App.toast(msg);
     if (lines[i] && lines[i].time !== null) seek(lines[i].time + offset - 0.15);
   }
   function toggleRepeat() {
+    if (!hasTimes()) { toast(lines && lines.length ? '這份歌詞還沒有時間，先用「⋯ 更多 → AI 對時」加上時間才能重複一行。' : '還沒有歌詞。'); return; }
     if (typeof ab !== 'undefined' && ab) $('#abOff').click(); else $('#abLine').click();
   }
   const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -240,6 +241,19 @@ const toast = (msg) => App.toast(msg);
   if (syncList) syncList.before(tapRow);
   const syncP = $('#sync .muted');
   if (syncP) syncP.innerHTML = '按「從頭開始對時」，播放影片，在每一行歌詞<b>開始唱</b>的瞬間按「👆 打點」。點錯了按「取消上一點」。做完按「完成並套用」。';
+
+  // ---------------- AI 對時：手機畫面小，長長的說明收成可以點開的 ----------------
+  const aaP = $('#aialign > p.muted');
+  if (aaP) { const d = el('details', {}, [el('summary', { text: '這是什麼？準不準？' })]); aaP.before(d); d.append(aaP); }
+
+  // ---------------- 說明文字：電腦的說法換成手機的 ----------------
+  const WORDS = [['在歌詞上按右鍵', '長按歌詞'], ['按右鍵', '長按'], ['會隨 Windows 的設定（設定 → 個人化 → 色彩）自動切換', '會隨手機的淺色／深色模式自動切換']];
+  const tw = document.createTreeWalker($('#right'), NodeFilter.SHOW_TEXT);
+  while (tw.nextNode()) {
+    let t = tw.currentNode.data;
+    for (const [a, b] of WORDS) t = t.split(a).join(b);
+    if (t !== tw.currentNode.data) tw.currentNode.data = t;
+  }
 
   // ---------------- 第一次用的提示 ----------------
   if (!store.get('mHint', false)) {

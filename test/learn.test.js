@@ -89,3 +89,31 @@ test('attachReadings：𠮟、emoji 這類 UTF-16 兩個單位的字不會讓讀
   assert.strictEqual(blocks[1].reading, 'よる');
   assert.strictEqual(blocks[3].reading, 'しかる');
 });
+
+// 2026-12-22：下面的 token 照 kuromoji 的實際輸出（只留用得到的欄位）
+const tok = (surface_form, pos, pos_detail_1, reading, pronunciation) => ({ surface_form, pos, pos_detail_1, reading, pronunciation });
+test('羅馬拼音：詞裡面唸 wa 的「は」照發音寫（こんにちは、または），一般的 は 不變', () => {
+  assert.strictEqual(Romaji.fromTokens([tok('こんにちは', '感動詞', '*', 'コンニチハ', 'コンニチワ')]), 'konnichiwa');
+  assert.strictEqual(Romaji.fromTokens([tok('または', '接続詞', '*', 'マタハ', 'マタワ')]), 'matawa');
+  assert.strictEqual(Romaji.fromTokens([tok('母', '名詞', '一般', 'ハハ', 'ハハ'), tok('は', '助詞', '係助詞', 'ハ', 'ワ')]), 'haha wa');
+  assert.strictEqual(Romaji.fromTokens([tok('東京', '名詞', '固有名詞', 'トウキョウ', 'トーキョー')]), 'toukyou');   // 長音照假名寫
+});
+
+test('羅馬拼音：促音後面接助詞（ちゃ、たって、たり）要連起來，促音不會不見', () => {
+  assert.strictEqual(Romaji.fromTokens([tok('行っ', '動詞', '自立', 'イッ', 'イッ'), tok('ちゃ', '助詞', '接続助詞', 'チャ', 'チャ'), tok('いけ', '動詞', '非自立', 'イケ', 'イケ'), tok('ない', '助動詞', '*', 'ナイ', 'ナイ')]), 'itchaikenai');
+  assert.strictEqual(Romaji.fromTokens([tok('帰っ', '動詞', '自立', 'カエッ', 'カエッ'), tok('たって', '助詞', '接続助詞', 'タッテ', 'タッテ')]), 'kaettatte');
+  assert.strictEqual(Romaji.fromTokens([tok('走っ', '動詞', '自立', 'ハシッ', 'ハシッ'), tok('たり', '助詞', '並立助詞', 'タリ', 'タリ')]), 'hashittari');
+});
+
+test('四選一的陷阱：だ 的清濁音是 た（不是 ど）', () => {
+  assert.ok(D.soundAlikes('だれ').includes('たれ'));
+  assert.ok(D.soundAlikes('ただ').includes('だだ'));
+  assert.ok(!D.soundAlikes('たれ').includes('どれ'));
+});
+
+test('看不見的字（❤️ 的變體選擇符、零寬空白）不會變成要填的一格', () => {
+  for (const mode of ['char', 'word']) {
+    const bs = D.split('夜❤\ufe0f\u200b', mode);
+    assert.deepStrictEqual(bs.filter(b => !b.fixed).map(b => D.norm(b.text)), ['夜'], mode);
+  }
+});

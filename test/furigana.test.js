@@ -58,3 +58,23 @@ test('Furigana.align handles CJK Extension B kanji (𠮟)', () => {
     { text: 'る' },
   ]);
 });
+
+test('人數前面有數字時不套用「一人＝ひとり」：二十一人', () => {
+  const num = (s, r) => ({ surface_form: s, reading: r, pos_detail_1: '数' });
+  const nin = { surface_form: '人', reading: 'ニン', pos_detail_1: '接尾' };
+  const ruby = (toks) => Furigana.annotate(toks, toks.map(t => t.surface_form).join('')).map(s => s.ruby).join('|');
+  assert.equal(ruby([num('一', 'イチ'), nin]), 'ひとり');
+  assert.equal(ruby([num('二', 'ニ'), num('十', 'ジュウ'), num('一', 'イチ'), nin]), 'に|じゅう|いち|にん');
+});
+
+test('Furigana.tokenize：連續表情符號後面的字不會不見、位置用 JS 字串算、斷詞出錯也留著原文', async () => {
+  const kuromoji = require('kuromoji'), path = require('node:path');
+  const dicPath = path.join(path.dirname(require.resolve('kuromoji/package.json')), 'dict/');
+  const tk = await new Promise((res, rej) => kuromoji.builder({ dicPath }).build((e, t) => (e ? rej(e) : res(t))));
+  for (const s of ['夜に駆ける', '🎵🎵夢を見ていた', '夜🎵🎵君と　歩く', '𠮟られて泣いた', 'a\u0000夜', '\ud842']) {
+    const toks = Furigana.tokenize(tk, s);
+    assert.equal(toks.map(t => t.surface_form).join(''), s);
+    for (const t of toks) assert.equal(s.substr(t.word_position - 1, t.surface_form.length), t.surface_form);
+  }
+  assert.ok(Furigana.tokenize(tk, '🎵🎵夢を見ていた').some(t => t.surface_form === '夢' && t.reading === 'ユメ'));
+});

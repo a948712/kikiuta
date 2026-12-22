@@ -6,6 +6,10 @@ const { createAiService } = require(path.join(ROOT, 'lib/ai'));
 const { sendJson } = require(path.join(ROOT, 'lib/web'));
 const ds = createDataStore({ getUserDataDir: () => DATA });
 const ai = createAiService({ getUserDataDir: () => DATA, safeStorage: null });
+// 本機對時：真的 lib/lyricalign，lyric-align 本身用 test/fixtures 的假程式
+process.env.KK_LYRIC_ALIGN = process.env.KK_LYRIC_ALIGN || path.join(ROOT, 'test', 'fixtures', 'fake-lyric-align.js');
+const { createLyricAlignService } = require(path.join(ROOT, 'lib/lyricalign'));
+const la = createLyricAlignService({ getUserDataDir: () => DATA, dialog: null, getMainWin: () => null });
 const SRC = path.join(ROOT, 'src');
 let KM = path.join(ROOT, 'node_modules', 'kuromoji');
 try { KM = path.dirname(require.resolve('kuromoji/package.json')); } catch {}
@@ -15,6 +19,7 @@ http.createServer((req, res) => {
   const u = decodeURIComponent(req.url.split('?')[0]);
   if (u.startsWith('/data/')) { if (req.headers['x-app'] !== 'lyrics-player') { res.writeHead(403); return res.end(); } return ds.dataRoute(u, req, res); }
   if (u.startsWith('/ai/')) return ai.aiRoute(u, req, res);
+  if (u.startsWith('/la/')) { if (req.headers['x-app'] !== 'lyrics-player') { res.writeHead(403); return res.end(); } return la.route(u, req, res); }
   if (u === '/yt/account' || u === '/yt/logout') return sendJson(res, 200, { loggedIn: false });
   if (u === '/yt/loginmsg') return sendJson(res, 200, { msg: '' });
   if (u === '/yt/search') return sendJson(res, 200, { items: [{ id: 'bbbbbbbbbbb', title: 'Test', channel: 'x', length: '3:00' }] });

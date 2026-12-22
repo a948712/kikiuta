@@ -36,7 +36,8 @@
       let m;
       if ((m = b.match(/^"((?:[^"\\]|\\.)*)"\s*:(?:[ \t]+|$)(.*)$/))) return [dq(m[1]), m[2]];
       if ((m = b.match(/^'((?:[^']|'')*)'\s*:(?:[ \t]+|$)(.*)$/))) return [m[1].replace(/''/g, "'"), m[2]];
-      if ((m = b.match(/^([^\s#'"\-?:,[\]{}][^:#]*?|-[^\s:][^:#]*?)\s*:(?:[ \t]+|$)(.*)$/))) return [m[1], m[2]];
+      // key 後面的空白用 trimEnd 去掉（寫成 [^:#]*?\s*: 的話，很長的一串空白會變成 O(n²)）
+      if ((m = b.match(/^([^\s#'"\-?:,[\]{}][^:#]*|-[^\s:][^:#]*):(?:[ \t]+|$)(.*)$/))) return [m[1].trimEnd(), m[2]];
       return null;
     }
     function seq(ind) {
@@ -63,7 +64,7 @@
         const kv = keyOf(L[i].body);
         if (!kv) break;
         const [k, rest] = kv;
-        const r = rest.replace(/^[ \t]+|[ \t]+$/g, '');   // YAML 的空白只有半形空白和 Tab（全形空白是內容）
+        const r = trimSp(rest);   // YAML 的空白只有半形空白和 Tab（全形空白是內容）
         if (!r || /^#/.test(r)) {
           i++; skip();
           // serde_yaml 會把清單寫在跟 key 同一層：「lines:\n- text: …」
@@ -86,7 +87,7 @@
       while (i < L.length && (blank(L[i]) ? false : L[i].ind >= contInd) && !keyOfAt(L[i], contInd)) {
         s += ' ' + stripComment(L[i].body).trim(); i++;
       }
-      return plainValue(s.replace(/^[ \t]+|[ \t]+$/g, ''));
+      return plainValue(trimSp(s));
     }
     const keyOfAt = (l, contInd) => l.ind < contInd && !!keyOf(l.body);
     function quoted(text, q, contInd) {
@@ -99,14 +100,14 @@
         parts.push(cur);
         if (i >= L.length) break;
         // 上一段結尾是沒配對的 \ 的話，接下來的換行是被跳脫的字元，從下一個字開始找
-        from = q === '"' && (cur.match(/\\*$/)[0].length % 2) ? 1 : 0;
+        from = q === '"' && tailSlashes(cur) % 2 ? 1 : 0;
         cur = '\n' + L[i].body; i++;
       }
       const buf = parts.join('');
       // 換行折成空白、空行變成換行
       const rows = buf.split('\n').map((x, k, arr) => {
         if (k) x = x.replace(/^\s+/, '');
-        if (k < arr.length - 1) x = x.replace(/\s+$/, '');
+        if (k < arr.length - 1) x = x.trimEnd();
         return x;
       });
       const out = [rows[0]];
@@ -173,7 +174,15 @@
   }
   function findDqEnd(s, from = 0) { for (let k = from; k < s.length; k++) { if (s[k] === '\\') { k++; continue; } if (s[k] === '"') return k; } return -1; }
   function findSqEnd(s, from = 0) { for (let k = from; k < s.length; k++) { if (s[k] === "'") { if (s[k + 1] === "'") { k++; continue; } return k; } } return -1; }
-  function stripComment(s) { const k = s.search(/\s#/); return (k >= 0 ? s.slice(0, k) : s).replace(/\s+$/, ''); }
+  function stripComment(s) { const k = s.search(/\s#/); return (k >= 0 ? s.slice(0, k) : s).trimEnd(); }
+  // 不用 /[ \t]+$/ 這種正規式：中間有很長一串空白時會變成 O(n²)，畫面會卡住
+  function trimSp(s) {
+    let a = 0, b = s.length;
+    while (a < b && (s[a] === ' ' || s[a] === '\t')) a++;
+    while (b > a && (s[b - 1] === ' ' || s[b - 1] === '\t')) b--;
+    return s.slice(a, b);
+  }
+  function tailSlashes(s) { let k = s.length; while (k > 0 && s[k - 1] === '\\') k--; return s.length - k; }
   // [a, "b", {k: v}] 這種一行寫完的清單／對照表
   function flowValue(src) {
     let k = 0;
@@ -245,7 +254,7 @@
   const looksLike = (text) => {
     const s = String(text || '').replace(/^\uFEFF/, '');
     if (/^\s*\[\d/.test(s)) return false;   // LRC
-    return /^\s*(---\s*\n\s*)?version\s*:/m.test(s) && /^\s*(metadata|lines)\s*:/m.test(s) ||
+    return /^[ \t]*version[ \t]*:/m.test(s) && /^[ \t]*(metadata|lines)[ \t]*:/m.test(s) ||
       /^\s*\{[\s\S]*"lines"\s*:/.test(s);
   };
   const ms = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) ? Number(v) : null);
@@ -264,11 +273,11 @@
     const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : null);
     for (const ln of Array.isArray(doc.lines) ? doc.lines : []) {
       if (!ln || typeof ln !== 'object') continue;
-      const ws = Array.isArray(ln.words) ? ln.words.filter(w => w && typeof w === 'object' && str(w.text)).map(w => ({ ...w, text: str(w.text) })) : [];
+      const ws = Array.isArray(ln.words) ? ln.words.filter(w => w && typeof w === 'object' && str(w.text)).map(w => ({ ...w, text: str(w.text).replace(/[\r\n]+/g, ' ') })) : [];
       const joined = ws.map(w => w.text).join('');
       const lt = str(ln.text);
       let txt = lt && lt.trim() ? lt : joined;
-      txt = String(txt || '').replace(/\s*\n\s*/g, ' ').trim();
+      txt = String(txt || '').split('\n').map(x => x.trim()).filter(Boolean).join(' ');
       const st = ms(ln.start_ms);
       const time = st === null ? null : r3(Math.max(0, (st - off) / 1000));
       const line = { time, text: txt };
@@ -278,8 +287,12 @@
           const s = ms(w.start_ms), e = ms(w.end_ms);
           return { text: w.text, t: r3(Math.max(0, (s - off) / 1000 - time)), e: e === null ? null : r3(Math.max(0, (e - off) / 1000 - time)) };
         });
-        words[0].text = words[0].text.replace(/^\s+/, '');
-        words[words.length - 1].text = words[words.length - 1].text.replace(/\s+$/, '');
+        while (words.length && !words[0].text.trim()) words.shift();   // 頭尾整段空白的字拿掉，這行才不會以空白開頭
+        while (words.length && !words[words.length - 1].text.trim()) words.pop();
+        if (words.length) {
+          words[0].text = words[0].text.trimStart();
+          words[words.length - 1].text = words[words.length - 1].text.trimEnd();
+        }
         const clean = words.filter(w => w.text).sort((a, b) => a.t - b.t);
         if (clean.length) {
           line.text = clean.map(w => w.text).join('');
@@ -299,14 +312,17 @@
     else if (lines.some(l => l.time !== null)) {
       // 有些行有時間、有些沒有：沒時間的行用前後兩行的時間平均補上，順序不動；有時間的行再排好
       // （跟存檔後用 LRC 讀回來的結果一樣，避免同一首歌存檔前後表現不同；匯出時也不會掉行）
-      const idx = lines.map((l, k) => (l.time !== null ? k : -1)).filter(k => k >= 0);
-      lines.forEach((l, k) => {
-        if (l.time !== null) return;
-        let p = -1, n = -1;
-        for (const j of idx) { if (j < k) p = j; else { n = j; break; } }
-        const tp = p >= 0 ? lines[p].time : null, tn = n >= 0 ? lines[n].time : null;
-        l.time = tp === null ? Math.max(0, tn - 0.01) : tn === null ? tp + 0.01 : r3((tp + tn) / 2);
-      });
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].time !== null) continue;
+        let j = i;
+        while (j < lines.length && lines[j].time === null) j++;
+        const tp = i > 0 ? lines[i - 1].time : null, tn = j < lines.length ? lines[j].time : null, n = j - i;
+        // 連續好幾行沒時間：平均分開（都放同一個時間的話，只有最後一行會亮）
+        for (let k = 0; k < n; k++) {
+          lines[i + k].time = r3(tp === null ? Math.max(0, tn - 0.01 * (n - k)) : tn === null ? tp + 0.01 * (k + 1) : tp + (tn - tp) * (k + 1) / (n + 1));
+        }
+        i = j - 1;
+      }
       lines.sort((a, b) => a.time - b.time);
     }
     return { lines, meta, plain, instrumental: !!meta.instrumental, wordLines, version: doc.version != null ? String(doc.version) : '' };
@@ -337,7 +353,7 @@
         out.push('- text: ' + yStr(l.text || ''));
         out.push('  start_ms: ' + start);
         if (next !== null) out.push('  end_ms: ' + next);
-        else if (opts.durationSec > l.time) out.push('  end_ms: ' + Math.round((opts.durationSec) * 1000));
+        else if (opts.durationSec * 1000 > start) out.push('  end_ms: ' + Math.round((opts.durationSec) * 1000));
         const ok = Array.isArray(l.words) && l.words.length && l.words.map(w => w.text).join('') === l.text;
         if (ok) {
           out.push('  words:');

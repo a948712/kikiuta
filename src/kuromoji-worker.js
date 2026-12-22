@@ -1,7 +1,7 @@
 // 背景執行緒載入並執行 kuromoji 斷詞，避免阻塞主畫面操作
 self.window = self;
 try {
-  importScripts('/kuromoji/build/kuromoji.js');
+  importScripts('/kuromoji/build/kuromoji.js', '/furigana.js');
 } catch (err) {
   self.postMessage({ type: 'error', error: err && err.message ? err.message : 'kuromoji load error' });
 }
@@ -22,6 +22,7 @@ function slim(t) {
   return {
     surface_form: t.surface_form,
     reading: t.reading,
+    pronunciation: t.pronunciation,
     basic_form: t.basic_form,
     pos: t.pos,
     pos_detail_1: t.pos_detail_1,
@@ -36,7 +37,7 @@ self.onmessage = (e) => {
   const results = {};
   for (const text of msg.texts || []) {
     if (typeof text !== 'string' || !text) continue;
-    try { results[text] = tk.tokenize(text).map(slim); } catch { results[text] = []; }
+    try { results[text] = Furigana.tokenize(tk, text).map(slim); } catch { results[text] = []; }
   }
   self.postMessage({ type: 'tokens', id: msg.id, results });
 };

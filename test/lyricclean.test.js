@@ -109,3 +109,29 @@ test('splitTail：很長、很多空白的一行不會卡住', () => {
   // 一般情況照舊
   assert.deepEqual(LyricClean.splitTail('君の名前を呼ぶ / 呼喚你的名字').tail, '呼喚你的名字');
 });
+
+test('日文、拼音、中文三行一組：拼音和中文都拿掉，中文存成翻譯', () => {
+  const lines = [['夜に駆ける', 'yoru ni kakeru', '奔向夜晚'], ['君の名前を呼ぶ', 'kimi no namae wo yobu', '呼喚你的名字']]
+    .flatMap((g, i) => g.map(text => ({ time: i * 4, text })));
+  const res = LyricClean.clean(lines);
+  assert.deepEqual(res.lines.map(l => l.text), ['夜に駆ける', '君の名前を呼ぶ']);
+  assert.deepEqual(res.zh, { '夜に駆ける': '奔向夜晚', '君の名前を呼ぶ': '呼喚你的名字' });
+});
+
+test('翻譯都標同一個時間：很短的中文、英文行和漢字行下面的中文也是翻譯', () => {
+  const lines = [['夜に駆ける', '奔向夜晚'], ['さよなら', '再見'], ['君の声', '你的聲音'], ['I love you', '我愛你'], ['桜吹雪', '櫻花飛舞']]
+    .flatMap((g, i) => g.map(text => ({ time: i * 4, text })));
+  const res = LyricClean.clean(lines);
+  assert.deepEqual(res.lines.map(l => l.text), ['夜に駆ける', 'さよなら', '君の声', 'I love you', '桜吹雪']);
+  assert.equal(res.zh['さよなら'], '再見');
+  assert.equal(res.zh['桜吹雪'], '櫻花飛舞');
+});
+
+test('很長的怪字串不會卡住（括號、tsutsutsu…）', () => {
+  const t0 = Date.now();
+  LyricClean.splitTail('あ' + '(a'.repeat(100000));
+  LyricClean.jaRatio('['.repeat(100000));
+  LyricClean.isRomaji('a ' + 'tsu'.repeat(40) + 'q');
+  assert.ok(Date.now() - t0 < 1000);
+  assert.equal(LyricClean.isRomaji('tsuki ga kirei desu ne'), true);
+});

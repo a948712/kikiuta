@@ -197,7 +197,8 @@ main { display: flex; height: calc(100% - 52px); }
   --label: #f5f5f7; --label-2: rgba(235, 235, 245, 0.72); --rt-color: rgba(235, 235, 245, 0.72);
   --orange-text: #ff9f0a; --tint-soft: rgba(138, 124, 255, 0.3);
   --n5: #30d158; --n4: #409cff; --n3: #bf5af2; --n2: #ff9f0a; --n1: #ff6961;
-  min-height: 3.2em; font-family: var(--font-ja); font-size: calc(28px * var(--sub, 1));
+  /* flex: none：左欄高度不夠時，字幕不能被壓扁（多行字幕會被切掉、疊到下面的按鈕），改成整欄捲動 */
+  flex: none; min-height: 3.2em; overflow-wrap: anywhere; font-family: var(--font-ja); font-size: calc(28px * var(--sub, 1));
   text-align: center; font-weight: 600; line-height: 1.4; color: var(--label);
 }
 body.sub-below #nowLine {
@@ -259,7 +260,7 @@ body.sub-below #playerWrap { border-radius: var(--r-lg) var(--r-lg) 0 0; }
 #lyrics li {
   padding: 8px 12px; border-radius: var(--r-md); font-family: var(--font-ja);
   font-size: calc(18px * var(--list, 1)); line-height: 1.5; color: var(--label-2);
-  cursor: pointer; transition: color .2s, background-color .2s;
+  cursor: pointer; transition: color .2s, background-color .2s; overflow-wrap: anywhere;
 }
 #lyrics li:hover { background: var(--fill-2); }
 #lyrics li.past { color: var(--label-2); }
@@ -277,6 +278,16 @@ textarea { flex: 1; min-height: 300px; width: 100%; resize: none; padding: 10px 
 #syncList li.next { background: var(--tint-soft); box-shadow: inset 3px 0 0 var(--tint); }
 
 /* AI 對時預覽 */
+/* AI 對時頁：Gemini 和本機對時兩段 */
+#aialign .aahead { margin: 10px 0 4px; font-size: 15px; font-weight: 600; color: var(--label); }
+#laBox { border-top: 0.5px solid var(--separator); margin-top: 6px; padding-top: 4px; }
+#laBox ol { margin: 4px 0 6px; padding-left: 22px; line-height: 1.8; }
+#laInstall { background: var(--fill-2); border-radius: var(--r-md); padding: 4px 12px 2px; margin: 6px 0; }
+#laOpts label { display: inline-flex; align-items: center; gap: 6px; }
+#laLevel { display: inline-block; width: 80px; height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; vertical-align: middle; }
+#laLevel i { display: block; height: 100%; width: 0; background: var(--green); transition: width .15s linear; }
+#laLevel[hidden] { display: none; }
+#laStatus.ok { color: var(--green-text); } #laStatus.bad { color: var(--red-text); } #laStatus.warn { color: var(--orange-text); }
 #aaList { list-style: none; margin: 0; padding: 0 0 30vh; }
 #aaList li { padding: 6px 10px; border-radius: var(--r-md); display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; cursor: pointer; font-family: var(--font-ja); }
 #aaList li:hover { background: var(--fill-2); }
@@ -555,6 +566,9 @@ body.zh-no-sub #nowLine .zhline, body.zh-no-list #lyrics li .zh { display: none;
 #sSongs th, #sSongs td { text-align: left; padding: 7px 6px; border-bottom: 0.5px solid var(--separator); }
 #sSongs th { color: var(--label-2); font-weight: 500; font-size: 12px; }
 
+/* 視窗窄時 14 天的日期擠在一起看不清楚：隔一天標一個（最後一個是今天，要留著） */
+@media (max-width: 1100px) { .sbar:nth-child(odd) .sl { visibility: hidden; } }
+
 /* ---------- 提示訊息（HUD） ---------- */
 #toast {
   position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 8px); z-index: 2000;
@@ -564,6 +578,8 @@ body.zh-no-sub #nowLine .zhline, body.zh-no-list #lyrics li .zh { display: none;
   padding: 10px 18px; border-radius: var(--r-xl); box-shadow: var(--shadow-pop);
   opacity: 0; pointer-events: none; transition: opacity .25s, transform .3s var(--ease);
 }
+/* 很長、沒有空格的歌名：在框裡換行，不要撐出去或蓋住旁邊的按鈕 */
+#fResults li, #trResults li, #vList li, #vCard, .plname, #sSongs td:first-child, #toast, .askMsg, #syncMsg, .sinfo { overflow-wrap: anywhere; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------- 對時、逐行調時間的說明列 ---------- */
@@ -688,7 +704,11 @@ select.pg-learning { box-shadow: inset 0 0 0 1px var(--tint); } select.pg-done {
 #backToNow[hidden] { display: none; }
 
 /* 讀不到學習資料時的警告列 */
-#dataWarn { position: fixed; top: 0; left: 0; right: 0; z-index: 10000; background: var(--red-fill); color: #fff; padding: 9px 16px; font-size: 13.5px; line-height: 1.5; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
+/* 佔自己的高度，不要蓋住工具列（警告會一直在，蓋住就不能搜尋、選歌了） */
+body:has(> #dataWarn) { display: flex; flex-direction: column; }
+body:has(> #dataWarn) > header { flex: none; }
+body:has(> #dataWarn) > main { flex: 1; height: auto; min-height: 0; }
+#dataWarn { flex: none; background: var(--red-fill); color: #fff; padding: 9px 16px; font-size: 13.5px; line-height: 1.5; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
 
 /* ---------- 輔助設定 ---------- */
 /* 「減少透明度」：浮出視窗改成不透明 */
@@ -769,9 +789,9 @@ html.web #bkAuto { display: none; }
 body.prog-on #nowLine .k-done { color: #b8adff; transition: color .12s; }
 body.prog-on #nowLine .k-now { color: #fff; text-shadow: 0 0 .35em rgba(160, 145, 255, .95), 0 0 .12em rgba(160, 145, 255, .9); }
 body.prog-on #nowLine .k-done rt, body.prog-on #nowLine .k-now rt { color: #b8adff; }
-body.prog-on #lyrics li.current .k-done { color: var(--tint); transition: color .12s; }
-body.prog-on #lyrics li.current .k-done rt, body.prog-on #lyrics li.current .k-now rt { color: var(--tint); }
-body.prog-on #lyrics li.current .k-now { color: var(--tint); text-shadow: 0 0 .4em var(--tint-soft); }
+body.prog-on #lyrics li.current .k-done { color: var(--tint-text); transition: color .12s; }
+body.prog-on #lyrics li.current .k-done rt, body.prog-on #lyrics li.current .k-now rt { color: var(--tint-text); }
+body.prog-on #lyrics li.current .k-now { color: var(--tint-text); text-shadow: 0 0 .4em var(--tint-soft); }
 /* 正在唱的字底下的小線：用 ::after 畫在等級顏色底線的下面，不用 background（那會蓋掉等級顏色和熟悉度底色） */
 body.prog-on #nowLine .k-now:not(ruby), body.prog-on #lyrics li.current .k-now:not(ruby), body.prog-on ruby.k-now > .kb { position: relative; }
 body.prog-on #nowLine .k-now:not(ruby)::after, body.prog-on #lyrics li.current .k-now:not(ruby)::after,

@@ -7,7 +7,7 @@
     const lines = [];
     let offsetMs = 0;
     let hasTime = false;
-    for (const raw0 of String(text || '').replace(/\r/g, '').split('\n')) {
+    for (const raw0 of String(text || '').replace(/\r\n?/g, '\n').split('\n')) {
       const raw = raw0.trimStart();
       const off = raw.match(/^\[offset:\s*([+-]?\d+)\s*\]/i);
       if (off) { offsetMs = parseInt(off[1], 10); continue; }
@@ -22,7 +22,8 @@
         times.push(parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + frac);
         last = TAG.lastIndex;
       }
-      const body = raw.slice(last);
+      // 逐字時間也有人用方括號寫（[00:12:00]君[00:12:50]の，日本的歌詞工具常見）：換成 <…> 一起處理，不然標籤會留在歌詞文字裡
+      const body = times.length ? raw.slice(last).replace(TAG, t => '<' + t.slice(1, -1) + '>') : raw.slice(last);
       const words = body.replace(INLINE_TAG, '').trim();
       if (times.length) {
         hasTime = true;
@@ -100,6 +101,9 @@
       }
       out.push({ text: p.text, t: r3(Math.max(0, p.at - lineT)), e: null });
     }
+    // 頭尾整段都是空白的字先拿掉，剩下的才能跟 trim 過的文字拼得起來
+    while (out.length && !out[0].text.trim()) out.shift();
+    while (out.length && !out[out.length - 1].text.trim()) out.pop();
     if (!out.length) return null;
     // 去掉整行頭尾的空白（這行的文字也是 trim 過的）
     out[0].text = out[0].text.replace(/^\s+/, '');
@@ -146,6 +150,14 @@
     return ans;
   }
 
+  // 歌詞檔的位元組 → 文字。舊的日文 .lrc 常是 Shift_JIS，記事本存的可能是 UTF-16；都不是就照 UTF-8 讀
+  function decode(buf) {
+    const b = new Uint8Array(buf);
+    const enc = b[0] === 0xff && b[1] === 0xfe ? ['utf-16le'] : b[0] === 0xfe && b[1] === 0xff ? ['utf-16be'] : ['utf-8', 'shift_jis', 'big5'];
+    for (const e of enc) { try { return new TextDecoder(e, { fatal: true }).decode(b); } catch { /* 換下一種 */ } }
+    return new TextDecoder().decode(b);
+  }
+
   function videoId(input) {
     input = (input || '').trim();
     if (/^[\w-]{11}$/.test(input)) return input;
@@ -170,7 +182,7 @@
     let m;
     if (v && /^[\w-]{11}$/.test(v)) out.id = v;
     else if (/youtu\.be$/i.test(u.hostname) && (m = u.pathname.match(/^\/([\w-]{11})/))) out.id = m[1];
-    else if ((m = u.pathname.match(/\/(?:embed|shorts|live|v|e)\/([\w-]{11})/))) out.id = m[1];
+    else if ((m = u.pathname.match(/\/(?:embed|shorts|live|v|e|watch)\/([\w-]{11})/))) out.id = m[1];
     const list = u.searchParams.get('list');
     if (list && /^[\w-]{2,}$/.test(list)) out.list = list;
     if ((m = u.pathname.match(/^\/browse\/((?:MPRE|VL)[\w-]+)/))) {
@@ -182,6 +194,6 @@
   // 自動產生的合輯（RD…）、稍後觀看（WL）、喜歡的影片（LL、LM）是每個人不同或不公開的，不行
   const listOk = (list) => !!list && !/^(RD(?!CLAK)|WL$|LL$|LM$)/.test(list);
 
-  const api = { parse, stringify, indexAt, videoId, ytLink, listOk, fmt, wordsOk };
+  const api = { parse, stringify, indexAt, decode, videoId, ytLink, listOk, fmt, wordsOk };
   if (typeof module !== 'undefined') module.exports = api; else root.LRC = api;
 })(this);

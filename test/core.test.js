@@ -97,3 +97,37 @@ test('標題拆歌名：Official髭男dism 不會被當成雜訊、全形冒號�
   assert.deepEqual(LRCLIB.parseTitle('King Gnu - 白日 MUSiC CLiP', 'King Gnu'), { track: '白日', artist: 'King Gnu' });
   assert.equal(LRCLIB.parseTitle('Re:ゼロ Redo', '').track, 'Re:ゼロ Redo');
 });
+
+test('自動套用：同名或歌名只有一部分一樣的別人的歌，時長剛好更接近也不選', () => {
+  const syncedLyrics = '[00:01.00]夢ならば\n[00:03.00]どれほど';
+  const want = { track: '花', artist: '藤井風', duration: 200 };
+  const run = (list) => { const r = LRCLIB.rank(list, want); const i = LRCLIB.pick(r, want); return i < 0 ? null : r[i].id; };
+  const hanabi = { id: 1, trackName: '花火', artistName: 'aiko', duration: 200, syncedLyrics };
+  const other = { id: 2, trackName: '花', artistName: 'ORANGE RANGE', duration: 200, syncedLyrics };
+  const own = { id: 3, trackName: '花', artistName: '藤井風', duration: 202, syncedLyrics };
+  assert.equal(run([hanabi, other, own]), 3);
+  assert.equal(run([hanabi, other]), 2);   // 歌手寫法可能不一樣：歌名完全一樣還是可以用
+  assert.equal(run([hanabi]), null);
+  assert.equal(LRCLIB.basePick(LRCLIB.rank([hanabi], want), want), -1);
+});
+
+test('標題「歌名 / 歌手」：頻道名是第二段就反過來；濁音拆成兩個字的標題也對得上', () => {
+  assert.deepEqual(LRCLIB.parseTitle('夜に駆ける / YOASOBI', 'Ayase / YOASOBI'), { track: '夜に駆ける', artist: 'YOASOBI' });
+  assert.deepEqual(LRCLIB.parseTitle('米津玄師 - Lemon', '米津玄師'), { track: 'Lemon', artist: '米津玄師' });
+  assert.equal(LRCLIB.parseTitle('優里 - ドライフラワー'.normalize('NFD'), '優里').track, 'ドライフラワー');
+});
+
+test('翻譯網頁一段日文、一段中文輪流：照段落配，不會整段錯開', () => {
+  const ja = ['夜に駆ける', '君と歩く', '星が光る', '夢を見てた', '風が吹く', '空は青い'];
+  const zh = ['奔向夜晚', '與你同行', '星光閃耀', '做了一個夢', '風在吹拂', '天空蔚藍'];
+  const want = Object.fromEntries(ja.map((x, i) => [x, zh[i]]));
+  const page = [...ja.slice(0, 3), ...zh.slice(0, 3), ...ja.slice(3), ...zh.slice(3), '以上是我的翻譯', '歡迎留言', '請勿轉載', '謝謝大家'];
+  assert.deepEqual(TransAlign.alignPage(ja, page).map, want);
+});
+
+test('只貼中文、副歌只寫一次：行數剛好等於不重複的歌詞行數就照不重複的配', () => {
+  const ja = [...'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほ'].map((c, i) => c + 'を見る' + i);
+  const zh = ja.map((_, i) => `中文翻譯第${i}行`);
+  const m = TransAlign.alignPage([...ja.slice(0, 10), ...ja.slice(0, 2), ...ja.slice(10)], zh).map;
+  ja.forEach((x, i) => assert.equal(m[x], zh[i]));
+});

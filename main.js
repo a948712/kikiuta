@@ -1,6 +1,6 @@
 // Electron 主程式：用本機 http 伺服器提供畫面，
 // 因為 YouTube 內嵌播放器在 file:// 底下會拒絕播放（錯誤 152/153）。
-const { app, BrowserWindow, shell, session, dialog, safeStorage, nativeTheme } = require('electron');
+const { app, BrowserWindow, shell, session, dialog, safeStorage, nativeTheme, webContents } = require('electron');
 const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -9,6 +9,7 @@ const { proxyLrclib, proxyJisho, proxyZh, webSearch, webPage } = require('./lib/
 const { createAiService } = require('./lib/ai');
 const { createYtService } = require('./lib/yt-auth');
 const { createDataStore } = require('./lib/datastore');
+const { createLyricAlignService } = require('./lib/lyricalign');
 
 const SRC = path.join(__dirname, 'src');
 // 固定先用 47615：舊版的學習資料在這個網址的 localStorage 裡，第一次開新版時要從這裡搬到檔案。
@@ -40,6 +41,8 @@ if (!firstInstance) {
 
   const aiSvc = createAiService({ getUserDataDir: () => app.getPath('userData'), safeStorage });
   const ytSvc = createYtService({ BrowserWindow, session, getMainWin: () => mainWin });
+  // 本機對時（lyric-align）：使用者自己安裝的 Python 程式，主程式只負責呼叫、回報進度、取消
+  const laSvc = createLyricAlignService({ getUserDataDir: () => app.getPath('userData'), dialog, getMainWin: () => mainWin });
   const dataSvc = createDataStore({
     getUserDataDir: () => app.getPath('userData'),
     onChange: (k, raw) => { if (k === 'theme') applyTheme(raw); },   // 設定頁換了外觀：標題列、視窗底色馬上跟著換
@@ -99,13 +102,17 @@ if (!firstInstance) {
   async function startServer() {
     // 還沒把舊的 localStorage 搬到檔案前只能用 47615（不然讀不到舊資料）
     const tries = dataSvc.isMigrated() ? PORT_TRIES : 1;
-    let lastErr;
+    let lastErr, denied = false;
     for (let i = 0; i < tries; i++) {
       try { const port = await listenOn(PORT + i); allowPort(port); return port; } catch (err) {
         lastErr = err;
-        if (err.code !== 'EADDRINUSE') break;
+        // Windows 的 Hyper-V／WSL／Docker 會整段保留連接埠，保留到的連接埠回 EACCES（不是 EADDRINUSE）：一樣換下一個
+        if (err.code === 'EACCES') denied = true;
+        else if (err.code !== 'EADDRINUSE') break;
       }
     }
+    // 保留的範圍通常一次 100 個，後面幾個可能都在裡面：讓系統給一個能用的
+    if (denied && dataSvc.isMigrated()) { const port = await listenOn(0); allowPort(port); return port; }
     throw lastErr;
   }
   function listenOn(port) {
@@ -115,6 +122,8 @@ if (!firstInstance) {
         if (!OK_HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(403); return res.end(); }
         let urlPath;
         try { urlPath = decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400); return res.end(); }
+        // 路徑裡有 NUL（%00）時 fs.readFile 會直接丟例外，沒接住主程式就會跳錯誤視窗；任何網頁都能送出這種網址
+        if (urlPath.includes('\0')) { res.writeHead(400); return res.end(); }
         const km = urlPath.match(/^\/kuromoji\/(build\/kuromoji\.js|dict\/[a-z_]+\.dat\.gz)$/);
         if (km) return serveFile(path.join(KUROMOJI, km[1]), res);
 
@@ -122,7 +131,7 @@ if (!firstInstance) {
           urlPath === '/web/search' || urlPath === '/web/page' ||
           /^\/lrclib\/(search|get)$/.test(urlPath) ||
           /^\/yt\/(search|account|login|loginmsg|logout|playlist|captions|music\/(info|find))$/.test(urlPath) ||
-          urlPath.startsWith('/ai/') || urlPath.startsWith('/data/');
+          urlPath.startsWith('/ai/') || urlPath.startsWith('/data/') || urlPath.startsWith('/la/');
         if (isApi && !isSameOriginReq(req)) { res.writeHead(403); return res.end(); }
 
         const lr = urlPath.match(/^\/lrclib\/(search|get)$/);
@@ -134,6 +143,7 @@ if (!firstInstance) {
         if (urlPath === '/web/page') return webPage(new URLSearchParams(req.url.split('?')[1] || ''), res);
         if (urlPath.startsWith('/ai/')) return aiSvc.aiRoute(urlPath, req, res);
         if (urlPath.startsWith('/data/')) return dataSvc.dataRoute(urlPath, req, res);
+        if (urlPath.startsWith('/la/')) return laSvc.route(urlPath, req, res);
 
         const file = path.normalize(path.join(SRC, urlPath === '/' ? 'index.html' : urlPath));
         if (!file.startsWith(SRC + path.sep)) { res.writeHead(403); return res.end(); }
@@ -155,9 +165,11 @@ if (!firstInstance) {
 
   // 網頁要求的權限：Electron 預設全部允許（通知、麥克風、位置…），只開播放和複製用得到的
   const PERMS = new Set(['fullscreen', 'clipboard-sanitized-write', 'storage-access', 'top-level-storage-access', 'mediaKeySystem']);
+  // display-capture（錄下影片聲音給 lyric-align 用）只給主視窗；真正放行哪個聲音由下面的 setDisplayMediaRequestHandler 決定
+  const isMainWc = (wc) => !!(wc && mainWin && !mainWin.isDestroyed() && wc.id === mainWin.webContents.id);
   const guardSession = (ses) => {
-    ses.setPermissionRequestHandler((_wc, perm, cb) => cb(PERMS.has(perm)));
-    ses.setPermissionCheckHandler((_wc, perm) => PERMS.has(perm));
+    ses.setPermissionRequestHandler((wc, perm, cb) => cb(PERMS.has(perm) || (perm === 'display-capture' && isMainWc(wc))));
+    ses.setPermissionCheckHandler((wc, perm) => PERMS.has(perm) || (perm === 'display-capture' && isMainWc(wc)));
   };
   app.on('session-created', guardSession);
 
@@ -210,6 +222,25 @@ if (!firstInstance) {
       if (!OK_HOSTS.has(host)) return cb({});
       cb({ requestHeaders: { ...d.requestHeaders, 'X-KK-Token': API_TOKEN } });
     });
+    // 錄下影片聲音（AI 對時頁的「本機對時」）：畫面先呼叫 /la/arm，10 秒內主視窗的 getDisplayMedia 才放行，
+    // 而且只錄 Kikiuta 自己的聲音（內嵌播放器在主視窗裡；網頁模式在 webview 裡），不錄整個螢幕。
+    // enableLocalEcho：錄音時喇叭照樣聽得到。Windows 可以選「電腦所有聲音」（loopback），給錄不到程式聲音時備用。
+    session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+      const win = mainWin;
+      let fromMain = false;
+      try { fromMain = !!(win && !win.isDestroyed() && request.frame && webContents.fromFrame(request.frame) === win.webContents); } catch {}
+      const arm = fromMain ? laSvc.takeArm() : null;
+      if (!arm) return callback(null);   // null＝拒絕（傳 {} 會丟例外）
+      const video = win.webContents.mainFrame;   // getDisplayMedia 一定要有畫面，畫面這邊會馬上停掉不用
+      if (arm.source === 'system' && process.platform === 'win32') return callback({ video, audio: 'loopback' });
+      let target = win.webContents;
+      if (arm.target === 'page') {
+        target = webContents.getAllWebContents().find(w => !w.isDestroyed() && w.getType() === 'webview' &&
+          w.hostWebContents && w.hostWebContents.id === win.webContents.id) || null;
+      }
+      if (!target) return callback(null);   // null＝拒絕（傳 {} 會丟例外）
+      callback({ video, audio: target.mainFrame, enableLocalEcho: true });
+    }, { useSystemPicker: false });
     dataSvc.dailyBackup();   // 每天第一次開：先備份學習資料（保留 7 天）
     let port;
     try { port = await startServer(); } catch (err) {
@@ -262,7 +293,8 @@ if (!firstInstance) {
         if (response === 2) { closing = false; return; }
         r = await runInPage(`window.__kkBeforeClose(${response === 0 ? '"save"' : '"discard"'})`, 15000);
       }
-      if (r === 'fail' || r === 'timeout') {
+      // 'error'：存檔的程式自己出錯，也是沒存好（畫面已經當掉的話，沒有東西可以再存，照舊直接關）
+      if (r === 'fail' || r === 'timeout' || (r === 'error' && !win.isDestroyed() && !win.webContents.isCrashed())) {
         const { response } = await dialog.showMessageBox(win, {
           type: 'warning', buttons: ['仍要關閉', '取消'], defaultId: 1, cancelId: 1, noLink: true,
           title: 'Kikiuta 聴き歌', message: '有些資料還沒寫進檔案（可能是硬碟被鎖住或空間不足）。',
@@ -294,6 +326,6 @@ if (!firstInstance) {
   }
 
   app.whenReady().then(() => { ytSvc.cleanLoginTemp(); return createWindow(); });
-  app.on('will-quit', () => ytSvc.cleanup());
+  app.on('will-quit', () => { ytSvc.cleanup(); laSvc.cleanup(); });
   app.on('window-all-closed', () => app.quit());
 }

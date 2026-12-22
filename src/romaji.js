@@ -52,12 +52,15 @@
     return out;
   }
 
+  // 詞裡面的「は／へ」唸 wa／e 的（こんにちは、それでは、または）：字典的發音欄寫 ワ／エ，照發音改；其他字照讀音
+  const said = (r, p) => (p && p.length === r.length
+    ? [...r].map((c, i) => ((c === 'ハ' && p[i] === 'ワ') || (c === 'ヘ' && p[i] === 'エ') ? p[i] : c)).join('') : r);
   const ATTACH_POS = new Set(['助動詞']);
   const PUNCT = /^[\p{P}\p{S}]+$/u;
   const punct = (s) => s.replace(/[、，]/g, ',').replace(/[。．]/g, '.').replace(/！/g, '!').replace(/？/g, '?')
     .replace(/[「」『』（）()【】〈〉《》・…〜～♪]/g, '');
   // kuromoji token 陣列 → 一行羅馬字
-  // fix(surface) 可回傳修正後的讀音（熟字訓、使用者改過的讀音）
+  // fix(surface, token) 可回傳修正後的讀音（熟字訓、使用者改過的讀音）
   function fromTokens(tokens, fix) {
     // 先把要黏在一起的詞合成一組（讀音接起來再轉，促音才不會斷在兩個詞中間：食べたかった → tabetakatta）
     const groups = [];   // { kana } 或 { text }（不是日文、標點）
@@ -69,7 +72,7 @@
         if (p && groups.length) groups[groups.length - 1].tail = (groups[groups.length - 1].tail || '') + p;
         continue;
       }
-      let reading = (fix && fix(surf)) || (t.reading && t.reading !== '*' ? t.reading : '');
+      let reading = (fix && fix(surf, t)) || (t.reading && t.reading !== '*' ? said(t.reading, t.pronunciation) : '');
       if (!reading && /^[ぁ-ゖァ-ヺー]+$/.test(surf)) reading = surf;
       if (!reading) { groups.push({ text: surf.normalize('NFKC') }); continue; }
       if (t.pos === '助詞' && (surf === 'は' || surf === 'へ' || surf === 'を')) { groups.push({ text: { は: 'wa', へ: 'e', を: 'o' }[surf] }); continue; }
@@ -78,6 +81,7 @@
       const attach = last && last.kana !== undefined && !last.tail && (
         ATTACH_POS.has(t.pos)
         || (t.pos === '助詞' && t.pos_detail_1 === '接続助詞' && (surf === 'て' || surf === 'で'))
+        || (t.pos === '助詞' && /[っッ]$/.test(last.kana))   // 行っ|ちゃ、走っ|たり：分開的話促音會不見
         || (t.pos_detail_1 === '非自立' && t.pos === '動詞')
         || t.pos_detail_1 === '接尾');
       if (attach) last.kana += reading; else groups.push({ kana: reading });

@@ -10,6 +10,7 @@
     'speed', 'sing', 'furi', 'look', 'big', 'subPos', 'subXY', 'trans', 'dictZh', 'dictAi', 'jlptOn', 'jlptSub', 'jlpt',
     'studySub', 'plAuto', 'plShuffle', 'theme', 'plMeta', 'titleAi',
     'dLevel', 'dInput', 'dictBest', 'wordStatus', 'songLevel', 'famOn', 'famSub', 'famAuto', 'romaji', 'roWhere', 'autoPause', 'progOn',
+    'aiAlignAuto', 'laOpts',
   ]);
   const BK_PREFIX = ['zh:', 'zhsrc:', 'zhlrc:', 'zhai:', 'furiFix:', 'dict:'];
   const bkAllowed = (k) => typeof k === 'string' && (BK_KEYS.has(k) || BK_PREFIX.some(p => k.startsWith(p) && k.length > p.length && k.length < 80));

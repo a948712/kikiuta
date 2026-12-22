@@ -185,3 +185,65 @@ test('alignParse：截斷的 JSON、程式碼框裡的陣列、sure 是 null', (
   r = alignParse('```json\n[{"n":1,"start":"12,5 秒"}]\n```', 1, 200);
   assert.deepEqual(r.times, [12.5]);
 });
+
+// 假的 Gemini／DeepSeek：gen(url) 回答產生內容的請求，回傳送出去的模型順序
+async function withFakeAi(cfg, gen, fn) {
+  const h = aiHarness(cfg), asked = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url) => {
+    const u = String(url);
+    asked.push(/\/models\?/.test(u) ? 'list' : (u.match(/models\/([^:]+):/) || [])[1] || 'deepseek');
+    if (/\/models\?/.test(u)) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-3.6-flash'].map(n => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) }), { status: 200 });
+    return gen(u);
+  };
+  try { await fn(h, asked); } finally { global.fetch = realFetch; h.done(); }
+}
+const timeoutErr = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+const gemOk = (text) => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }], usageMetadata: {} }), { status: 200 });
+
+test('AI 太久沒回應：不重送、不換模型再付一次錢', async () => {
+  const align = { videoId: 'abcdefghijk', lines: ['あ'], duration: 100 };
+  await withFakeAi({ provider: 'gemini', geminiKey: 'AIza-test' }, () => { throw timeoutErr(); }, async (h, asked) => {
+    assert.match((await h.call('/ai/align', align)).error, /太久沒有回應/);
+    assert.deepEqual(asked, ['list', 'gemini-3.8-flash']);
+  });
+  // Node 自己等回應標頭的上限（5 分鐘）
+  await withFakeAi({ provider: 'gemini', geminiKey: 'AIza-test' }, () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_HEADERS_TIMEOUT' } }); }, async (h, asked) => {
+    assert.match((await h.call('/ai/align', align)).error, /太久沒有回應/);
+    assert.equal(asked.length, 2);
+  });
+  // DeepSeek 先回標頭、內容一直沒來
+  await withFakeAi({ provider: 'deepseek', deepseekKey: 'sk-test' }, () => ({ ok: true, status: 200, json: async () => { throw timeoutErr(); } }), async (h, asked) => {
+    assert.match((await h.call('/ai/translate', { lines: ['夜空'], test: true })).error, /太久沒有回應/);
+    assert.deepEqual(asked, ['deepseek']);
+  });
+});
+
+test('Gemini 有回應但沒有內容（RECITATION）：換下一個模型，下次直接用成功的那個', async () => {
+  await withFakeAi({ provider: 'gemini', geminiKey: 'AIza-test' },
+    (u) => (/3\.8/.test(u) ? new Response(JSON.stringify({ candidates: [{ finishReason: 'RECITATION' }] }), { status: 200 }) : gemOk('1|夜空中')), async (h, asked) => {
+      assert.deepEqual((await h.call('/ai/translate', { lines: ['夜空'], test: true })).lines, ['夜空中']);
+      await h.call('/ai/translate', { lines: ['夜空'], test: true });
+      assert.deepEqual(asked, ['list', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.6-flash']);
+    });
+  await withFakeAi({ provider: 'gemini', geminiKey: 'AIza-test', geminiModel: 'gemini-3.8-flash' },
+    () => new Response(JSON.stringify({ candidates: [{ finishReason: 'RECITATION' }] }), { status: 200 }), async (h) => {
+      assert.match((await h.call('/ai/translate', { lines: ['夜空'], test: true })).error, /沒有回傳內容（RECITATION）/);
+    });
+});
+
+test('AI 對時：錯誤訊息裡的 image 不要當成「年齡限制」，換下一個模型', async () => {
+  const run = (msg, check) => withFakeAi({ provider: 'gemini', geminiKey: 'AIza-test' },
+    (u) => (/3\.8/.test(u) ? new Response(JSON.stringify({ error: { message: msg } }), { status: 400 }) : gemOk('{"lines":[{"n":1,"start":4}]}')),
+    async (h) => check(await h.call('/ai/align', { videoId: 'abcdefghijk', lines: ['あ'], duration: 100 })));
+  await run('Unable to process input image.', (r) => assert.deepEqual(r.times, [4]));
+  await run('This video is age-restricted.', (r) => assert.match(r.error, /讀不到這部影片/));
+});
+
+test('用 DeepSeek 時不會每次先去連 Google 抓模型清單', async () => {
+  await withFakeAi({ provider: 'deepseek', deepseekKey: 'sk-test', geminiKey: 'AIza-test' },
+    () => new Response(JSON.stringify({ choices: [{ message: { content: '1|夜空中' } }] }), { status: 200 }), async (h, asked) => {
+      assert.deepEqual((await h.call('/ai/translate', { lines: ['夜空'], test: true })).lines, ['夜空中']);
+      assert.deepEqual(asked, ['deepseek']);
+    });
+});

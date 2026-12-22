@@ -104,3 +104,21 @@ test('匯出的 Lyricsfile 不含 YAML 不准的字元', () => {
   assert.ok(!/[\ufeff\u0080]/.test(out));
   assert.strictEqual(LF.parse(out).lines[0].text, 'a\ufeffb\u0080c');
 });
+
+test('很長一串空白、換行的 Lyricsfile 不會卡住', () => {
+  const n = 200000, t0 = Date.now();
+  LF.parse('version: 1\nlines:\n- a' + ' '.repeat(n) + 'b');
+  LF.parse('plain: a' + ' '.repeat(n) + 'b');
+  LF.looksLike('\n'.repeat(n) + 'x');
+  assert.ok(Date.now() - t0 < 2000);
+});
+
+test('連續幾行沒時間的平均分開；逐字文字裡的換行不會把一行拆成兩行；結束時間不會早於開始時間', () => {
+  const r = LF.parse('version: 1\nlines:\n- {text: a, start_ms: 1000}\n- {text: b}\n- {text: c}\n- {text: d, start_ms: 4000}');
+  assert.deepStrictEqual(r.lines.map(l => l.time), [1, 2, 3, 4]);
+  const w = LF.parse('version: 1\nlines:\n- text: a b\n  start_ms: 1000\n  words:\n  - {text: "a\\n", start_ms: 1000}\n  - {text: b, start_ms: 2000}');
+  assert.strictEqual(w.lines[0].text, 'a b');
+  assert.ok(LRC.wordsOk(w.lines[0]));
+  const out = LF.stringify([{ time: 9.9, text: 'あ' }], { durationSec: 10, offsetSec: 0.5 });
+  assert.ok(!/end_ms/.test(out));
+});

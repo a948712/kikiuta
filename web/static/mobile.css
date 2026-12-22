@@ -7,8 +7,8 @@ html.web {
   --accent: var(--tint); --accent2: var(--tint-text); --bg: var(--bg-content);
 }
 
-/* 網頁版還沒有 AI 對時的後端：按鈕和設定都不顯示 */
-html.web #aiAlignBtn, html.web [data-goto="aialign"], html.web .setrow:has(#setAiAlign) { display:none !important; }
+/* 本機對時（lyric-align）要電腦上的程式，網頁版沒有 */
+html.web #laBox { display:none !important; }
 
 /* 網頁版不能登入 YouTube（帳號卡片只留說明文字） */
 html.web #ytAcct, html.web #ytLogin, html.web #ytLogout { display:none !important; }
@@ -29,12 +29,13 @@ html.web body { -webkit-tap-highlight-color:transparent; }
 /* =========================== 手機 =========================== */
 html.m, html.m body { height:100%; }
 html.m body { display:flex; flex-direction:column; height:100vh; height:100dvh; overflow:hidden; font-size:15px; overscroll-behavior:none; }
-html.m button, html.m select, html.m input { min-height:38px; }
+html.m button, html.m select, html.m input:not([type=checkbox]):not([type=radio]) { min-height:38px; }
+html.m input[type=checkbox]:not(.setrow input), html.m input[type=radio] { width:20px; height:20px; vertical-align:-4px; }
 html.m input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), html.m textarea, html.m select { font-size:16px; /* iPhone 點了才不會自動放大 */ }
 
 /* ---- 上方：搜尋列 ---- */
 html.m header { flex:none; flex-wrap:nowrap; gap:6px; padding:6px 8px; padding-top:calc(6px + env(safe-area-inset-top)); align-items:center; }
-html.m header #url { flex:1; min-width:0; border-radius:999px; padding:8px 14px; }
+html.m header #url { flex:1; min-width:0; border-radius:999px; padding:8px 14px 8px 36px; /* 左邊留給放大鏡圖示 */ }
 html.m header #loadBtn { flex:none; width:42px; padding:0; border-radius:999px; font-size:18px; }
 html.m header > #library, html.m header > #saveBtn, html.m header > #deleteBtn { display:none; }
 html.m #mLibBtn { display:block; flex:none; width:42px; padding:0; border-radius:999px; font-size:18px; background:var(--panel); }
@@ -123,7 +124,16 @@ html.m #dictPop, html.m #gramPop, html.m #furiEdit {
   border-radius:16px 16px 0 0; border-width:1px 0 0; z-index:6000;
   padding-bottom:calc(14px + env(safe-area-inset-bottom)); box-shadow:0 -10px 30px rgba(0,0,0,.55);
 }
-html.m #toast { top:auto; bottom:calc(76px + env(safe-area-inset-bottom)); max-width:92vw; z-index:7000; }
+html.m #toast { top:auto; bottom:calc(76px + env(safe-area-inset-bottom)); width:max-content; max-width:92vw; padding:8px 14px; font-size:14px; z-index:7000; }
+html.m body.m-fs #toast { top:calc(64px + env(safe-area-inset-top)); bottom:auto; }   /* 全螢幕時放上面，不要蓋住字幕和按鈕 */
+html.m #playerHint { padding:0 16px; text-align:center; }
+
+/* AI 對時：說明收起來，按鈕和結果才看得到 */
+html.m #aialign .back { margin-bottom:0; }
+html.m #aialign details { margin:4px 0 8px; font-size:14px; }
+html.m #aialign summary { color:var(--accent2); padding:6px 0; cursor:pointer; }
+html.m #aaStart, html.m #aaCancel, html.m #aaApply { min-height:44px; }
+html.m #aaStatus { flex-basis:100%; }
 
 /* ---- 聽寫方塊大一點好點 ---- */
 html.m .slot, html.m .block { font-size:1.25em; min-height:46px; padding:6px 10px; }

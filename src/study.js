@@ -3,7 +3,7 @@ import {
   tokenizeAsync, repaintLyrics, setOffset, showTab, setInfo, dictActive, $, store,
   confirmAsk, App, player, playerReady, videoId, lines, offset, syncing,
   dict, speed, singMode, mode, webview, pageState, lyricSig, tokenizer,
-  tokenCache, info, ccZh,
+  tokenCache, info, ccZh, videoDuration, remapDictKeys,
 } from './app.js';
 // 學習功能：查字典、單字本（間隔重複）、段落重複與速度、跟唱模式、學習紀錄。
 // 這個檔案在 app.js 之後載入，直接使用 app.js 裡的變數和函式。
@@ -22,7 +22,7 @@ export const blurSoon = (e) => { if (e && e.target && e.target.blur) e.target.bl
   // YouTube 換影片時會把速度重設成 1：播放中（tick 有在跑）時每 0.7 秒檢查一次，拉回選好的速度
   let rateAt = 0;
   const fixRate = () => {
-    const r = wantRate();
+    const r = App.recording ? 1 : wantRate();   // 本機對時錄音要照原速
     if (mode === 'page') { if (webview && pageState.rate && Math.abs(pageState.rate - r) > 0.01) setRate(r); }
     else if (playerReady && player.getPlaybackRate && player.getPlayerState && player.getPlayerState() === 1
       && Math.abs(player.getPlaybackRate() - r) > 0.01) setRate(r);
@@ -47,7 +47,12 @@ export function abShow() {
   $('#abA').classList.toggle('on', !!ab);
   $('#abB').classList.toggle('on', !!ab && ab.b !== null);
 }
-export function abStart(a, b) { ab = { a: Math.max(0, a), b }; abVid = videoId; abSeekAt = performance.now(); seek(ab.a); abShow(); }
+export function abStart(a, b) {
+  // 終點在影片結尾之後（例如重複最後一行）：會先播完、停住或換下一首，永遠不會重複。改成結尾前一點點
+  const d = videoDuration();
+  if (d && b > d - 0.6 && d - 0.6 > a) b = d - 0.6;
+  ab = { a: Math.max(0, a), b }; abVid = videoId; abSeekAt = performance.now(); seek(ab.a); abShow();
+}
 $('#abA').onclick = (e) => { blurSoon(e); if (!videoId) return; ab = { a: now(), b: null }; abVid = videoId; abShow(); };
 $('#abB').onclick = (e) => {
   blurSoon(e); if (!videoId) return;
@@ -59,8 +64,8 @@ $('#abB').onclick = (e) => {
 $('#abLine').onclick = (e) => {
   blurSoon(e);
   if (!videoId || !lines.length || lines[0].time === null) return;
-  const i = LRC.indexAt(lines, now() - offset);
-  if (i < 0) return;
+  // 加 0.3 秒：剛按「下一行」時會停在那行開始前一點點，要算那一行；還在前奏就重複第一行
+  const i = Math.max(0, LRC.indexAt(lines, now() - offset + 0.3));
   const next = lines.slice(i + 1).find(l => l.time !== null && l.time > lines[i].time);
   abStart(lines[i].time + offset - 0.2, (next ? next.time : lines[i].time + 8) + offset);
 };
@@ -68,6 +73,7 @@ $('#abOff').onclick = (e) => { blurSoon(e); ab = null; abShow(); };
 
 // 每個畫面更新都會由 app.js 的 tick() 發出 'tick' 事件
 export function studyTick() {
+  if (App.recording) return;   // 本機對時錄音中：AB 重複、播一段就停都先不管
   if (ab && abVid !== videoId) { ab = null; abShow(); }
   if (playStop !== null && performance.now() - playStopAt >= 700) {
     const t = now();
@@ -263,6 +269,17 @@ export function openDict(w, ctx, x, y) {
   $('#dpAi').hidden = true;
   lookupAll(w, show).then((res) => { show(res); aiCheckDict(w); });   // 先顯示字典，英文解釋的中文翻譯好了再補上，最後 AI 校驗
   App.emit('dictOpen', w);
+}
+// 視窗打開後內容才變多（字典結果、AI 校驗）：下緣超出畫面就往上移，不然「加入單字本」那排按鈕會按不到。文法解說也一樣。
+{
+  const keepIn = (pop) => {
+    if (pop.hidden) return;
+    const r = pop.getBoundingClientRect();
+    if (r.bottom > innerHeight - 8) pop.style.top = Math.max(8, innerHeight - 8 - r.height) + 'px';
+  };
+  const pops = [$('#dictPop'), $('#gramPop')], ro = new ResizeObserver(() => pops.forEach(keepIn));
+  for (const pop of pops) ro.observe(pop);
+  window.addEventListener('resize', () => pops.forEach(keepIn));
 }
 export function closeDict() {
   if (popCtx && popCtx.aiAbort) popCtx.aiAbort.abort();   // 視窗關了：AI 校驗不用再跑（不再計費）
@@ -998,6 +1015,8 @@ export async function translateAll() {
     if (!transBusyNow()) { transProg = ''; setTransBtn(); }
     transFor = null; checkTrans(); return;
   }
+  // 翻到一半換了歌詞、或又按了一次「改用 Google 翻譯」：剛才因為還在翻而沒開始的，現在補翻
+  if ((src !== lines || gen !== transGen) && transOn && !aiJobs.has(vid) && (transSrc() || {}).type === 'google') return translateAll();
   transProg = failed && still() ? '部分沒翻成功' : '';
   setTransBtn();
   if (src === lines) paintTrans();
@@ -1043,7 +1062,11 @@ export function checkTrans() {
     if (!transOn) return;
     const sig = videoId + '|' + lines.length + '|' + (lines[0] ? lines[0].text : '');
     if (sig !== transFor) { transFor = sig; autoTranslate(); }
-    else paintTrans();
+    else {
+      paintTrans();
+      // 只改了中間幾行（行數、第一行都沒變）：Google 翻譯只補沒翻過的行
+      if (!aiJobs.has(videoId)) translateAll();
+    }
   }, 0);
 }
 App.on('videoChange', checkTrans);
@@ -1090,6 +1113,8 @@ export function showSrc() {
 export function setTranslation(map, src) {
   if (!videoId) return;
   transGen++;
+  const job = aiJobs.get(videoId);
+  if (job) job.other = true;   // AI 還在翻時選了別的翻譯：AI 翻好只存起來，不要蓋掉
   store.set(transKey(), map); store.set(srcKey(), src);
   showSrc(); renderCands(); paintTrans();
   if (src.type === 'google') translateAll();
@@ -1208,7 +1233,8 @@ export async function autoTranslate() {
   if (cz && !(s && s.user)) { setTranslation(cz.map, cz.src); return; }
   const ai = store.get('zhai:' + videoId, null);
   if (!s && ai && ai.map && !lyricTexts().some(t => t.trim() && norm2(t) && !(t.trim() in ai.map))) { setTranslation(ai.map, ai.src); return; }
-  if (aiReady() && !aiFailed[videoId]) { translateAI(false); return; }
+  // 自己選了 Google 的歌，下次打開也不要自動改用（付費的）AI
+  if (!(s && s.user) && aiReady() && !aiFailed[videoId]) { translateAI(false); return; }
   if (!s) setTranslation({}, { type: 'google', label: 'Google 翻譯（機器翻譯，僅供參考）' });
   else translateAll();
 }
@@ -1235,12 +1261,15 @@ export const AUTO_NOTE = {
 // 大約的匯率，只用來顯示（主程式的 /ai/config 會給 usdTwd）
 export const usdTwd = () => (aiCfg && aiCfg.usdTwd) || 32;
 
+let aiCfgErr = '';   // 最近一次存設定失敗的原因（例如 ai.json 被防毒軟體鎖住）；成功就是 ''
 export async function aiConfig(body) {
   if (aiCfg && !body) return aiCfg;
+  aiCfgErr = '';
   try {
     const r = await fetch('/ai/config', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App': 'lyrics-player' }, body: JSON.stringify(body || {}) });
-    if (r.ok) { const j = await r.json(); if (j.models) aiCfg = j; }
-  } catch { /* 舊版主程式沒有這個功能 */ }
+    if (r.ok) { const j = await r.json(); if (j.models) aiCfg = j; else aiCfgErr = j.error || '讀不懂程式的回應'; }
+    else aiCfgErr = 'HTTP ' + r.status;
+  } catch (err) { aiCfgErr = err.message; /* 舊版主程式沒有這個功能 */ }
   paintAiSettings();
   return aiCfg;
 }
@@ -1303,7 +1332,7 @@ export function logSpend(r, kind = 'song') {
   if (r.usage.usd) m.usd += r.usage.usd;
   if (r.usage.free && kind === 'song') m.free++;
   store.set('aiSpend', s);
-  if (kind === 'song') { aiCfg = null; aiConfig(); }      // 重新讀主程式記下的實際用量，校正預估
+  if (kind === 'song') aiConfig({});      // 重新讀主程式記下的實際用量，校正預估（讀好前沿用舊設定，不然這時候開始翻的歌會以為沒有金鑰）
   return r.usage.usd != null ? `花了 ${fmtTWD(r.usage.usd)}${r.usage.free ? '，免費額度內不收費' : ''}` : '';
 }
 
@@ -1350,7 +1379,7 @@ export async function readJson(res) {
 export function translateAI(manual) {
   if (!videoId || !lines.length) return Promise.resolve(null);
   const cur = aiJobs.get(videoId);
-  if (cur) return cur.promise;   // 這首已經在翻：等同一個結果，不要再付一次錢
+  if (cur) { if (manual) cur.other = false; return cur.promise; }   // 這首已經在翻：等同一個結果，不要再付一次錢
   const job = { vid: videoId, ac: new AbortController() };
   aiJobs.set(job.vid, job);
   paintAiCancel();
@@ -1366,7 +1395,8 @@ async function runAI(job, manual) {
   if (!aiReady()) { toast('還沒設定 AI 金鑰：請到「設定」→「中文翻譯」填入。'); return null; }
   if (ac.signal.aborted || vid !== videoId) return null;
   const src = lines;
-  const texts = [...new Set(lyricTexts().map(t => t.trim()).filter(t => t && norm2(t)))];
+  const textsNow = () => [...new Set(lyricTexts().map(t => t.trim()).filter(t => t && norm2(t)))];
+  const texts = textsNow();
   if (!texts.length) return null;
   const prov = AI_NAME[aiCfg.provider];
   const usedCfg = aiCfgSig();
@@ -1391,16 +1421,22 @@ async function runAI(job, manual) {
   if (aiJobs.get(vid) === job) aiJobs.delete(vid);
   paintAiCancel();
   clearInterval(tick);
+  // 不能直接套用時，結果照樣另存一份、記花費（已經付過錢）
+  const keep = () => {
+    if (r.error || !Array.isArray(r.lines)) return null;
+    const map = {};
+    texts.forEach((t, i) => { if (r.lines[i]) map[t] = r.lines[i]; });
+    const aiSrc = { type: 'ai', label: `AI 翻譯（${AI_NAME[r.provider] || prov}${r.model ? ' ' + r.model : ''}，僅供參考）`, hit: Object.keys(map).length, total: texts.length };
+    store.set('zhai:' + vid, { map, src: aiSrc });
+    logSpend(r);
+    return { map, aiSrc };
+  };
   if (vid !== videoId) {
-    // 翻好時已經換歌了：結果照樣存給原本那首（已經付過錢），下次播那首直接用；再替現在這首重新檢查
-    if (!r.error && Array.isArray(r.lines)) {
-      const map = {};
-      texts.forEach((t, i) => { if (r.lines[i]) map[t] = r.lines[i]; });
-      const aiSrc = { type: 'ai', label: `AI 翻譯（${AI_NAME[r.provider] || prov}${r.model ? ' ' + r.model : ''}，僅供參考）`, hit: Object.keys(map).length, total: texts.length };
-      store.set('zhai:' + vid, { map, src: aiSrc });
+    // 翻好時已經換歌了：結果照樣存給原本那首，下次播那首直接用；再替現在這首重新檢查
+    const k = keep();
+    if (k) {
       const oldSrc = store.get('zhsrc:' + vid, null);
-      if (!oldSrc || oldSrc.type === 'ai' || oldSrc.type === 'google') { store.set('zh:' + vid, map); store.set('zhsrc:' + vid, aiSrc); }
-      logSpend(r);
+      if (!job.other && (!oldSrc || oldSrc.type === 'ai' || oldSrc.type === 'google')) { store.set('zh:' + vid, k.map); store.set('zhsrc:' + vid, k.aiSrc); }
     }
     if (!transBusyNow()) { transProg = ''; setTransBtn(); }
     transFor = null; checkTrans();
@@ -1408,7 +1444,17 @@ async function runAI(job, manual) {
   }
   transProg = '';
   if (r.cancelled) { setTransBtn(); paintTrans(); $('#trStatus').textContent = 'AI 翻譯已取消。'; return null; }
-  if (src !== lines) { setTransBtn(); transFor = null; checkTrans(); return null; }
+  if (job.other) {   // 等的時候已經選了別的翻譯：不要蓋掉
+    const k = keep();
+    setTransBtn(); paintTrans();
+    if (manual) $('#trStatus').textContent = k ? 'AI 翻譯完成，但你已經改選別的翻譯，所以沒有套用。' : 'AI 翻譯失敗：' + r.error;
+    return null;
+  }
+  // 歌詞真的換了才重翻；只是重新載入同一首、改了時間（文字都一樣）就照樣套用，不要再付一次錢
+  if (src !== lines && textsNow().some(t => !texts.includes(t))) {
+    keep();
+    setTransBtn(); transFor = null; checkTrans(); return null;
+  }
   if (r.error) {
     // 翻譯途中到設定換了服務或模型：直接用新選的再翻一次
     if (aiCfgSig() !== usedCfg) {
@@ -1470,6 +1516,7 @@ export async function saveKey() {
   if (!v) { $('#aiTestState').textContent = '請先貼上金鑰。'; return; }
   if (!await needCfg()) return;
   await aiConfig({ [aiCfg.provider + 'Key']: v });
+  if (aiCfgErr) { $('#aiTestState').className = 'bad'; $('#aiTestState').textContent = '✗ 金鑰沒有存進去：' + aiCfgErr; return; }
   $('#aiKey').value = '';
   Object.keys(aiFailed).forEach(k => delete aiFailed[k]);
   transFor = null;          // 目前這首如果還在用 Google 翻譯，改用 AI 重翻
@@ -1483,6 +1530,7 @@ $('#aiKeyDel').onclick = async () => {
   if (!await needCfg()) return;
   if (!await confirmAsk(`刪除已儲存的 ${AI_NAME[aiCfg.provider]} 金鑰？刪掉後要重新貼上才能用 AI 翻譯。`, '刪除')) return;
   await aiConfig({ [aiCfg.provider + 'Key']: '' });
+  if (aiCfgErr) { $('#aiTestState').className = 'bad'; $('#aiTestState').textContent = '✗ 金鑰沒有刪掉：' + aiCfgErr; return; }
   $('#aiTestState').className = 'muted';
   $('#aiTestState').textContent = '已刪除這個服務的金鑰。';
 };
@@ -1520,6 +1568,7 @@ $('#trFind').onclick = (e) => { blurSoon(e); findWeb(); };
 export function clearTranslation() {
   if (!videoId) return;
   store.set(srcKey(), null); store.set(transKey(), {});
+  { const job = aiJobs.get(videoId); if (job) job.other = false; }
   showSrc(); renderCands(); paintTrans();
   $('#trStatus').textContent = '已取消套用這篇翻譯' + (transOn ? '，改回自動選的翻譯。' : '。');
   transGen++;
@@ -1706,8 +1755,10 @@ $('#syncClose').onclick = hideSync;
 $('#syncUndo').onclick = () => {
   if (!syncUndo) return;
   // 存的是對時當下每一行的複本：之後逐行調整過（會直接改 lines 裡的時間）也能改回來
-  if (syncUndo.vid === videoId) setLines(syncUndo.lines.map(l => ({ ...l })));
+  const cur = lines;
+  if (syncUndo.vid === videoId) { setLines(syncUndo.lines.map(l => ({ ...l }))); remapDictKeys(cur, lines); }
   setOffset(syncUndo.offset);
+  App.markDirty();   // 對時後可能已經存過：復原也要算修改，換歌時才會存
   syncUndo = null;
   showSync('已復原成原本的時間。');
 };

@@ -29,11 +29,12 @@
   }
   function decodeHtml(r) {
     const head = new TextDecoder('latin1').decode(r.buf.subarray(0, 4000));
-    const cs = ((r.type.match(/charset=([\w-]+)/i) || head.match(/<meta[^>]+charset=["']?([\w-]+)/i) || [])[1]) || 'utf-8';
+    const cs = ((r.type.match(/charset=["']?([\w-]+)/i) || head.match(/<meta[^>]+charset=["']?([\w-]+)/i) || [])[1]) || 'utf-8';
     try { return new TextDecoder(cs.toLowerCase()).decode(r.buf); } catch { return new TextDecoder().decode(r.buf); }
   }
   // 跟桌面版 lib/web.js 一樣（改那邊時這裡也要改）
-  const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
+  const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'",
+    hellip: '…', middot: '·', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', ndash: '–', mdash: '—' };
   const unent = (s) => String(s || '').replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (m, e) => {
     if (e[0] === '#') {
       const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
@@ -44,7 +45,8 @@
   });
   // 這些正則都寫成「不會回頭重掃」的樣子（[^<>]、[^<]），網頁裡有一堆沒關的 < 或標籤時才不會讓手機卡住
   function stripTagBlocks(html, tagNames) {
-    let s = String(html || '');
+    let s = String(html || '')
+      .replace(/<!--(?:-?>|[\s\S]*?(?:-->|$))|<(script|style|noscript)\b[^<>]*>[\s\S]*?(?:<\/\1\b[^<>]*>|$)/gi, '\n');
     const re = new RegExp(`<(${tagNames.join('|')})\\b[^<>]*>(?:(?!<\\1\\b)[\\s\\S])*?<\\/\\1>`, 'gi');
     for (let i = 0; i < 6; i++) {
       const next = s.replace(re, '\n');
@@ -61,7 +63,7 @@
     const title = unent(((html.match(/<title\b[^<>]*>([^<]*)<\/title>/i) || [])[1] || '').trim());
     const cleaned = stripTagBlocks(html, ['script', 'style', 'noscript', 'svg', 'head', 'title', 'nav', 'footer'])
       .replace(/<(rt|rp)\b[^<>]*>(?:[^<]|<(?!\/?(?:rt|rp)\b))*?<\/\1>/gi, '')
-      .replace(/<br\s*\/?>|<\/?(p|div|li|h\d|tr|td|section|article|blockquote|pre)\b[^<>]*>/gi, '\n')
+      .replace(/<br\b[^<>]*>|<\/?(p|div|li|h\d|tr|td|section|article|blockquote|pre)\b[^<>]*>/gi, '\n')
       .replace(/<[^<>]*>/g, '')
       .replace(/</g, ' ');
     const lines = unent(cleaned).split(/\r?\n/).map(l => l.replace(/[ \t\u00a0]+/g, ' ').trim()).filter(Boolean);
@@ -69,13 +71,14 @@
   }
   const b64utf8 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0)));
 
+  const NOT_LYRICS = /^https?:\/\/(?:[^/?#]+\.)?(?:(?:youtube|bing|duckduckgo|spotify|apple|facebook|instagram|twitter|x)\.com|youtu\.be)(?:[:/?#]|$)|^https?:\/\/[^/?#]*kkbox\.com\/.*\/song/i;
   // 搜尋網路上的翻譯文章：先用 Bing，沒結果再用 DuckDuckGo（跟桌面版一樣）
   async function webSearch(q) {
     const query = (q.get('q') || '').slice(0, 200);
     const out = [];
     const add = (url, title) => {
       if (!/^https?:\/\//.test(url) || out.some(o => o.url === url)) return;
-      if (/youtube\.com|youtu\.be|bing\.com|duckduckgo\.com|spotify|apple\.com|kkbox\.com\/.*\/song|facebook\.com|instagram|twitter\.com|x\.com\//i.test(url)) return;
+      if (NOT_LYRICS.test(url)) return;
       out.push({ url, title: unent(title.replace(/<[^>]+>/g, '')).trim() });
     };
     try {
@@ -138,7 +141,16 @@
   }
 
   // ---- AI：設定存在這個瀏覽器 ----
-  async function ai(path, body) {
+  // 等 AI 對時的時候不要讓螢幕自動關掉（關掉的話連線會斷）；不支援的瀏覽器就算了
+  async function keepAwake(run) {
+    let lock = null, done = false;
+    const get = async () => { try { const l = await navigator.wakeLock.request('screen'); if (done) l.release(); else lock = l; } catch { /* 不支援或電量太低 */ } };
+    const again = () => { if (document.visibilityState === 'visible') get(); };   // 切出去再回來時系統會自動放掉
+    get(); document.addEventListener('visibilitychange', again);
+    try { return await run(); }
+    finally { done = true; document.removeEventListener('visibilitychange', again); if (lock) lock.release().catch(() => {}); }
+  }
+  async function ai(path, body, signal) {
     const cfg = loadCfg();
     if (path === '/ai/config') {
       if (PROVIDERS.includes(body.provider)) cfg.provider = body.provider;
@@ -150,15 +162,18 @@
       }
       if (Object.keys(body).length) saveCfg(cfg);
     }
-    const r = await realFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, _cfg: cfg }) });
-    const j = await r.json().catch(() => ({ error: 'HTTP ' + r.status }));
+    const r = await realFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, _cfg: cfg }), signal });
+    const j = await r.json().catch((err) => {
+      if (signal && signal.aborted) throw err;   // 使用者按了取消
+      return { error: r.ok ? '連線中斷了（可能切到別的 App、關了螢幕或網路不穩），請再試一次' : 'HTTP ' + r.status };
+    });
     if (j && j._last) { const c = loadCfg(); c.last = { ...(c.last || {}), ...j._last }; saveCfg(c); delete j._last; }
     return jsonRes(j, r.ok ? 200 : r.status);
   }
 
   // 桌面版的「AI 從影片標題認歌名」（/ai/title）：雲端小幫手用的是 /ai/song（同一件事），把結果換成桌面版的格式
-  async function aiTitle(body) {
-    const j = await (await ai('/ai/song', { title: body.title || '', author: body.author || '' })).json().catch(() => ({}));
+  async function aiTitle(body, signal) {
+    const j = await (await ai('/ai/song', { title: body.title || '', author: body.author || '' }, signal)).json().catch(() => ({}));
     const s = j && j.song;
     if (!s || !s.track) return jsonRes({ error: (j && j.error) || 'AI 沒有認出歌名' });
     return jsonRes({ t: { track: s.track, artist: s.artist || '', trackAlt: s.altTracks || [], artistAlt: s.altArtists || [],
@@ -248,9 +263,9 @@
     if (path.startsWith('/ai/')) {
       let body = {};
       try { body = JSON.parse(init.body || '{}'); } catch {}
-      if (path === '/ai/title') return aiTitle(body);
-      if (path === '/ai/align') return jsonRes({ error: '網頁版還不能用 AI 對時，請用電腦版 Kikiuta。' });
-      return ai(path, body);
+      if (path === '/ai/title') return aiTitle(body, init.signal);
+      if (path === '/ai/align') return keepAwake(() => ai(path, body, init.signal));
+      return ai(path, body, init.signal);
     }
     return realFetch(input, init);
   };

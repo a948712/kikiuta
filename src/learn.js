@@ -1,4 +1,4 @@
-/* global LRC, Romaji */
+/* global LRC, Romaji, Furigana */
 import {
   $, store, App, videoId, lines, offset, now, seek, pause, play, tokenizer, tkReady, tokenizeAsync,
   repaintLyrics, dictActive, syncing, confirmAsk, furiFixes, dict, dictReveal, info,
@@ -288,6 +288,7 @@ App.on('tabChange', (n) => { if (n === 'plist') { if (!window.JLPT) needJlpt(); 
 let apOn = store.get('autoPause', false);
 let apLast = -2, apWait = null;   // apWait = 停在第幾行的結尾（等使用者繼續）
 let apSkip = -1;                   // 剛按繼續：這個邊界不要再停一次
+let apFrom = -1;                   // 按 R 重聽會從那行前面一點開始播：那行開頭（秒）以前的換行不要停
 function paintAp() {
   $('#autoPause').textContent = `每行暫停：${apOn ? '開' : '關'}`;
   $('#autoPause').classList.toggle('on', apOn);
@@ -305,7 +306,7 @@ function nextStart(i) {
   return n ? n.time : null;
 }
 App.on('tick', () => {
-  if (!apOn || !videoId || !hasTimes() || dictActive() || syncing || (ab && ab.b !== null)) { apLast = -2; return; }
+  if (!apOn || !videoId || !hasTimes() || dictActive() || syncing || App.recording || (ab && ab.b !== null)) { apLast = -2; return; }
   const playing = typeof App.isPlaying === 'function' && App.isPlaying();
   if (!playing) return;
   if (apWait !== null) { apWait = null; paintAp(); }   // 使用者自己按了播放
@@ -313,8 +314,10 @@ App.on('tick', () => {
   const i = LRC.indexAt(lines, t);
   if (i < 0) { apLast = i; return; }
   const ns = nextStart(i);
+  if (apSkip === i && ns !== null && t < ns - 0.5) apSkip = -1;   // 停下來之後自己點回這行重聽：唱完要再停
+  if (t < apFrom - 1) apFrom = -1;
   // 快唱到下一行（提早 0.12 秒，免得下一行的第一個音被播出來）就停；跳轉造成的換行不算
-  if (ns !== null && t >= ns - 0.12 && t < ns + 0.5 && apLast === i && apSkip !== i) {
+  if (ns !== null && t >= ns - 0.12 && t < ns + 0.5 && apLast === i && apSkip !== i && ns > apFrom) {
     pause(); apWait = i; apSkip = i; paintAp();
     return;
   }
@@ -324,7 +327,7 @@ function apContinue() { if (apWait === null) return; apWait = null; paintAp(); p
 function apReplay() {
   if (apWait === null || !lines[apWait]) return;
   const i = apWait;
-  apWait = null; apSkip = -1; apLast = i; paintAp();
+  apWait = null; apSkip = -1; apLast = i; apFrom = lines[i].time; paintAp();
   seek(Math.max(0, lines[i].time + offset - 0.2));
 }
 document.addEventListener('keydown', (e) => {
@@ -335,7 +338,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === ' ') { e.preventDefault(); apContinue(); }
   else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); apReplay(); }
 });
-App.on('videoChange', () => { apWait = null; apLast = -2; apSkip = -1; paintAp(); });
+App.on('videoChange', () => { apWait = null; apLast = -2; apSkip = -1; apFrom = -1; paintAp(); });
 paintAp();
 
 // ============ 3. 羅馬拼音 ============
@@ -353,19 +356,25 @@ App.romajiOf = (text) => {
   try {
     const toks = tokenizer.tokenize(text);
     if (!toks || !toks.length) return '';
-    const fix = (surf) => fixes[surf] || ROMA_FIXED[surf] || '';
+    const fix = (surf, t) => fixes[surf] || ROMA_FIXED[surf] || partFix(surf, t && t.reading, fixes);
     r = Romaji.fromTokens(mergeFixed(toks, fix), fix);
   } catch { return ''; }
   App.trimCache(roCache, 3000);
   roCache.set(text, r);
   return r;
 };
+// 改讀音是改漢字那一段（抱く 改的是「抱」）：詞裡有改過的段，就用改過的讀音接起來；沒有就回傳 ''
+function partFix(surf, reading, fixes) {
+  if (!reading || reading === '*') return '';
+  const segs = Furigana.align(surf, reading);
+  return segs.some(s => s.ruby && fixes[s.text]) ? segs.map(s => (s.ruby && fixes[s.text]) || s.ruby || s.text).join('') : '';
+}
 // 「二|人」這種被切開、合起來才是熟字訓（或使用者改過讀音）的詞：先併成一個詞再轉羅馬字
 function mergeFixed(toks, fix) {
   const out = [];
   for (let i = 0; i < toks.length; i++) {
     let hit = 0;
-    for (let len = 3; len >= 2 && !hit; len--) {
+    for (let len = 3; len >= 2 && !hit && !(i > 0 && toks[i - 1].pos_detail_1 === '数'); len--) {   // 「二十一人」不是「ひとり」
       if (i + len > toks.length) continue;
       if (fix(toks.slice(i, i + len).map(t => t.surface_form).join(''))) hit = len;
     }
@@ -411,6 +420,7 @@ App.on('dictLoad', hideExplain);
 App.on('videoChange', hideExplain);
 async function runExplain(force) {
   if (!dict) return;
+  App.stopAutoNext();                    // 剛答對、正要自動跳下一行：留在這行看講解
   if (!dict.done) dictReveal();          // 講解會說出答案：先把答案顯示出來
   const i = dict.idx, line = (lines[i] && lines[i].text) || '';
   if (!line) return;

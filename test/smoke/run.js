@@ -125,13 +125,80 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     await p.waitForTimeout(800);
     if (await p.$eval('#dictPop', e => e.hidden)) throw new Error('dict not shown');
   });
+  await step('小視窗：多行字幕不會被壓扁、字典的按鈕不會超出畫面', async () => {
+    const vp = p.viewportSize(); await p.setViewportSize({ width: 900, height: 600 }); await p.waitForTimeout(200);
+    const r = await p.evaluate(async () => {
+      const n = document.querySelector('#nowLine'), old = n.innerHTML; n.innerHTML = '君の声が聞こえる<br>'.repeat(4);
+      const clip = n.scrollHeight - n.clientHeight; n.innerHTML = old;
+      const pop = document.querySelector('#dictPop'), hid = pop.hidden, top = pop.style.top;
+      pop.hidden = false; pop.style.top = '500px'; await new Promise(f => setTimeout(f, 100));
+      window.dispatchEvent(new Event('resize'));
+      const over = pop.getBoundingClientRect().bottom - innerHeight; pop.hidden = hid; pop.style.top = top;
+      return { clip, over };
+    });
+    await p.setViewportSize(vp); await p.waitForTimeout(200);
+    if (r.clip > 1 || r.over > 0) throw new Error(JSON.stringify(r));
+  });
   await step('? 快捷鍵說明、對話框可用 Esc 關', async () => {
     // 點左邊欄的空白角落（不要點畫面正中間：那裡可能是影片，點了鍵盤焦點會跑進影片框）
     await p.click('#left', { position: { x: 4, y: 4 } }); await p.keyboard.press('Escape');
     await p.keyboard.type('?'); await p.waitForSelector('.askBox', { timeout: 1000 });
+    // Tab 不能把焦點帶到對話框後面的畫面
+    await p.keyboard.press('Tab'); await p.keyboard.press('Tab');
+    if (!await p.evaluate(() => !!document.activeElement.closest('.askBox'))) throw new Error('焦點跑到對話框外面');
     await p.keyboard.press('Escape'); await p.waitForTimeout(100);
     if (await p.$('.askBox')) throw new Error('still open');
   });
+  // 另開一個假裝是 Electron 的畫面（才有網頁模式），<webview> 用假的：剛放進畫面時呼叫會丟錯、載入中 executeJavaScript 不會回來
+  const ctxE = await b.newContext({ userAgent: 'Mozilla/5.0 Chrome/140.0 Electron/45.0.0 Safari/537.36' });
+  await ctxE.route(/^https:\/\/(www\.youtube\.com\/iframe_api|i\.ytimg\.com)/, r => r.request().url().includes('iframe_api')
+    ? r.fulfill({ contentType: 'text/javascript', body: FAKE_YT }) : r.fulfill({ status: 404, body: '' }));
+  await ctxE.addInitScript(() => {
+    const mk = document.createElement.bind(document);
+    document.createElement = (n, o) => {
+      const el = mk(n, o);
+      if (n !== 'webview') return el;
+      window.__wv = el; el.st = 'new'; el.title2 = '';
+      const need = () => { if (el.st === 'new') throw new Error('The WebView must be attached to the DOM'); };
+      el.executeJavaScript = (c) => { need(); return el.st === 'loading' ? new Promise(() => {}) : Promise.resolve(c.includes('ad-showing') ? { t: 42, paused: true, rate: 1, d: 180, ad: false } : undefined); };
+      el.getTitle = () => { need(); return el.title2; };
+      return el;
+    };
+  });
+  const pe = await ctxE.newPage();
+  pe.on('pageerror', e => errs.push('pageerror(網頁模式): ' + e.message));
+  await pe.goto('http://127.0.0.1:47615/'); await pe.waitForTimeout(1000);
+  const loadE = async (id) => { await pe.evaluate(async (v) => { (await import('/app.js')).loadVideo(v); }, id); await pe.waitForTimeout(100); };
+  await step('網頁模式：上一部還沒載入完就換歌，新的一部仍然讀得到時間；webview 還沒接好時可以切分頁', async () => {
+    await loadE('eeeeeeeeeee');
+    await pe.evaluate(() => { window.__yt.o.events.onError({ data: 150 }); });
+    const tab = await pe.evaluate(() => { document.querySelector('[data-tab="settings"]').click(); return window.App.currentTab; });
+    if (tab !== 'settings') throw new Error('tab ' + tab);
+    await pe.evaluate(() => { window.__wv.st = 'loading'; }); await pe.waitForTimeout(700);
+    await loadE('fffffffffff');
+    await pe.evaluate(() => { window.__yt.o.events.onError({ data: 150 }); window.__wv.st = 'ready'; }); await pe.waitForTimeout(2000);
+    const t = await pe.evaluate(() => import('/app.js').then(m => m.now()));
+    if (t !== 42) throw new Error('t ' + t);
+  });
+  await step('剛換歌、播放器還回報上一部的資料：不拿上一首的標題去找歌詞', async () => {
+    await pe.evaluate(() => { window.__yt.getVideoData = () => ({ video_id: window.__vd, title: window.__vd === 'ggggggggggg' ? '新的歌' : '上一首歌', author: 'x' }); window.__vd = 'fffffffffff'; });
+    await loadE('ggggggggggg'); await pe.waitForTimeout(200);
+    const get = () => pe.evaluate(() => import('/app.js').then(m => m.info.title || ''));
+    if (await get()) throw new Error('用了上一首的標題 ' + await get());
+    await pe.evaluate(() => { window.__vd = 'ggggggggggg'; }); await pe.waitForTimeout(800);
+    if (await get() !== '新的歌') throw new Error('沒有再試 ' + await get());
+  });
+  await step('播放清單：連續點兩首之後，點搜尋框仍然叫得出清單', async () => {
+    await pe.route('**/yt/playlist*', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ title: 'L', more: true, items: ['hhhhhhhhhhh', 'iiiiiiiiiii'].map(id => ({ id, title: id })) }) }));
+    await pe.fill('#url', 'https://music.youtube.com/playlist?list=PLabcdef'); await pe.click('#loadBtn'); await pe.waitForTimeout(300);
+    if (!/只讀到前 2 首/.test(await pe.textContent('#sStatus'))) throw new Error(await pe.textContent('#sStatus'));
+    for (const k of [0, 1]) {
+      await pe.click(`#sList li >> nth=${k}`); await pe.waitForTimeout(400);
+      await pe.click('#url');
+      if (!(await pe.isVisible('#searchPop'))) throw new Error('第 ' + (k + 1) + ' 首之後叫不出清單');
+    }
+  });
+  await ctxE.close();
   await step('聽寫分頁', async () => {
     await p.click('[data-tab="study"]'); await p.click('.subtab[data-tab="dict"]'); await p.waitForTimeout(300);
     const n = await p.$$eval('#dPool button', l => l.length); if (!n) throw new Error('no blocks');
@@ -333,8 +400,61 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     await p.evaluate(() => import('/app.js').then(m => { m.player.t = 5.6 + m.offset; }));
     await p.waitForTimeout(200);
     if (await st() !== 1) throw new Error('paused again at the same line');
+    // 停下來後點回同一行重聽：唱完要再停；按 R 重聽：不要在這行開始前就停
+    const at = async (t) => { await p.evaluate((t) => import('/app.js').then(m => { m.player.t = t + m.offset; }), t); await p.waitForTimeout(200); };
+    await p.evaluate(() => import('/app.js').then(m => m.seek(1.2 + m.offset))); await p.waitForTimeout(200);
+    await at(4.95); if (await st() !== 2) throw new Error('not paused, first replay');
+    await p.click('#lyrics li:nth-child(1) .t'); await p.waitForTimeout(200); await at(3); await at(4.95);
+    if (await st() !== 2) throw new Error('not paused after clicking the line again');
+    await p.click('#left', { position: { x: 4, y: 4 } });
+    await p.keyboard.press('r'); await p.waitForTimeout(200);
+    if (await st() !== 1) throw new Error('R did not replay');
     await p.evaluate(() => import('/app.js').then(m => m.player._set(2)));
     await p.click('#autoPause');
+  });
+  await step('AB 重複很多次後，畫面更新次數不會越來越多', async () => {
+    const r = await p.evaluate(async () => {
+      const m = await import('/app.js'), st = await import('/study.js');
+      const w = (ms) => new Promise(res => setTimeout(res, ms));
+      let n = 0; const count = () => n++;
+      m.App.on('tick', count); m.play(); await w(200);
+      n = 0; await w(500); const before = n;
+      for (let i = 0; i < 4; i++) { st.abStart(1, 2); await w(650); m.player.t = 2.1; await w(60); }
+      n = 0; await w(500); const after = n;
+      document.querySelector('#abOff').click(); m.pause(); m.App.off('tick', count);
+      return { before, after };
+    });
+    if (r.after > r.before * 1.6) throw new Error(JSON.stringify(r));
+  });
+  await step('每行暫停：用滑鼠點過歌詞後，空白鍵是繼續播、不是跳回那一行', async () => {
+    await p.click('#autoPause'); await p.click('#lyrics li:nth-child(1) .t'); await p.waitForTimeout(150);
+    await p.evaluate(() => { window.__yt.t = 4.95 + (parseFloat(document.querySelector('#offsetVal').textContent) || 0); });
+    await p.waitForTimeout(200);
+    await p.keyboard.press(' '); await p.waitForTimeout(100);
+    const r = await p.evaluate(() => ({ t: window.__yt.t, st: window.__yt.st }));
+    await p.evaluate(() => window.__yt.pauseVideo()); await p.click('#autoPause');
+    if (r.t < 4.9 || r.st !== 1) throw new Error(JSON.stringify(r));
+  });
+  await step('打拍對時：按住空白鍵只算一次，一行都沒打就完成會保留歌詞', async () => {
+    const id = (t) => p.evaluate((x) => document.querySelector(x).click(), t);
+    const next = () => p.evaluate(() => import('/app.js').then(m => (m.syncing ? m.syncing.next : null)));
+    const n0 = await p.$$eval('#lyrics li', l => l.length);
+    await p.evaluate(() => import('/app.js').then(m => m.showTab('sync'))); await id('#syncStart');
+    await p.keyboard.down(' '); await p.keyboard.down(' '); await p.keyboard.up(' ');
+    if (await next() !== 1) throw new Error('next ' + await next());
+    await p.keyboard.press('Backspace'); await id('#syncDone'); await p.waitForTimeout(100);
+    if (await next() !== null || await p.$$eval('#lyrics li', l => l.length) !== n0) throw new Error('歌詞不見了');
+  });
+  await step('聽寫成績搬到新時間：重複的歌詞整段移動時不會互相蓋掉', async () => {
+    const r = await p.evaluate(() => import('/app.js').then((m) => {
+      const k = 'dict:' + m.videoId, old = m.store.get(k, null);
+      m.store.set(k, { '10.00|ラ': 'ok', '14.00|ラ': 'shown' });
+      m.remapDictKeys([{ time: 10, text: 'ラ' }, { time: 14, text: 'ラ' }], [{ time: 14, text: 'ラ' }, { time: 18, text: 'ラ' }]);
+      const out = m.store.get(k, {});
+      if (old) m.store.set(k, old); else m.store.remove(k);
+      return out;
+    }));
+    if (Object.keys(r).length !== 2 || r['14.00|ラ'] !== 'ok' || r['18.00|ラ'] !== 'shown') throw new Error(JSON.stringify(r));
   });
   await step('Lyricsfile：貼上套用、逐字時間接上演唱進度、匯出', async () => {
     const lf = [
@@ -487,6 +607,28 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     if (!pl.includes('一曲目') || !pl.includes('還沒存歌詞')) throw new Error(pl);
     await p.unroute('**/yt/playlist?*');
   });
+  await step('歌單遇到不能播的影片（已刪除、不能嵌入）自動跳下一首；最後一首不能播就結束', async () => {
+    const err = (d) => p.evaluate((x) => { window.__yt.stopVideo(); window.__yt.o.events.onError({ data: x }); }, d);
+    const cur = () => p.evaluate(() => import('/app.js').then(m => m.videoId));
+    await p.click('[data-tab="study"]'); await p.click('.subtab[data-tab="plist"]');
+    const shuf = await p.isChecked('#plShuffle'); if (shuf) await p.uncheck('#plShuffle');
+    await p.click('#plPlay'); await p.waitForTimeout(600);
+    const ab = await p.$('.askBtns button'); if (ab) { await ab.click(); await p.waitForTimeout(300); }
+    const first = await cur();
+    await err(100); await p.waitForTimeout(500);
+    if (await cur() !== first) throw new Error('太快跳走');
+    await p.waitForTimeout(1500);
+    const second = await cur();
+    if (second === first) throw new Error('沒有跳下一首');
+    if (!/不能播放.*自動跳到下一首/.test(await p.textContent('#toast'))) throw new Error(await p.textContent('#toast'));
+    // 播得出來的不跳
+    await err(100); await p.evaluate(() => window.__yt.playVideo()); await p.waitForTimeout(1900);
+    if (await cur() !== second) throw new Error('播得出來卻跳走');
+    for (let i = 0; i < 12 && !/歌單播完/.test(await p.textContent('#toast')); i++) { await err(100); await p.waitForTimeout(1900); }
+    if (!/歌單播完/.test(await p.textContent('#toast'))) throw new Error('最後沒有結束');
+    const last = await cur(); await err(100); await p.waitForTimeout(1800);
+    if (await cur() !== last) throw new Error('不在歌單裡也跳了');
+  });
   await step('AI 對時：先預覽新舊時間、套用、復原；貼上沒時間軸的歌詞會自動開始（假的 Gemini 回應）', async () => {
     await p.evaluate(() => import('/study.js').then(m => m.aiConfig({ provider: 'gemini', geminiKey: 'AIza-smoke-test' })));
     let body = null, n = 0;
@@ -549,6 +691,166 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     if (await p.evaluate(() => /失敗率/.test(document.body.innerHTML))) throw new Error('Gemini 警告還在');
     if (n !== 2) throw new Error('sent without key');
     await p.unroute('**/ai/align');
+  });
+  await step('AI 翻譯途中只改了歌詞時間：翻好的結果照用，不丟掉重翻；歌詞整份換掉時花費還是要記', async () => {
+    await p.click('[data-tab="view"]');
+    await p.selectOption('#library', 'aaaaaaaaaaa'); await p.waitForTimeout(400);
+    const askBtn = await p.$('.askBtns button'); if (askBtn) { await askBtn.click(); await p.waitForTimeout(300); }
+    let n = 0;
+    await p.route('**/ai/translate', async (r) => {
+      n++; const b = JSON.parse(r.request().postData());
+      await new Promise(ok => setTimeout(ok, 400));
+      await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ lines: b.lines.map(l => '譯' + l), hit: b.lines.length, total: b.lines.length, provider: 'gemini', model: 'gemini-3.8-flash', usage: { inTok: 10, outTok: 10, usd: 0.001, free: true } }) });
+    });
+    const r = await p.evaluate(async () => {
+      const app = await import('/app.js'), st = await import('/study.js');
+      await st.aiConfig({ provider: 'gemini', geminiKey: 'AIza-smoke-test' });
+      const id = app.videoId, keys = ['zh:', 'zhsrc:', 'zhai:'].map(k => k + id), old = keys.map(k => app.store.get(k, null));
+      const before = app.lines, spend0 = app.store.get('aiSpend', null);
+      const songs = () => ((st.spend().by.gemini || {}).songs || 0);
+      const wait = (ms) => new Promise(ok => setTimeout(ok, ms));
+      const s0 = songs();
+      const p1 = st.translateAI(true); await wait(150);
+      app.setLines(before.map(l => ({ ...l, time: l.time + 1 })));
+      const r1 = await p1;
+      const out = { got: !!r1, map: app.store.get('zh:' + id, {}), s1: songs() - s0 };
+      const p2 = st.translateAI(true); await wait(150);
+      app.setLines([{ time: 1, text: '別の歌' }]);
+      out.r2 = await p2; out.s2 = songs() - s0; out.map2 = app.store.get('zh:' + id, {});
+      app.setLines(before); await wait(100);
+      keys.forEach((k, i) => app.store.set(k, old[i])); app.store.set('aiSpend', spend0 || { by: {} });
+      await st.aiConfig({ geminiKey: '' });
+      return out;
+    });
+    await p.unroute('**/ai/translate');
+    if (!r.got || r.map['夢を見ていた'] !== '譯夢を見ていた' || r.s1 !== 1) throw new Error('retime ' + JSON.stringify(r));
+    if (r.r2 !== null || r.s2 !== 2 || r.map2['別の歌']) throw new Error('replaced ' + JSON.stringify(r));
+    if (n !== 2) throw new Error('asked ' + n + ' times');
+  });
+  await step('本機對時（lyric-align）：從頭播放並錄音、播完自動交給 lyric-align、結果換回影片時間再預覽（假的錄音來源和假的 lyric-align）', async () => {
+    await p.click('[data-tab="view"]');
+    await p.selectOption('#library', 'aaaaaaaaaaa'); await p.waitForTimeout(400);
+    const askBtn = await p.$('.askBtns button'); if (askBtn) { await askBtn.click(); await p.waitForTimeout(300); }
+    const st0 = await p.evaluate(() => import('/app.js').then(m => ({ t: m.lines.map(l => l.time), off: m.offset })));
+    // 假的錄音來源：440 Hz 的聲音＋一個畫面；假播放器的時間跟著真的時間走（播放中才走）
+    await p.evaluate(() => {
+      const y = window.__yt; let base = 50, at = 0;
+      y.seekTo = (t) => { base = t; at = performance.now(); };
+      y.getCurrentTime = () => (y.st === 1 ? base + (performance.now() - at) / 1000 : base);
+      const play0 = y.playVideo.bind(y), pause0 = y.pauseVideo.bind(y);
+      y.playVideo = () => { if (y.st !== 1) at = performance.now(); play0(); };
+      y.pauseVideo = () => { base = y.getCurrentTime(); pause0(); };
+      window.__armed = 0;
+      navigator.mediaDevices.getDisplayMedia = async (c) => {
+        window.__gdm = c;
+        const ac = new AudioContext(); const o = ac.createOscillator(); const d = ac.createMediaStreamDestination(); o.connect(d); o.start();
+        const cv = document.createElement('canvas'); cv.getContext('2d').fillRect(0, 0, 1, 1);
+        return new MediaStream([...d.stream.getAudioTracks(), ...cv.captureStream(1).getVideoTracks()]);
+      };
+    });
+    let armBody = null, startBody = null;
+    await p.route('**/la/arm', async (r) => { armBody = JSON.parse(r.request().postData()); await r.continue(); });
+    await p.route('**/la/start', async (r) => { startBody = JSON.parse(r.request().postData()); await r.continue(); });
+    await p.click('[data-tab="settings"]'); await p.click('#settings [data-goto="aialign"]'); await p.waitForTimeout(600);
+    if (!/找到 lyric-align 0\.4\.2/.test(await p.textContent('#laVer'))) throw new Error('check: ' + await p.textContent('#laVer'));
+    if (await p.isVisible('#laInstall')) throw new Error('install steps shown');
+    await p.selectOption('#laModel', 'small');
+    await p.click('#laStart'); await p.waitForTimeout(1500);
+    if (!armBody || armBody.target !== 'embed' || armBody.source !== 'app') throw new Error('arm ' + JSON.stringify(armBody));
+    const rec = await p.evaluate(() => ({ r: window.App.recording, st: window.__yt.st, t: window.__yt.getCurrentTime(), s: document.querySelector('#laStatus').textContent, stop: !document.querySelector('#laStop').hidden }));
+    if (!rec.r || rec.st !== 1 || rec.t > 3 || !rec.stop || !/錄音中 0:0\d \/ 3:20/.test(rec.s)) throw new Error('recording ' + JSON.stringify(rec));
+    await p.waitForTimeout(5000);
+    await p.evaluate(() => window.__yt._set(0));   // 播完
+    for (let i = 0; i < 40 && !(await p.isVisible('#aaResult')); i++) await p.waitForTimeout(250);
+    if (!(await p.isVisible('#aaResult'))) throw new Error('no result: ' + await p.textContent('#laStatus'));
+    if (await p.evaluate(() => window.App.recording)) throw new Error('still recording');
+    if (!startBody || startBody.model !== 'small' || startBody.mime !== 'audio/webm' || startBody.vad !== true || startBody.separate !== false || startBody.lines.join('|') !== '夢を見ていた|君の声' || startBody.audio.length < 2000)
+      throw new Error('start ' + JSON.stringify({ ...startBody, audio: startBody && startBody.audio.length }));
+    // 假 lyric-align：第 1 行在錄音的第 2 秒、第 2 行沒對到 → 影片時間大約也是 2 秒（誤差在 0.3 秒內）
+    const t0 = await p.evaluate(() => import('/app.js').then(m => m.lines[0].time));
+    const rows = await p.$$eval('#aaList li', ls => ls.map(l => [l.className, l.querySelector('.t').textContent, (l.querySelector('.tag') || {}).textContent || '']));
+    const sec = (x) => { const [m, s2] = x.split(':'); return +m * 60 + +s2; };
+    if (rows.length !== 2 || rows[0][0] !== 'ai' || Math.abs(sec(rows[0][1]) - 2) > 0.3 || rows[1][0] !== 'old') throw new Error('rows ' + JSON.stringify(rows) + ' off ' + st0.off);
+    if (!/相似度 80%/.test(rows[0][2])) throw new Error('tag ' + rows[0][2]);
+    if (!/lyric-align 對到 1／2 行/.test(await p.textContent('#aaResult'))) throw new Error('summary ' + await p.textContent('#aaResult'));
+    if (!/lyric-align 對時完成（模型 small/.test(await p.textContent('#aaStatus'))) throw new Error('status ' + await p.textContent('#aaStatus'));
+    if (t0 !== st0.t[0]) throw new Error('changed before apply');
+    await p.click('#aaApply'); await p.waitForTimeout(300);
+    const after = await p.evaluate(() => import('/app.js').then(m => m.lines.map(l => l.time)));
+    if (Math.abs(after[0] - 2) > 0.3) throw new Error('after ' + after);
+    await p.click('[data-tab="settings"]'); await p.click('#settings [data-goto="aialign"]'); await p.waitForTimeout(200);
+    await p.click('#aaUndo'); await p.waitForTimeout(300);
+    const back = await p.evaluate(() => import('/app.js').then(m => ({ t: m.lines.map(l => l.time), off: m.offset })));
+    if (JSON.stringify(back) !== JSON.stringify(st0)) throw new Error('undo ' + JSON.stringify(back));
+    // 錄音中按取消：不會送出，播放速度恢復
+    startBody = null;
+    await p.click('#laStart'); await p.waitForTimeout(800);
+    if (!(await p.evaluate(() => window.App.recording))) throw new Error('second rec not started');
+    await p.click('#laCancel'); await p.waitForTimeout(500);
+    if (await p.evaluate(() => window.App.recording) || startBody) throw new Error('cancel');
+    if (!/已取消錄音/.test(await p.textContent('#laStatus'))) throw new Error('cancel msg ' + await p.textContent('#laStatus'));
+    // 勾「先分離人聲」：錄音先轉成 WAV 再送（Demucs 讀 webm 要 ffmpeg）
+    await p.check('#laSep');
+    await p.click('#laStart'); await p.waitForTimeout(5800);
+    await p.evaluate(() => window.__yt._set(0));
+    for (let i = 0; i < 40 && !startBody; i++) await p.waitForTimeout(250);
+    if (!startBody || startBody.mime !== 'audio/wav' || startBody.separate !== true || !startBody.audio.startsWith('UklGR')) throw new Error('wav ' + JSON.stringify({ ...startBody, audio: startBody && startBody.audio.slice(0, 8) }));
+    const wav = Buffer.from(startBody.audio, 'base64');
+    if (wav.readUInt32LE(24) !== 44100 || wav.readUInt16LE(34) !== 16 || wav.length < 44100 * 2 * 5) throw new Error('wav header ' + wav.readUInt32LE(24) + ' ' + wav.length);
+    for (let i = 0; i < 40 && !(await p.isVisible('#aaResult')); i++) await p.waitForTimeout(250);
+    await p.click('#aaDiscard');
+    await p.uncheck('#laSep');
+    await p.unroute('**/la/arm'); await p.unroute('**/la/start');
+  });
+  await step('存檔：2 萬多個日文字（UTF-8 超過 64 KiB）也寫得進檔案', async () => {
+    const ok = await p.evaluate(async () => { const m = await import('/app.js'); m.store.set('zh:big', { a: '夢'.repeat(25000) }); return m.store.flush(); });
+    if (!ok || !(await dataAll())['zh:big']) throw new Error('not saved');
+    await p.evaluate(async () => { const m = await import('/app.js'); m.store.remove('zh:big'); await m.store.flush(); });
+  });
+  await step('同一首再點一次：改過的時間不會不見；剛換歌就存檔不會存到上一首的標題', async () => {
+    const r = await p.evaluate(async () => {
+      const m = await import('/app.js'), wait = (ms) => new Promise(r => setTimeout(r, ms));
+      const lib = m.store.get('library', {}), id = 'ddddddddddd';
+      lib[id] = { title: '第四首', lrc: '[00:01.00]夢', offset: 0, upd: 1, info: {} };
+      m.store.set('library', lib); m.openSaved(id); await wait(100);
+      const old = window.__yt.getVideoData;
+      window.__yt.getVideoData = () => ({ title: '上一首', video_id: 'aaaaaaaaaaa' });
+      m.setOffset(0.5); m.markDirty();
+      await m.pickVideo(id);
+      window.__yt.getVideoData = old;
+      const s = m.store.get('library', {})[id], off = m.offset;
+      const l2 = m.store.get('library', {}); delete l2[id]; m.store.set('library', l2); m.refreshLibrary();
+      return { title: s.title, saved: s.offset, off };
+    });
+    if (r.title !== '第四首' || r.saved !== 0.5 || r.off !== 0.5) throw new Error(JSON.stringify(r));
+  });
+  await step('AI 翻譯不重複付費：換歌再換回來、只改時間都只送一次；途中改選 Google 不會被蓋掉', async () => {
+    const c3 = await b.newContext(), p3 = await c3.newPage();
+    let n = 0;
+    await c3.route(/^https:/, r => r.fulfill({ status: 404, body: '' }));
+    const lib = { eeeeeeeeeee: { title: 'E', lrc: '[00:01.00]夢を見ていた\n[00:05.00]君の声', info: {} }, fffffffffff: { title: 'F', lrc: '[00:01.00]空の色', info: {} }, ggggggggggg: { title: 'G', lrc: '[00:01.00]走り出す', info: {} } };
+    await c3.route('**/data/all', r => r.fulfill({ json: { migrated: true, data: { trans: 'true', library: JSON.stringify(lib) } } }));
+    await c3.route('**/data/set', r => r.fulfill({ json: { ok: true } }));
+    await c3.route('**/ai/config', r => r.fulfill({ json: { provider: 'claude', models: { claude: ['m'], gemini: [], deepseek: [] }, prices: {}, auto: { claude: 'm' }, claude: { has: true, model: 'auto' }, gemini: {}, deepseek: {} } }));
+    await c3.route('**/ai/translate', async r => {
+      n++; const l = r.request().postDataJSON().lines;
+      await new Promise(f => setTimeout(f, 1500));
+      await r.fulfill({ json: { lines: l.map(x => 'AI' + x), provider: 'claude', model: 'm', usage: { inTok: 1, outTok: 1, usd: 0.01 } } }).catch(() => {});
+    });
+    await p3.goto('http://127.0.0.1:47615/'); await p3.waitForTimeout(700);
+    const open = (id) => p3.evaluate(v => import('/app.js').then(m => m.openSaved(v)), id);
+    const zh = () => p3.$$eval('#lyrics .zh', l => l.map(x => x.textContent).join('|'));
+    await open('eeeeeeeeeee'); await p3.waitForTimeout(400);
+    await open('fffffffffff'); await p3.waitForTimeout(300);
+    await open('eeeeeeeeeee'); await p3.waitForTimeout(300);
+    await p3.evaluate(() => import('/app.js').then(m => m.setLines(m.lines.map(l => ({ ...l, time: l.time + 0.1 })))));
+    await p3.waitForTimeout(3500);
+    if (n !== 2 || await zh() !== 'AI夢を見ていた|AI君の声') throw new Error(n + ' ' + await zh());
+    await open('ggggggggggg'); await p3.waitForTimeout(500);
+    await p3.evaluate(() => document.querySelector('#trGoogle').click());
+    await p3.waitForTimeout(2500);
+    if (n !== 3 || await zh() !== '中文翻譯') throw new Error('google ' + n + ' ' + await zh());
+    await c3.close();
   });
   await step('讀不到學習資料時：顯示警告、不會寫入（不會蓋掉檔案裡的資料）', async () => {
     const p2 = await ctx.newPage();

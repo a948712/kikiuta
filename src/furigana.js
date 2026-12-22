@@ -45,8 +45,10 @@
 
     for (let i = 0; i < rawTokens.length; i++) {
       // 嘗試合併相鄰 2~3 個剛好構成 FIXED 熟字訓的 token（例如「一」+「昨日」）
+      // 前面是數字就不合併：「二十一人」唸「にじゅういちにん」，不是「ひとり」
       let matched = null, skip = 0;
-      for (let len = 3; len >= 2; len--) {
+      const afterNum = i > 0 && rawTokens[i - 1].pos_detail_1 === '数';
+      for (let len = 3; len >= 2 && !afterNum; len--) {
         if (i + len > rawTokens.length) continue;
         const combined = rawTokens.slice(i, i + len).map(t => t.surface_form).join('');
         if (FIXED[combined]) { matched = { surface: combined, reading: FIXED[combined] }; skip = len - 1; break; }
@@ -64,6 +66,24 @@
     return out;
   }
 
-  const api = { align, annotate, toHira, toKata };
+  // kuromoji 遇到連續的表情符號（🎵🎵夢を…）會吃掉後面的字，位置也少算一格（它把一個表情符號當 1 個字，
+  // JS 字串算 2 個）：先把這些字切出來自己當一個詞，其他部分再交給它斷，最後重算位置。
+  // 斷詞出錯（例如奇怪的控制字元）時那一段原樣當一個詞，歌詞才不會整行變空白。
+  function tokenize(tk, text) {
+    const out = [];
+    let at = 1;
+    const add = (t) => { out.push({ ...t, word_position: at }); at += t.surface_form.length; };
+    const plain = (s, pos) => add({ surface_form: s, basic_form: '*', pos, pos_detail_1: '一般', conjugated_form: '*' });
+    for (const part of String(text || '').split(/([\ud800-\udfff]+)/)) {
+      if (!part) continue;
+      if (/^[\ud800-\udfff]/.test(part)) { plain(part, KANJI.test(part) ? '名詞' : '記号'); continue; }
+      let toks = null;
+      try { toks = tk.tokenize(part); } catch { /* 下面原樣當一個詞 */ }
+      if (toks && toks.length) toks.forEach(add); else plain(part, '記号');
+    }
+    return out;
+  }
+
+  const api = { align, annotate, tokenize, toHira, toKata };
   if (typeof module !== 'undefined') module.exports = api; else root.Furigana = api;
 })(this);

@@ -1,0 +1,106 @@
+// 手機網頁版（web/）：模擬 iPhone 與 Android，走一遍主要功能，外部網站全部用假資料。
+// 用法：先 node web/build.js，再 node test/smoke/mobile.js（要有 playwright）
+const { chromium, devices } = require('playwright');
+const fs = require('fs'), path = require('path');
+const { start } = require('./web-server');
+const FAKE_YT = fs.readFileSync(path.join(__dirname, 'run.js'), 'utf8').match(/const FAKE_YT = `([\s\S]*?)`;/)[1];
+const must = (v, msg) => { if (!v) throw new Error(msg); };
+(async () => {
+  const s = await start(), b = await chromium.launch();
+  let bad = 0;
+  for (const dev of ['iPhone 13', 'Pixel 7']) {
+    const c = await b.newContext({ ...devices[dev] });
+    await c.route(/^https:/, r => (r.request().url().includes('iframe_api') ? r.fulfill({ contentType: 'text/javascript', body: FAKE_YT }) : r.fulfill({ status: 404, body: '' })));
+    const p = await c.newPage();
+    p.on('pageerror', e => { bad++; console.log('✗', dev, '頁面錯誤', e.message); });
+    const step = async (name, fn) => { try { await fn(); console.log('✓', dev, name); } catch (e) { bad++; console.log('✗', dev, name, e.message.split('\n')[0]); } };
+    const wait = (ms) => p.waitForTimeout(ms);
+    const app = (fn, a) => p.evaluate(`(async()=>{const m=await import('/app.js');return (${fn})(m,${JSON.stringify(a)})})()`);
+    // 用手指點：被別的東西蓋住、點不到就會失敗
+    const tap = (sel) => p.tap(sel, { timeout: 4000 });
+    const times = () => app('m=>m.lines.map(l=>l.time)');
+    await p.goto(s.url); await wait(1500);
+    await step('載入影片、自動套用歌詞、振假名', async () => {
+      await p.fill('#url', 'https://youtu.be/aaaaaaaaaaa'); await tap('#loadBtn');
+      await p.waitForSelector('#lyrics li ruby', { timeout: 15000 });
+    });
+    await step('播放、上一行、下一行、重複、翻譯', async () => {
+      if (!await p.evaluate(() => window.__yt.getPlayerState() === 1)) await tap('#mPlay');
+      await wait(300); must(await p.evaluate(() => window.__yt.getPlayerState() === 1), '沒有播放');
+      const t0 = await app('m=>m.now()'); await tap('#mNext'); must(await app('m=>m.now()') > t0, '下一行沒動');
+      await tap('#mPrev'); await tap('#mRep'); await wait(400); must(await p.isVisible('#mRep.on'), '重複沒亮'); await tap('#mRep');
+      await tap('#mPlay'); await wait(200); must(await p.evaluate(() => window.__yt.getPlayerState() === 2), '沒有暫停');
+    });
+    await step('每個分頁都打得開、沒有超出畫面', async () => {
+      const over = (n) => p.evaluate((x) => { const w = document.documentElement.scrollWidth, r = document.querySelector('#right .panel.active'); if (w > innerWidth + 1) return x + ' 整頁 ' + w; if (r && r.scrollWidth > r.clientWidth + 1) return x + ' 分頁 ' + r.scrollWidth + '>' + r.clientWidth; return ''; }, n);
+      for (const t of ['view', 'find', 'study', 'settings']) { await tap(`.tab[data-tab=${t}]`); await wait(150); must(!await over(t), await over(t)); }
+      await tap('.tab[data-tab=study]');
+      for (const t of ['vocab', 'stats', 'plist', 'dict']) { await tap(`.subtab[data-tab=${t}]`); await wait(150); must(!await over(t), await over(t)); }
+      for (const t of ['edit', 'sync', 'aialign']) { await app('(m,t)=>m.showTab(t)', t); await wait(150); must(!await over(t), await over(t)); }
+    });
+    await step('聽寫方塊點得到', async () => {
+      await tap('.tab[data-tab=study]'); await tap('.subtab[data-tab=dict]'); await wait(400);
+      const n = await p.$$eval('#dPool button:not([disabled])', l => l.length); must(n, '沒有方塊');
+      await tap('#dPool button'); 
+    });
+    await step('長按歌詞查字典', async () => {
+      await tap('.tab[data-tab=view]'); await wait(200);
+      await p.evaluate(async () => {
+        const el = document.querySelector('#lyrics li:nth-child(2) ruby'), r = el.getBoundingClientRect();
+        const T = (n) => { const t = new Touch({ identifier: 1, target: el, clientX: r.x + 4, clientY: r.y + r.height - 6 }); el.dispatchEvent(new TouchEvent(n, { bubbles: true, cancelable: true, touches: n === 'touchend' ? [] : [t], changedTouches: [t] })); };
+        T('touchstart'); await new Promise(x => setTimeout(x, 800)); T('touchend');
+      });
+      await wait(700); must(await p.isVisible('#dictPop'), '字典沒開'); must(/夜|night/.test(await p.textContent('#dictPop')), '字典沒內容');
+      await p.keyboard.press('Escape'); await wait(150); if (await p.isVisible('#dictPop')) await tap('#dictPop .close, #dictPop button[title*="關"]');
+    });
+    await step('AI 對時：沒有金鑰會說明', async () => {
+      await tap('#mMore'); await tap('#aiAlignBtn'); await wait(500);
+      must(!await p.isVisible('#laBox'), '本機對時應該藏起來');
+      must(/Gemini/.test((await p.textContent('#aaCost')) + (await p.textContent('#aaStatus'))), '沒有說明');
+      const a = await p.$('.askBtns button'); if (a) { await a.tap(); await wait(200); }
+    });
+    await step('AI 對時：開始、取消（對 Gemini 的請求也停掉）', async () => {
+      await p.evaluate(() => import('/study.js').then(m => m.aiConfig({ provider: 'gemini', geminiKey: 'AIza-test' })));
+      s.mock.alignMs = 20000; const k = s.calls.length;
+      await app("m=>m.showTab('aialign')"); await tap('#aaStart');
+      for (let i = 0; i < 50 && !s.calls.slice(k).some(x => x.body && x.body.contents); i++) await wait(100);
+      must(await p.isVisible('#aaCancel'), '沒有取消鈕'); must(/畫面開著/.test(await p.textContent('#aaStatus')), await p.textContent('#aaStatus'));
+      await tap('#aaCancel'); await wait(600);
+      must(s.calls.slice(k).some(x => x.url === 'aborted'), 'Gemini 的請求沒停'); must(await p.isVisible('#aaStart'), '沒回到可以開始');
+      s.mock.alignMs = 300;
+    });
+    await step('AI 對時：預覽、套用、復原', async () => {
+      const t0 = await times();
+      await tap('#aaStart'); await p.waitForSelector('#aaApply', { state: 'visible', timeout: 8000 });
+      must(String(await times()) === String(t0), '還沒套用就改了');
+      await tap('#aaApply'); await wait(500); must(String(await times()) !== String(t0), '套用沒生效');
+      await app("m=>m.showTab('aialign')"); await tap('#aaUndo'); await wait(400); must(String(await times()) === String(t0), '復原沒生效');
+    });
+    await step('貼上沒有時間的歌詞：自動開始 AI 對時', async () => {
+      const k = s.calls.length;
+      await app("m=>m.showTab('edit')"); await p.fill('#edit textarea', '夢を見ていた\n君の声'); await tap('#edit button.primary'); await wait(300);
+      const a = await p.$('.askBtns button'); if (a) await a.tap();
+      await p.waitForSelector('#aaApply', { state: 'visible', timeout: 8000 });
+      must(s.calls.slice(k).some(x => x.body && x.body.contents && x.body.contents[0].parts[0].fileData), '沒有送出');
+      await tap('#aaApply'); await wait(400); must((await times())[1] === 6, String(await times()));
+    });
+    await step('中文翻譯', async () => { await tap('#mZh'); await wait(1200); must(/中文：/.test(await p.textContent('#lyrics')), '沒有中文'); });
+    await step('全螢幕：進入、控制列、離開；橫拿也可以', async () => {
+      await tap('#mFsBtn'); await wait(300); must(await p.isVisible('#mfsPlay'), '沒有控制列'); await tap('#mfsNext'); await tap('#mfsExit'); await wait(200);
+      const v = p.viewportSize(); await p.setViewportSize({ width: v.height, height: v.width }); await wait(300);
+      await tap('#mFsBtn'); await wait(200); await tap('#mfsExit'); await wait(200); await tap('.tab[data-tab=find]'); await p.setViewportSize(v); await wait(200);
+    });
+    await step('儲存、從歌曲清單打開；加入歌單、不能播自動跳下一首', async () => {
+      await tap('#mLibBtn'); await tap('#saveBtn'); await wait(900); const a = await p.$('.askBtns button'); if (a) { await a.tap(); await wait(300); }
+      const lib = await app("m=>m.store.get('library',{})"); must(lib.aaaaaaaaaaa, '沒有存到');
+      await app("m=>{const l=m.store.get('library',{});l.bbbbbbbbbbb={...l.aaaaaaaaaaa,title:'第二首'};m.store.set('library',l)}");
+      await tap('.tab[data-tab=study]'); await tap('.subtab[data-tab=plist]'); await tap('#plPlay'); await wait(900);
+      const first = await app('m=>m.videoId'); await p.evaluate(() => { window.__yt.stopVideo(); window.__yt.o.events.onError({ data: 150 }); }); await wait(2000);
+      must(await app('m=>m.videoId') !== first, '沒有跳下一首');
+    });
+    await c.close();
+  }
+  await b.close();
+  console.log(bad ? `${bad} 個問題` : 'mobile ok');
+  process.exit(bad ? 1 : 0);
+})();

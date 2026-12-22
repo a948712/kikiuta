@@ -30,7 +30,7 @@
 
   // 這份歌詞的日文程度（0～1）：有假名的行佔多少
   function jaRatio(text) {
-    const ls = String(text || '').replace(/\[[^\]]*\]/g, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const ls = String(text || '').replace(/\[[^\][]*\]/g, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     if (!ls.length) return 0;
     return ls.filter(l => KANA.test(l)).length / ls.length;
   }
@@ -38,7 +38,8 @@
   const unwrap = (s) => String(s || '').trim().replace(/^[【\[［（(「『]\s*|\s*[】\]］）)」』]$/g, '').trim();
   const wordCount = (s) => String(s || '').trim().split(/\s+/).filter(Boolean).length;
   // 看起來像羅馬拼音（kimi no na wa）而不是英文歌詞（I love you）：七成以上的詞符合日文音節
-  const ROMAJI_WORD = /^((ky|gy|sh|ch|ny|hy|by|py|my|ry|ts|[kgsztdnhbpmyrwjf])?[aiueoāīūēô]|n(?![aiueoy])|[kstpgdbcmz](?=[kstpgdbcmz]))+$/i;
+  // （tsu 只能有一種拆法，不然「tsutsutsu…」這種很長的詞，組合數會爆炸）
+  const ROMAJI_WORD = /^((ky|gy|sh|ch|ny|hy|by|py|my|ry|ts|[kgsztdnhbpmyrwjf])?[aiueoāīūēô]|n(?![aiueoy])|(?!ts[aiueoāīūēô])[kstpgdbcmz](?=[kstpgdbcmz]))+$/i;
   function isRomaji(s) {
     const ws = String(s || '').toLowerCase().replace(/[^a-zāīūēô\s'-]/g, ' ').split(/[\s'-]+/).filter(Boolean);
     if (ws.length < 2) return false;
@@ -48,6 +49,8 @@
   // 一行日文後面有沒有附帶別的語言 → { head, tail, strong }（strong：用【】包起來，幾乎一定是翻譯）
   function splitTail(text) {
     const t = String(text || '').trim();
+    // 超長的一行不是正常歌詞，不拆（下面的比對都要反覆檢查後半段，太長會讓畫面卡住）
+    if (t.length > 2000) return null;
     let m = t.match(/^(.*?\S)\s*[【［\[]([^】］\]]+)[】］\]]\s*$/);
     if (m && KANA.test(m[1]) && isForeign(m[2])) return { head: m[1].trim(), tail: m[2].trim(), strong: true, kind: 'br' };
     m = t.match(/^(.*?\S)\s*[（(]([^）)]+)[）)]\s*$/);
@@ -59,8 +62,6 @@
       }
     }
     // 用 /、｜、兩個以上空白、全形空白、一個空白隔開：從左邊找第一個「後面完全沒有假名」的切點
-    // 超長的一行不是正常歌詞，不找切點（每個切點都要重新檢查後半段，太長會讓畫面卡住）
-    if (t.length > 2000) return null;
     // 切點後面不能有假名：直接從最後一個假名之後開始找，前面的切點一定不成立
     let lastKana = -1;
     for (let i = t.length - 1; i >= 0; i--) if (KANA.test(t[i])) { lastKana = i; break; }
@@ -101,19 +102,28 @@
 
     // ② 日文的下一行是翻譯（時間相同或差不到 1 秒；沒時間軸的就看順序）
     const pairOf = lines.map(() => -1);
+    const sameT = (a, b) => a.time !== null && b.time !== null && Math.abs(b.time - a.time) < 0.05;
     for (let i = 1; i < lines.length; i++) {
-      const a = lines[i - 1], b = lines[i];
+      const b = lines[i];
+      // 日文、拼音、中文三行一組：上一行是另一種語言的翻譯時，跟它同一句日文
+      const p = pairOf[i - 1] >= 0 && langOf(lines[i - 1].text) !== langOf(b.text) ? pairOf[i - 1] : i - 1;
+      const a = lines[p];
       if (!KANA.test(a.text || '') || !isForeign(b.text)) continue;
       if (a.time !== null && b.time !== null && Math.abs(b.time - a.time) > 1) continue;
-      // 下一行是很短的純漢字（「永遠」「桜吹雪」）：多半是日文歌詞本身，不是翻譯
-      if (langOf(b.text) === 'zh' && core(b.text).length <= 3 && !zhStrict(b.text)) continue;
+      // 下一行是很短的純漢字（「永遠」「桜吹雪」）：多半是日文歌詞本身，不是翻譯（標同一個時間的還是翻譯）
+      if (langOf(b.text) === 'zh' && core(b.text).length <= 3 && !zhStrict(b.text) && !sameT(a, b)) continue;
       // 英文行：只有同一個時間點（翻譯標同一時間）或明顯是羅馬拼音才當成翻譯，避免刪掉正常的英文副歌
-      if (langOf(b.text) === 'latin' && !isRomaji(b.text) &&
-        !(a.time !== null && b.time !== null && Math.abs(b.time - a.time) < 0.05)) continue;
-      pairOf[i] = i - 1;
+      if (langOf(b.text) === 'latin' && !isRomaji(b.text) && !sameT(a, b)) continue;
+      pairOf[i] = p;
     }
-    const nPair = pairOf.filter(x => x >= 0).length;
+    const nPair = new Set(pairOf.filter(x => x >= 0)).size;   // 幾句日文有翻譯（三行一組的只算一次）
     const usePair = nPair >= Math.max(2, jaIdx.length * 0.3);
+    // 確定是「日文一行、翻譯一行」而且翻譯都標同一個時間：整行英文、整行漢字的歌詞（I love you、桜吹雪）下面的中文也是翻譯
+    if (usePair && new Set(pairOf.filter((x, i) => x >= 0 && sameT(lines[x], lines[i]))).size >= nPair * 0.8) {
+      for (let i = 1; i < lines.length; i++) {
+        if (pairOf[i] < 0 && pairOf[i - 1] < 0 && langOf(lines[i].text) === 'zh' && isForeign(lines[i - 1].text) && sameT(lines[i - 1], lines[i])) pairOf[i] = i - 1;
+      }
+    }
     if (!useTail && !usePair && !tails.some(t => t && t.strong)) return out;
 
     const zh = {};

@@ -40,7 +40,7 @@ export default {
     // 這能擋住「別的網站」從瀏覽器借用這裡（瀏覽器不讓網頁偽造這兩個標頭），也擋掉沒帶標頭的簡單機器人。
     // 注意：curl 或程式可以自己填這兩個標頭，所以這不是密碼；要防止被大量濫用，請在 Cloudflare 加
     // 「速率限制規則」（做法見 web/README.md）。畫面檔案（public/）不受影響。
-    const api = /^\/(lrclib\/(search|get)|jisho|zh|raw|ytm|ai\/(config|translate|dict|grammar|song|explain))$/.test(p);
+    const api = /^\/(lrclib\/(search|get)|jisho|zh|raw|ytm|ai\/(config|translate|dict|grammar|song|explain|align))$/.test(p);
     if (!api) return env.ASSETS ? withSecurity(await env.ASSETS.fetch(req)) : new Response('not found', { status: 404 });
     const site = req.headers.get('sec-fetch-site');
     const origin = req.headers.get('origin');
@@ -64,7 +64,9 @@ export default {
       let body;
       try { body = JSON.parse(new TextDecoder().decode(buf)); } catch { return json({ error: '請求格式錯誤' }, 400); }
       if (p === '/ytm') return await ytm(body || {});
-      return json(await aiRoute(p, body || {}));
+      if (p === '/ai/align') return slowJson((signal) => aiAlign(cleanCfg((body || {})._cfg), body || {}, signal), req.signal);
+      if (p === '/ai/config') return json(await aiRoute(p, body || {}));
+      return slowJson(() => aiRoute(p, body || {}), req.signal);   // 整首翻譯也可能超過一分鐘
     } catch (err) {
       return json({ error: err.message || String(err) });
     }
@@ -73,6 +75,27 @@ export default {
 
 function json(obj, status = 200) {
   return new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+}
+
+// 要等好幾分鐘的回應（AI 對時、整首翻譯）：手機瀏覽器（尤其 iPhone）一分鐘沒收到資料就會斷線，
+// 所以先開始回應、每 10 秒送一個空白（JSON 開頭的空白不影響解析），結果好了再送出。手機取消或斷線時，對 AI 的請求也一起停掉
+function slowJson(run, reqSignal, beat = 10000) {
+  const ac = new AbortController(), enc = new TextEncoder();
+  if (reqSignal) reqSignal.addEventListener('abort', () => ac.abort());
+  let timer;
+  const body = new ReadableStream({
+    async start(ctl) {
+      const send = (t) => { try { ctl.enqueue(enc.encode(t)); } catch { /* 已經斷線 */ } };
+      send(' ');
+      timer = setInterval(() => send(' '), beat);
+      run(ac.signal).catch(err => ({ error: err.message || String(err) })).then((r) => {
+        clearInterval(timer); send(JSON.stringify(r));
+        try { ctl.close(); } catch { /* 已經斷線 */ }
+      });
+    },
+    cancel() { clearInterval(timer); ac.abort(); },
+  });
+  return new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 }
 
 // 原樣轉送（不解析，省 CPU）
@@ -330,24 +353,38 @@ async function claudeChat(c, system, user, opt = {}) {
 }
 
 // ---- Gemini（REST，有免費額度） ----
-async function geminiCall(key, url, body) {
+// 等太久沒回應：對方可能已經在算、照樣收錢，不要重送或換模型（跟桌面版一樣）
+const slowError = (name) => aiError(`${name} 太久沒有回應，請稍後再試或換別的模型`, 'fatal');
+async function geminiCall(key, url, body, signal, ms = 5 * 60 * 1000) {
   let r;
   try {
     r = await fetch(url, {
       method: body ? 'POST' : 'GET',
       headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(5 * 60 * 1000),
+      signal: signal ? AbortSignal.any([AbortSignal.timeout(ms), signal]) : AbortSignal.timeout(ms),
     });
-  } catch (err) { throw aiError('連不到 Gemini：' + err.message, 'busy'); }
-  const j = await r.json().catch(() => ({}));
+  } catch (err) {
+    if (signal && signal.aborted) throw aiError('已取消', 'fatal');
+    if (body && err.name === 'TimeoutError') throw slowError('Gemini');
+    throw aiError('連不到 Gemini：' + err.message, 'busy');
+  }
+  let j;
+  try { j = await r.json(); } catch (err) {
+    if (signal && signal.aborted) throw aiError('已取消', 'fatal');
+    if (body && err.name === 'TimeoutError') throw slowError('Gemini');
+    if (r.ok) throw aiError('和 Gemini 的連線中斷了，請稍後再試', 'busy');
+    j = {};
+  }
   if (!r.ok) {
     const msg = (j.error && j.error.message) || `HTTP ${r.status}`;
     if (r.status === 400 && /API key/i.test(msg)) throw aiError('Gemini 金鑰不正確', 'fatal');
     if (r.status === 429) throw aiError('Gemini 免費額度暫時用完了，請等一下再試（或明天再試）', 'skip');
     if (r.status === 404) throw aiError('Gemini 沒有這個模型：' + msg, 'skip');
     if (r.status >= 500 || /high demand|overloaded/i.test(msg)) throw aiError('Gemini 現在太多人用（伺服器忙碌），請稍後再試', 'busy');
-    throw aiError('Gemini：' + msg, 'fatal');
+    const e = aiError('Gemini：' + msg, 'fatal');
+    e.httpStatus = r.status;
+    throw e;
   }
   return j;
 }
@@ -367,6 +404,7 @@ async function geminiState(key) {
   }
   return st;
 }
+const geminiVer = (n) => parseFloat((String(n).match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
 async function geminiModels(key) {
   const st = await geminiState(key);
   if (st.list) return st.list;
@@ -376,8 +414,7 @@ async function geminiModels(key) {
     names = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
       .map(m => (m.name || '').replace(/^models\//, '')).filter(n => /^gemini-[\d.]+-flash(-lite)?$/.test(n));
   } catch (err) { if (err.kind === 'fatal') throw err; return KNOWN_MODELS.gemini; }
-  const ver = (n) => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
-  const rank = (n) => (/-lite$/.test(n) ? 100 : 0) - ver(n);
+  const rank = (n) => (/-lite$/.test(n) ? 100 : 0) - geminiVer(n);
   names = names.filter(n => !GEMINI_GONE.has(n));
   if (!names.length) names = [...KNOWN_MODELS.gemini];
   return (st.list = [...new Set(names)].sort((a, b) => rank(a) - rank(b)));
@@ -387,17 +424,23 @@ async function geminiChat(c, system, user, opt = {}) {
   const st = await geminiState(c.geminiKey);
   let list = pick === 'auto' ? (await geminiModels(c.geminiKey)).slice(0, 4) : [pick];
   if (pick === 'auto' && st.good) list = [st.good, ...list.filter(m => m !== st.good)];
-  const body = {
+  // 少思考（快、便宜）；有些模型不收這個設定（400），拿掉再送一次（跟桌面版一樣）
+  const mkBody = (think, model) => ({
     systemInstruction: { parts: [{ text: system }] },
     contents: [{ role: 'user', parts: [{ text: user }] }],
-    generationConfig: { temperature: 0.4, maxOutputTokens: 32000 },
-  };
+    generationConfig: { temperature: 0.4, maxOutputTokens: 32000,
+      ...(think ? { thinkingConfig: geminiVer(model) >= 3 ? { thinkingLevel: 'minimal' } : { thinkingBudget: 0 } } : {}) },
+  });
   try {
     return await tryModels(list, async (model) => {
-      const j = await geminiCall(c.geminiKey, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, body);
+      const ep = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      let j;
+      try { j = await geminiCall(c.geminiKey, ep, mkBody(true, model)); }
+      catch (e) { if (e.httpStatus !== 400) throw e; j = await geminiCall(c.geminiKey, ep, mkBody(false, model)); }
       const cand = (j.candidates || [])[0];
       if (!cand) throw aiError('Gemini 拒絕處理這段歌詞' + (j.promptFeedback && j.promptFeedback.blockReason ? `（${j.promptFeedback.blockReason}）` : ''), 'skip');
       const text = ((cand.content && cand.content.parts) || []).filter(p => !p.thought).map(p => p.text || '').join('');
+      if (!text.trim()) throw aiError('Gemini 沒有回傳內容' + (cand.finishReason && cand.finishReason !== 'STOP' ? `（${cand.finishReason}）` : ''), 'skip');
       if (pick === 'auto') st.good = model;
       const u = j.usageMetadata || {};
       return { text, model, inTok: u.promptTokenCount || 0, outTok: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) };
@@ -638,4 +681,132 @@ async function aiSong(c, b) {
   const j = pickJson(r.text);
   if (!j) throw new Error('AI 回傳的格式看不懂');
   return { song: songOut(j), provider: r.provider, model: r.model, usage: r.usage };
+}
+
+// ---- AI 對時：Gemini 直接聽 YouTube 影片，找每一行開始唱的時間 ----
+// 下面到 alignParse 為止跟桌面版 lib/ai.js 完全一樣（test/webworker.test.js 會檢查），改那邊時這裡也要改
+const ALIGN_SYSTEM = [
+  '你是歌詞對時員。你會拿到一部 YouTube 音樂影片和這首歌的歌詞（已經照順序編號）。',
+  '請仔細聽影片的歌聲，找出每一行歌詞「開始唱」的時間（以影片開頭為 0 秒）。',
+  '規則：',
+  '- 每一行都要回，編號照抄；副歌重複出現時，每次出現是不同的行，時間要照順序往後。',
+  '- 時間用秒數（數字，精確到 0.1 秒），例如 83.4 表示 1 分 23.4 秒。',
+  '- 時間要由小到大；不可以超過影片長度。',
+  '- 前奏、間奏不要算進去：時間是那一行的第一個字唱出來的瞬間。',
+  '- 聽不到、或影片裡沒有唱這一行（例如影片是短版），start 填 null，不要用猜的。',
+  '- sure 是你對這一行時間的把握（0～1）：清楚聽到這一行的字才給高分。',
+  '只輸出一個 JSON 物件，不要其他文字：{"lines":[{"n":1,"start":12.3,"sure":0.9}]}',
+].join('\n');
+
+function alignPrompt(lines, { title = '', duration = 0 } = {}) {
+  return [
+    title ? `影片標題：${title}` : '',
+    duration ? `影片長度：${duration} 秒` : '',
+    `歌詞（共 ${lines.length} 行，「編號|歌詞」，空白的行是間奏，start 填 null）：`,
+    lines.map((l, i) => `${i + 1}|${l}`).join('\n'),
+  ].filter(Boolean).join('\n\n');
+}
+
+// "83.4"、83.4、"1:23.4"、"01:23"、"00:01:23.4" → 秒；看不懂 → null
+function alignTime(v) {
+  if (typeof v === 'number') return isFinite(v) && v >= 0 ? v : null;
+  const t = String(v == null ? '' : v).trim().normalize('NFKC').replace(/^(\d+),(\d+)/, '$1.$2');   // 83,4 → 83.4
+  if (!t || /^null$/i.test(t)) return null;
+  let m = t.match(/^(\d+(?:\.\d+)?)\s*(s|sec|秒)?$/i);
+  if (m) return +m[1];
+  m = t.match(/^(?:(\d+):)?(\d{1,3}):(\d{1,2}(?:\.\d+)?)$/);
+  if (m) return (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]);
+  return null;
+}
+
+// AI 回的 JSON → times[i]（秒或 null）、sure[i]（0～1 或 null）
+function alignParse(text, n, duration = 0) {
+  const times = new Array(n).fill(null), sure = new Array(n).fill(null);
+  let j = pickJson(text);
+  let rows = j && Array.isArray(j.lines) ? j.lines : null;
+  if (!rows && Array.isArray(j)) rows = j;
+  if (!rows) {
+    const t = String(text || '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+    try { const a = JSON.parse(t); if (Array.isArray(a)) rows = a; else if (a && Array.isArray(a.lines)) rows = a.lines; } catch {}
+  }
+  // 回應被截斷（超過輸出上限）或 JSON 壞掉：一筆一筆撈出看得懂的 {"n":…,"start":…}，不要整首重跑（重跑要再付一次整部影片的錢）
+  if (!rows) {
+    rows = [];
+    const re = /\{\s*"(?:n|line)"\s*:\s*"?(\d+)"?\s*,\s*"(?:start|time)"\s*:\s*("[^"]*"|[\d.]+|null)(?:\s*,\s*"sure"\s*:\s*([\d.]+|null))?/g;
+    for (const m of String(text || '').matchAll(re)) {
+      rows.push({ n: +m[1], start: m[2] === 'null' ? null : m[2].replace(/"/g, ''), sure: m[3] == null || m[3] === 'null' ? null : +m[3] });
+    }
+  }
+  for (const row of rows || []) {
+    if (!row || typeof row !== 'object') continue;
+    const k = parseInt(row.n != null ? row.n : row.line, 10) - 1;
+    if (!(k >= 0 && k < n) || times[k] !== null) continue;
+    const t = alignTime(row.start != null ? row.start : row.time);
+    if (t === null || (duration && t > duration + 2)) continue;
+    times[k] = Math.round(t * 100) / 100;
+    const s = row.sure == null || row.sure === '' ? NaN : Number(row.sure);   // null 不要變成 0（把握 0%）
+    sure[k] = isFinite(s) ? Math.max(0, Math.min(1, s)) : null;
+  }
+  return { times, sure, hit: times.filter(t => t !== null).length, total: n };
+}
+
+async function aiAlign(c, b, signal) {
+  const vid = String(b.videoId || '');
+  if (!/^[\w-]{11}$/.test(vid)) throw new Error('影片 ID 不正確');
+  const lines = Array.isArray(b.lines) ? b.lines.map(x => clip(x, 200).replace(/[\r\n]+/g, ' ').trim()).slice(0, 400) : [];
+  if (!lines.some(Boolean)) throw new Error('沒有歌詞');
+  if (!c.geminiKey) throw aiError('AI 對時要用 Gemini（只有它聽得到影片的聲音）：請先到「設定 → AI 翻譯服務」填 Gemini 金鑰', 'fatal');
+  const duration = Math.max(0, Math.round(Number(b.duration) || 0));
+  const pick = !c.geminiModel || GEMINI_GONE.has(c.geminiModel) ? 'auto' : c.geminiModel;
+  // 自動：先用一般的 Flash（聽聲音比 Lite 準），清單已經把 Lite 排最後
+  const list = pick === 'auto' ? (await geminiModels(c.geminiKey)).slice(0, 3) : [pick];
+  if (signal && signal.aborted) throw aiError('已取消', 'fatal');
+  const prompt = alignPrompt(lines, { title: clip(b.title, 200), duration });
+  // 只要聽聲音：畫面用最低解析度、每 5 秒一張（省 token）。舊模型不支援這些設定就一步一步拿掉再送：
+  // level 0 全部都有 → 1 拿掉每 5 秒一張和溫度（保留低解析度，不然畫面 token 會多好幾倍）→ 2 全部拿掉
+  const mkBody = (level) => ({
+    systemInstruction: { parts: [{ text: ALIGN_SYSTEM }] },
+    contents: [{ role: 'user', parts: [
+      level ? { fileData: { fileUri: `https://www.youtube.com/watch?v=${vid}` } }
+        : { fileData: { fileUri: `https://www.youtube.com/watch?v=${vid}` }, videoMetadata: { fps: 0.2 } },
+      { text: prompt },
+    ] }],
+    generationConfig: {
+      ...(level ? {} : { temperature: 0.1 }),
+      maxOutputTokens: 32000, responseMimeType: 'application/json',
+      ...(level < 2 ? { mediaResolution: 'MEDIA_RESOLUTION_LOW' } : {}),
+    },
+  });
+  // 沒採用的那幾次（回應看不懂、換下一個模型）Google 一樣會收錢：加總起來一起算花費
+  const wasted = { inTok: 0, outTok: 0, usd: 0 };
+  const r = await tryModels(list, async (model) => {
+    const ep = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    let j;
+    const send = (level) => geminiCall(c.geminiKey, ep, mkBody(level), signal, 6 * 60 * 1000);
+    // 明確說影片不能看的才算影片的問題；其他 400（例如這個模型不支援 YouTube 網址）換下一個模型試
+    const videoErr = (e) => e.httpStatus === 400 && /private|unavailable|permission|not (?:public|found|accessible)|\bage\b|restricted|region/i.test(e.message);
+    for (let level = 0; ; level++) {
+      try { j = await send(level); break; } catch (e) {
+        if (e.httpStatus !== 400) throw e;
+        if (level < 2 && !videoErr(e)) continue;   // 400 常常只寫「invalid argument」：拿掉一些設定再送
+        if (videoErr(e)) throw aiError('Gemini 讀不到這部影片（可能是私人、不公開、有年齡限制或地區限制的影片）：' + e.message, 'fatal');
+        throw aiError(e.message, 'skip');
+      }
+    }
+    const cand = (j.candidates || [])[0];
+    if (!cand) throw aiError('Gemini 拒絕處理這部影片' + (j.promptFeedback && j.promptFeedback.blockReason ? `（${j.promptFeedback.blockReason}）` : ''), 'skip');
+    const text = ((cand.content && cand.content.parts) || []).filter(p => !p.thought).map(p => p.text || '').join('');
+    const u = j.usageMetadata || {};
+    const parsed = alignParse(text, lines.length, duration);
+    const inTok = u.promptTokenCount || 0, outTok = (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0);
+    if (!parsed.hit) {
+      wasted.inTok += inTok; wasted.outTok += outTok; wasted.usd += costOf(model, inTok, outTok) || 0;
+      throw aiError('Gemini 回傳的時間看不懂', 'skip');
+    }
+    return { parsed, model, inTok, outTok };
+  });
+  const usd0 = costOf(r.model, r.inTok, r.outTok);
+  const usd = usd0 == null ? null : usd0 + wasted.usd;
+  const free = !!(PRICES[r.model] && PRICES[r.model].free);
+  return { ...r.parsed, provider: 'gemini', model: r.model, usage: { inTok: r.inTok + wasted.inTok, outTok: r.outTok + wasted.outTok, usd, free } };
 }

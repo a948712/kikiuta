@@ -80,6 +80,7 @@ test('重複還原同一份備份：結果不變', () => {
 test('bkAllowed：歌單匯入的歌名要能還原；AI 金鑰不行', () => {
   assert.strictEqual(bkAllowed('plMeta'), true);
   assert.strictEqual(bkAllowed('titleAi'), true);
+  assert.strictEqual(bkAllowed('aiAlignAuto'), true);
   assert.strictEqual(bkAllowed('dict:'), false);
   assert.strictEqual(bkAllowed('dict:' + 'x'.repeat(80)), false);
   assert.strictEqual(bkAllowed('webAiCfg'), false);

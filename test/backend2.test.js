@@ -67,3 +67,42 @@ test('AI 金鑰：檔案只有自己能讀、解密過的設定會快取、Linux
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('網頁轉文字：script 裡的 <script 字串、有屬性的 <br>、註解', () => {
+  const { htmlToLines } = require('../lib/web');
+  // 以前後面的歌詞整段不見
+  assert.deepEqual(htmlToLines(`<p>前</p><script>window.jQuery||document.write('<script src="a.js"><\\/script>')</script><p>夢を見ていた</p><p>君の声</p>`).lines,
+    ['前', '夢を見ていた', '君の声']);
+  // 以前兩行黏成一行
+  assert.deepEqual(htmlToLines('<p>夢を見ていた<br class="sp">君の声<br clear="all" />明日</p>').lines, ['夢を見ていた', '君の声', '明日']);
+  assert.deepEqual(htmlToLines('<!--[if !IE]><!--><p>一</p><!--<![endif]--><!-- <span>舊的</span> <script> --><p>二&hellip;</p><!-->三').lines, ['一', '二…', '三']);
+  const t0 = Date.now();
+  htmlToLines('<!--'.repeat(500000)); htmlToLines('<script>'.repeat(250000)); htmlToLines('<script></script '.repeat(100000));
+  assert.ok(Date.now() - t0 < 3000, `花了 ${Date.now() - t0} 毫秒`);
+});
+
+test('網頁編碼：Content-Type 的 charset 有引號', () => {
+  const { decodeHtml } = require('../lib/web');
+  assert.equal(decodeHtml({ headers: { 'content-type': 'text/html; charset="Shift_JIS"' }, body: Buffer.from([0x96, 0xb2]) }), '夢');
+});
+
+test('搜尋結果：排除的網站只比對主機名稱（marumaru-x.com 不是 x.com）', () => {
+  const { NOT_LYRICS } = require('../lib/web');
+  for (const u of ['https://x.com/a/status/1', 'https://www.youtube.com/watch?v=1', 'https://open.spotify.com/track/1', 'https://music.apple.com/tw/album/1',
+    'https://youtu.be/1', 'https://www.bing.com/ck/a?x=1', 'https://www.kkbox.com/tw/tc/song/abc', 'https://www.facebook.com'])
+    assert.equal(NOT_LYRICS.test(u), true, u);
+  for (const u of ['https://www.marumaru-x.com/japanese-song/play-1', 'https://example.com/?ref=x.com/', 'https://blog.example.tw/spotify-hot-lyrics'])
+    assert.equal(NOT_LYRICS.test(u), false, u);
+});
+
+test('fetchBuf：網址的帳號部分不合法時只回報錯誤，期限到了不會丟出沒接住的例外', async () => {
+  const { fetchBuf } = require('../lib/ssrf');
+  const got = [];
+  const on = (e) => got.push(e);
+  process.prependListener('uncaughtException', on);
+  try {
+    await assert.rejects(fetchBuf('http://%ff@example.com/', { lookupFn: async () => [{ address: '93.184.216.34', family: 4 }], deadline: Date.now() + 60 }));
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(got.length, 0);
+  } finally { process.off('uncaughtException', on); }
+});

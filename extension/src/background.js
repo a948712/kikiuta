@@ -1,7 +1,7 @@
 /* Kikiuta 擴充功能的背景程式。
  * Edge／Chrome：Manifest V3 service worker（用 importScripts 載入其他檔）。
  * Firefox：背景頁，其他檔由 manifest 的 background.scripts 先載入。 */
-/* global KikiutaAPI, KikiutaAI, KikiutaEngine, kuromoji */
+/* global Romaji, KikiutaAPI, KikiutaAI, KikiutaEngine, kuromoji */
 'use strict';
 // Service worker 沒有 XMLHttpRequest，振假名字典（kuromoji）用它讀檔：用 fetch 補一個最小的
 if (typeof XMLHttpRequest === 'undefined') {
@@ -17,7 +17,7 @@ if (typeof XMLHttpRequest === 'undefined') {
   };
 }
 if (typeof importScripts === 'function' && typeof KikiutaAPI === 'undefined') {
-  importScripts('lib/lrc.js', 'lib/lyricclean.js', 'lib/furigana.js', 'lib/jlpt.js', 'lib/kuromoji/build/kuromoji.js',
+  importScripts('lib/lrc.js', 'lib/lyricclean.js', 'lib/furigana.js', 'lib/romaji.js', 'lib/jlpt.js', 'lib/kuromoji/build/kuromoji.js',
     'lib/lrclib.js', 'lib/ytparse.js', 'lib/ai.js', 'api.js', 'engine.js');
 }
 const B = typeof browser !== 'undefined' ? browser : chrome;
@@ -80,7 +80,7 @@ B.runtime.onMessage.addListener((msg, sender, reply) => {
     'eng:apply': () => applyFound(String(msg.id || ''), msg.index | 0),
     'eng:zh': () => ensureZh(String(msg.id || ''), !!msg.forceAi),
     'eng:offset': () => setOffset(String(msg.id || ''), +msg.delta || 0, msg.abs),
-    'api:find': () => KikiutaAPI.findLyrics(msg.args || {}, { songFn: msg.aiSong ? aiSongFor : null }),
+    'api:find': () => KikiutaAPI.findLyrics(msg.args || {}, { songFn: msg.aiSong ? aiSongFor : null, roma: romaOf }),
     'api:ai': () => ai(String(msg.path || ''), msg.body || {}),
     'api:lookup': () => KikiutaAPI.lookup(msg.word || {}, msg.zh !== false),
     'api:zhLines': () => KikiutaAPI.zhLines((msg.lines || []).map(String).slice(0, 400)),
@@ -225,6 +225,8 @@ function tokenizer() {
   }
   return tkPromise;
 }
+// 歌名 → 羅馬拼音（找不到歌詞時多用拼音找一輪）
+async function romaOf(text) { return Romaji.fromTokens((await tokenizer()).tokenize(String(text || ''))); }
 async function writeOv(id, song) {
   const tk = await tokenizer();
   await B.storage.local.set({ ['ov:' + id]: KikiutaEngine.buildOv(song, tk, new Map()) });
@@ -234,7 +236,7 @@ async function findFor(video, args) {
   const cfg = await loadCfg(), aiOn = !!(await getK('aiOn', false));
   const useAi = !!(cfg.aiSong && aiOn && !(args && args.track));
   const r = await KikiutaAPI.findLyrics(args ? { id: video.id, duration: video.duration, ...args }
-    : { id: video.id, title: video.title, author: video.author, duration: video.duration }, { songFn: useAi ? aiSongFor : null });
+    : { id: video.id, title: video.title, author: video.author, duration: video.duration }, { songFn: useAi ? aiSongFor : null, roma: romaOf });
   const found = { id: video.id, title: video.title || '', want: r.want, note: r.note || '', error: r.error || '', pick: r.pick, results: r.results, at: Date.now() };
   await B.storage.local.set({ lastFound: found });
   return { want: r.want, note: found.note, error: found.error, pick: r.pick, results: r.results.map(KikiutaEngine.brief) };

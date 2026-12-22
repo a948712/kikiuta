@@ -1,4 +1,4 @@
-/* global LRC, LRCLIB, Furigana, kuromoji, YT, Dictation, LyricClean, CCAlign */
+/* global Romaji, LRC, LRCLIB, Furigana, kuromoji, YT, Dictation, LyricClean, CCAlign */
 export const $ = (s) => document.querySelector(s);
 
 export function showToast(msg) {
@@ -83,6 +83,9 @@ export function flushData() {
   pendingSet = {}; pendingDel = new Set();
   if (!Object.keys(set).length && !del.length) return Promise.resolve(lastFlushOk);
   const body = JSON.stringify({ set, del });
+  // keepalive（關視窗時也送得出去）最多 64 KiB，算的是 UTF-8 位元組：日文、中文一個字 3 位元組，
+  // 用字數判斷會讓 2 萬多字的歌曲清單永遠送不出去（Failed to fetch）
+  const keepalive = body.length < 60000 && new TextEncoder().encode(body).length < 60000;
   const requeue = (keys) => {
     for (const k of keys) {
       if (k in pendingSet || pendingDel.has(k)) continue;   // 之後又改過了：用新的
@@ -91,7 +94,7 @@ export function flushData() {
   };
   inflight = fetch('/data/set', {
     method: 'POST', headers: { ...API_HEADERS_APP, 'Content-Type': 'application/json' },
-    body, keepalive: body.length < 60000,   // 關視窗時小的寫入也要送得出去
+    body, keepalive,
   }).then(async (r) => {
     let j = null;
     try { j = await r.json(); } catch { /* 不是 JSON */ }
@@ -233,6 +236,11 @@ export function askDialog(msg, buttons = ['確定']) {
     const onKey = (e) => {
       if (dialogStack[dialogStack.length - 1] !== onKey) return;   // 不是最上面的對話框：交給上面那個
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); done(buttons.length - 1); }
+      else if (e.key === 'Tab') {   // 焦點留在對話框的按鈕裡，不要跑到後面的畫面（會按到被蓋住的按鈕）
+        e.preventDefault(); e.stopImmediatePropagation();
+        const bs = [...row.children], at = bs.indexOf(document.activeElement);
+        bs[at < 0 ? 0 : (at + (e.shiftKey ? -1 : 1) + bs.length) % bs.length].focus();
+      }
       else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); e.stopImmediatePropagation(); done(0); }
       else e.stopImmediatePropagation();
     };
@@ -269,6 +277,7 @@ export const App = window.App = {
   toast: showToast,
   ask: askDialog,
   onSongEnd: null,
+  recording: false,   // lyricalign.js 正在錄音：播完不要自動換下一首
   jlptChars: null,
   famChars: null,
   romajiOf: null,
@@ -279,6 +288,9 @@ export const App = window.App = {
   openGrammar: null,
   isPlaying: null,
 };
+
+// 輸入法選字中按的鍵（Enter 選字、方向鍵、Esc 取消）不是快捷鍵，也不要當成送出：最早攔下來，所有輸入框一次處理
+window.addEventListener('keydown', (e) => { if (e.isComposing || e.keyCode === 229) e.stopImmediatePropagation(); }, true);
 
 // 程式出錯時顯示在影片下方，方便回報問題
 window.addEventListener('error', (e) => { try { showNotice(`程式錯誤：${e.message}（${(e.filename || '').split('/').pop()}:${e.lineno}）`); } catch {} });
@@ -309,7 +321,8 @@ export let singMode = store.get('sing', 'off');
 // 別的檔案要改這兩個設定時走這裡（不要直接指定 app.js 的變數）
 App.setSpeed = (v) => { speed = v; };
 App.setSingMode = (v) => { singMode = v; };
-export function wantRate() { return slow && $('#dict').classList.contains('active') ? 0.75 : speed; }
+// 本機對時錄音中一律原速：不然 study.js 的定時檢查、切換分頁、改速度選單會把速度拉回 0.75 倍之類，錄到慢放的歌聲
+export function wantRate() { return App.recording ? 1 : slow && $('#dict').classList.contains('active') ? 0.75 : speed; }
 
 // ---------- YouTube ----------
 export const CAN_PAGE = /Electron\//.test(navigator.userAgent);
@@ -328,20 +341,22 @@ window.onYouTubeIframeAPIReady = () => {
       onStateChange: (e) => {
         if (mode !== 'embed') return;
         scheduleTick();
+        // 連續換歌時，上一部影片的狀態可能晚一步才到：不要當成這部的（autoFindFromEmbed 會等這部的資料好了再找歌詞）
+        if (!embedData()) return autoFindFromEmbed();
         App.emit('playerState', e.data);
         if (e.data === 5 || e.data === 1) {
           autoFindFromEmbed();
           refineByDuration();
         }
         if (e.data === 0 && videoId) {
-          segEnd = null;
-          if (typeof App.onSongEnd === 'function' && App.onSongEnd()) return;
+          if (songEnded()) return;
           player.cueVideoById(videoId);
         }
       },
       onError: (e) => {
         if (mode !== 'embed' || !videoId) return;
         if (EMBED_BLOCKED.includes(e.data) && CAN_PAGE) return usePageMode(videoId);
+        songError(`錯誤 ${e.data}`);   // 正在播歌單：等一下自動跳下一首
         // 網頁版沒辦法改用 YouTube 網頁播放
         if (EMBED_BLOCKED.includes(e.data)) return showNotice(`這部影片的上傳者不允許在別的網站播放（錯誤 ${e.data}）。請搜尋同一首歌的其他版本（例如「歌名 歌手 Topic」或別人上傳的），或用電腦版。`);
         if (bareIdTried && (e.data === 2 || e.data === 100)) {
@@ -363,6 +378,29 @@ setTimeout(() => {
   }
 }, 8000);
 
+// 一首播完。回傳 true＝歌單已經換下一首
+function songEnded() {
+  const inSeg = segEnd !== null && dictActive();   // 聽寫最後一行：片段播到影片結尾，不是把歌聽完
+  segEnd = null;
+  App.emit('songEnd');   // lyricalign.js：錄音中播完就停止錄音
+  // 錄音中（本機對時）、打拍對時中、聽寫片段播完：不要換下一首，不然錄音會被打斷、打好的點會不見
+  if (App.recording || syncing || inSeg || typeof App.onSongEnd !== 'function') return false;
+  return App.onSongEnd();
+}
+
+// 這部影片不能播（已刪除、不公開、地區限制…）：正在連續播放歌單的話，1.5 秒後跳下一首（extra.js 的 App.onSongError）
+let songErrTimer = 0;
+function songError(why) {
+  const id = videoId;
+  clearTimeout(songErrTimer);
+  songErrTimer = setTimeout(() => {
+    if (id !== videoId || App.recording || syncing || typeof App.onSongError !== 'function') return;
+    // 錯誤可能是上一部影片晚到的：這部其實已經在播（1）或緩衝（3）就不要跳
+    if (mode === 'embed' && playerReady && player.getPlayerState && [1, 3].includes(player.getPlayerState())) return;
+    App.onSongError(id, why);
+  }, 1500);
+}
+
 export function showNotice(msg) { const n = $('#playerNotice'); n.textContent = msg || ''; n.hidden = !msg; }
 
 export function loadVideo(id, { fromBareId = false } = {}) {
@@ -380,6 +418,8 @@ export function loadVideo(id, { fromBareId = false } = {}) {
     App.emit('videoChange', id);
   }
   $('#url').value = `https://www.youtube.com/watch?v=${id}`;
+  // 播放清單裡的歌：網址框換成了這首的網址，點回搜尋框還能叫出清單選下一首
+  if (sPlaylist && sPlaylist.items.some(v => v.id === id)) sLastQ = $('#url').value;
   $('#playerHint').style.display = 'none';
   useEmbedMode();
   if (!playerReady) { pendingId = id; return; }
@@ -407,16 +447,16 @@ export function usePageMode(id) {
   if (playerReady) player.stopVideo();
   const iframe = document.getElementById('player'); if (iframe) iframe.style.visibility = 'hidden';
   if (webview) webview.remove();
-  webview = document.createElement('webview');
+  const wv = webview = document.createElement('webview');   // 下面延後執行的動作只管這一個，換歌後不要動到新的網頁
   webview.id = 'pageView';
   webview.setAttribute('partition', 'persist:youtube');
   webview.setAttribute('useragent', navigator.userAgent.replace(/ Electron\/\S+/, '').replace(/ (jp-lyrics-player|kikiuta|Kikiuta[^/]*)\/\S+/, ''));
   webview.src = `https://www.youtube.com/watch?v=${id}`;
-  webview.addEventListener('page-title-updated', () => setTimeout(autoFindFromPage, 1500));
+  webview.addEventListener('page-title-updated', () => setTimeout(() => { if (webview === wv) autoFindFromPage(); }, 1500));
   webview.addEventListener('dom-ready', () => {
     webview.insertCSS(PAGE_CSS);
-    for (const ms of [300, 1000, 2500]) setTimeout(() => webview && webview.executeJavaScript('window.dispatchEvent(new Event("resize"))').catch(() => {}), ms);
-    for (const ms of [2000, 5000, 10000]) setTimeout(() => webview && webview.executeJavaScript(AUTONAV_OFF).catch(() => {}), ms);
+    for (const ms of [300, 1000, 2500]) setTimeout(() => webview === wv && wv.executeJavaScript('window.dispatchEvent(new Event("resize"))').catch(() => {}), ms);
+    for (const ms of [2000, 5000, 10000]) setTimeout(() => webview === wv && wv.executeJavaScript(AUTONAV_OFF).catch(() => {}), ms);
   });
   $('#playerWrap').appendChild(webview);
   pageState = { t: 0, paused: true, rate: 1, at: performance.now() };
@@ -430,8 +470,14 @@ export const AUTONAV_OFF = `(() => {
 })()`;
 export const PAGE_PROBE = `(() => {
   const p = document.querySelector('#movie_player'); const v = p && p.querySelector('video');
+  const ad = !!p && p.classList.contains('ad-showing');
+  // 影片不能播（已刪除、私人、地區限制…）：YouTube 自己的播放狀態不是 OK，而且影片長度一直出不來
+  if (!ad && !(v && v.duration > 0)) {
+    let st = '';
+    try { const r = p && p.getPlayerResponse ? p.getPlayerResponse() : window.ytInitialPlayerResponse; st = (r && r.playabilityStatus && r.playabilityStatus.status) || ''; } catch (e) {}
+    if (st && st !== 'OK') return { bad: st };
+  }
   if (!v) return null;
-  const ad = p.classList.contains('ad-showing');
   // 快播完（還在播），或兩次偵測之間已經播完停住（ended）：都算播完
   if (!ad && isFinite(v.duration) && v.duration > 1 && ((!v.paused && v.currentTime >= v.duration - 0.4) || v.ended)) {
     v.pause(); v.currentTime = 0;
@@ -439,23 +485,34 @@ export const PAGE_PROBE = `(() => {
   }
   return { t: v.currentTime, paused: v.paused, rate: v.playbackRate, d: v.duration, ad };
 })()`;
-export let probing = false;
+let probing = null;   // 還沒回來的那次偵測 { wv, at }
 // 播放中每 0.15 秒問一次（歌詞要跟得上）；暫停時放慢（0.4 秒，視窗縮小時 1.5 秒），不要一直耗 CPU
 const probeDelay = () => (mode !== 'page' || !webview ? 500 : !pageState.paused ? 150 : document.hidden ? 1500 : 400);
-(function probeLoop() { setTimeout(async () => { await probePage(); probeLoop(); }, probeDelay()); })();
+(function probeLoop() { setTimeout(() => { probePage(); probeLoop(); }, probeDelay()); })();
 async function probePage() {
-  if (mode !== 'page' || !webview || probing) return;   // 上一次還沒回來就不要再送，避免堆積
-  probing = true;
+  if (mode !== 'page' || !webview) return;
+  // 上一次還沒回來就不要再送，避免堆積。但網頁還在載入時就換歌（webview 被拿掉）或重新整理，那一次可能永遠不會回來：
+  // 換了 webview、或等超過 5 秒就重新問，不然之後的歌詞都不會跟著走
+  if (probing && probing.wv === webview && performance.now() - probing.at < 5000) return;
+  const me = probing = { wv: webview, at: performance.now() };
   try {
-    const s = await webview.executeJavaScript(PAGE_PROBE);
+    const s = await me.wv.executeJavaScript(PAGE_PROBE);
+    if (webview !== me.wv || mode !== 'page') return;   // 等的時候換歌了：這是上一首的狀態
+    // 連續 4 秒都說不能播才算（剛載入時狀態可能一下子不對）；同一個網頁只處理一次
+    if (s && s.bad) {
+      me.wv._badAt = me.wv._badAt || performance.now();
+      if (!me.wv._badDone && performance.now() - me.wv._badAt > 4000) { me.wv._badDone = true; songError(`YouTube：${s.bad}`); }
+      return;
+    }
+    me.wv._badAt = 0;
     if (s && !s.ad) {
       pageState = { t: s.t, paused: s.paused, rate: s.rate || 1, d: s.d, at: performance.now() };
       if (isFinite(s.d) && s.d > 0) refineByDuration();
       if (!s.paused) scheduleTick();
     }
-    if (s && s.end && typeof App.onSongEnd === 'function') App.onSongEnd();
+    if (s && s.end) songEnded();
     else if (s && s.ad) pageState = { ...pageState, paused: true };
-  } catch {} finally { probing = false; }
+  } catch {} finally { if (probing === me) probing = null; }
 }
 
 export function now() {
@@ -496,7 +553,8 @@ export function play() {
 }
 export function setRate(r) {
   if (mode === 'page') {
-    if (webview) webview.executeJavaScript(`(() => { const v = document.querySelector('#movie_player video'); if (v) v.playbackRate = ${r}; })()`, true).catch(() => {});
+    // webview 剛放進畫面、還沒接好時會直接丟錯（不是回傳失敗的 Promise），不要讓切換分頁跟著中斷
+    try { if (webview) webview.executeJavaScript(`(() => { const v = document.querySelector('#movie_player video'); if (v) v.playbackRate = ${r}; })()`, true).catch(() => {}); } catch {}
     return;
   }
   if (playerReady && player.setPlaybackRate) player.setPlaybackRate(r);
@@ -570,6 +628,9 @@ let userScrollUntil = 0;
   btn.onclick = () => { userScrollUntil = 0; btn.hidden = true; currentIdx = -2; scheduleTick(); };
 })();
 
+// 用滑鼠點過歌詞後，焦點不要留在那一行：不然「每行暫停」時按空白鍵會變成跳回那一行，而不是繼續播
+window.addEventListener('mouseup', () => { const a = document.activeElement; if (a && a.matches('#lyrics li')) a.blur(); }, true);
+
 let tickRaf = 0;
 export function shouldKeepTicking() {
   // 聽寫片段：剛開始播的幾秒（播放器狀態還沒變成播放）繼續看；暫停了就不用一直跑
@@ -606,7 +667,8 @@ export function tick() {
     }
     paintProgress(idx, now() - offset);
   }
-  if (shouldKeepTicking()) tickRaf = requestAnimationFrame(tick);
+  // 要用 scheduleTick：上面的事件（例如 AB 重複跳回起點的 seek）可能已經排了下一次，再排就會變成兩條一起跑、越跑越多
+  if (shouldKeepTicking()) scheduleTick();
 }
 scheduleTick();
 
@@ -921,7 +983,8 @@ export function saveFuriEdit(reading) {
     setFix(FIX_ALL, base, reading);
     if (videoId) setFix(fixKey(), base, '');
   } else if (videoId) {
-    setFix(fixKey(), base, reading);
+    // 「所有歌曲」已經改過這個字，但這首要唸字典原本的讀音：要存下來，不然會一直套用全部歌曲的那個
+    setFix(fixKey(), base, reading || (store.peek(FIX_ALL, {})[base] ? orig : ''));
   } else {
     setFix(FIX_ALL, base, reading);
   }
@@ -971,7 +1034,7 @@ export function loadTokenizerMainThread() {
       tokenizer = {
         tokenize(text) {
           if (tokenCache.has(text)) return tokenCache.get(text);
-          const res = tk.tokenize(text);
+          const res = Furigana.tokenize(tk, text);
           trimTokenCache();
           tokenCache.set(text, res);
           return res;
@@ -1045,7 +1108,7 @@ export function setOffset(v) {
   currentIdx = -2;
   scheduleTick();
 }
-document.querySelectorAll('[data-off]').forEach(b => b.onclick = () => { setOffset(offset + parseFloat(b.dataset.off)); markDirty(); });
+document.querySelectorAll('[data-off]').forEach(b => b.onclick = (e) => { setOffset(offset + parseFloat(b.dataset.off)); markDirty(); if (e.detail) b.blur(); });   // 用滑鼠按的：焦點不要留著，不然接著按空白鍵會再調一次
 
 // ---------- 外觀自訂 ----------
 export const LOOK_DEFAULT = { sub: 1, list: 1, rt: 1, color: '#ffffff', bg: 0.6, zh: 1, zhList: 1, zhColor: '#dfe3ea', zhWhere: 'both' };
@@ -1206,10 +1269,15 @@ export async function pickVideo(id, opts) {
     await saveIfDirty();
     if (seq !== pickSeq) return;   // 等存檔對話框時又選了別首：以最後選的為準
     setLines([]);
+  } else if (songDirty) {   // 又點了同一首：openSaved 會重新載入存好的那份，改過的先存起來
+    if (store.peek('library', {})[id]) await saveIfDirty();
+    if (seq !== pickSeq) return;
   }
   if (store.peek('library', {})[id]) return openSaved(id);
+  const pasted = !videoId && hasLyrics();   // 還沒載入影片就先貼好的歌詞：算是這首還沒儲存的歌詞
   $('#library').value = '';
   loadVideo(id, opts);
+  if (pasted) songDirty = true;
 }
 
 // 搜尋框的字是不是網址／影片 ID（避免把帶連字號的 11 字元歌名當成影片 ID）
@@ -1273,7 +1341,7 @@ export async function showPlaylist(link, cur, text, quiet) {
   const st = $('#sStatus'); st.textContent = '';
   if (!sResults.length) st.textContent = `讀不到這個播放清單${r.why ? '：' + r.why : ''}。`;
   else {
-    st.append(`${r.title ? `「${r.title}」` : '播放清單'}共 ${sResults.length} 首：點一首就播放。`);
+    st.append(`${r.title ? `「${r.title}」` : '播放清單'}${r.more ? `只讀到前 ${sResults.length} 首（後面的這次沒讀到）` : `共 ${sResults.length} 首`}：點一首就播放。`);
     const b = document.createElement('button');
     b.className = 'sImport'; b.textContent = '＋ 全部加入歌單';
     b.title = '把這些歌建成一個歌單（在「學習 → 歌單」），可以連續播放；還沒有歌詞的歌，播到時會自動找歌詞';
@@ -1338,7 +1406,6 @@ export function pickResult(i) {
   closeSearch();
   $('#url').blur();
   pickVideo(v.id);
-  if (sPlaylist) sLastQ = $('#url').value.trim();   // 播放清單：點回搜尋框還能叫出清單選下一首
 }
 export function closeSearch() { $('#searchPop').hidden = true; }
 $('#url').onkeydown = (e) => {
@@ -1461,7 +1528,8 @@ $('#applyBtn').onclick = () => {
 $('#openFileBtn').onclick = () => $('#fileInput').click();
 $('#fileInput').onchange = async (e) => {
   const f = e.target.files[0]; if (!f) return;
-  $('#lrcText').value = await f.text(); e.target.value = '';
+  $('#lrcText').value = LRC.decode(await f.arrayBuffer()); e.target.value = '';
+  if (autoWant) autoWant.userPicked = true;   // 跟自己打字一樣：還在自動找的歌詞不要再蓋掉
 };
 function downloadText(text, name, type) {
   const blob = new Blob([text], { type: (type || 'text/plain') + ';charset=utf-8' });
@@ -1508,20 +1576,30 @@ export let findResults = [];
 export let appliedIdx = -1;
 
 export function pageTitle() {
-  return webview ? webview.getTitle().replace(/^\(\d+\)\s*/, '').replace(/\s*-\s*YouTube$/, '') : '';
+  let t = '';
+  try { t = webview ? webview.getTitle() : ''; } catch { /* webview 還沒接好時 getTitle 會丟錯 */ }
+  t = String(t || '').replace(/^\(\d+\)\s*/, '').replace(/\s*-\s*YouTube$/, '');
+  return t === 'YouTube' || /^(https?:\/\/)?(www\.)?youtube\.com\//.test(t) ? '' : t;   // 還沒載入完：標題是網站名或網址
+}
+// 內嵌播放器目前的影片資料；剛換歌時播放器給的可能還是上一部的，這時回 null
+export function embedData() {
+  const d = (playerReady && player.getVideoData && player.getVideoData()) || {};
+  return d.video_id && d.video_id !== videoId ? null : d;
 }
 export function videoDuration() {
   if (mode === 'page') return isFinite(pageState.d) ? pageState.d || 0 : 0;
   return playerReady && player.getDuration ? player.getDuration() || 0 : 0;
 }
-export function autoFindFromEmbed() {
-  const d = player.getVideoData ? player.getVideoData() : {};
-  if (!d || !d.title) return;
+export function autoFindFromEmbed(tries = 0) {
+  const d = embedData(), id = videoId;
+  // 還是上一部的資料：等一下再看（最多 10 秒），不要拿上一首的標題去找歌詞
+  if (!d) { if (tries < 20) setTimeout(() => { if (id === videoId && mode === 'embed') autoFindFromEmbed(tries + 1); }, 500); return; }
+  if (!d.title) return;
   autoFind(d.title, d.author, player.getDuration ? player.getDuration() : 0);
 }
 export function autoFindFromPage() {
   const title = pageTitle();
-  if (!title || title === 'YouTube') return;
+  if (!title) return;
   autoFind(title, '', isFinite(pageState.d) ? pageState.d : 0);
 }
 
@@ -1612,7 +1690,9 @@ async function ccCands(id, want, list) {
   const text = base.syncedLyrics || base.plainLyrics;
   if (!text || foundWordLines(base)) return [];   // 有逐字時間的就不動它
   const tracks = cc.tracks.filter(t => t !== ja && !t.asr);   // 自動產生的字幕時間不準，不用
-  const r = CCAlign.align(LRC.parse(text), tracks);
+  const baseLines = LRC.parse(text);
+  if (baseLines.some(l => LRC.wordsOk(l))) return [];   // Enhanced LRC 的逐字時間也一樣不動
+  const r = CCAlign.align(baseLines, tracks);
   if (!r) return [];
   return [{
     ...base, id: 'cc:' + base.id, src: 'cc', ccKind: 'time', baseSrc: base.src || 'lrclib', pin: true,
@@ -1633,14 +1713,15 @@ export async function autoFind(title, author, duration) {
   finally { findBusy--; }
 }
 async function autoFindRun(id, title, author, duration) {
-  const sig0 = lyricSig();
+  const sig0 = lyricSig(), seq0 = findSeq;
   const want = LRCLIB.parseTitle(title, author);
   want.duration = Math.round(duration) || 0;
   if (store.peek('library', {})[id]) return;
   setInfo({ title, track: info.track || want.track, artist: info.artist || want.artist });
   $('#fTrack').value = want.track; $('#fArtist').value = want.artist;
   want.title = title; want.author = author || '';
-  autoWant = { id, want, userPicked: false };
+  // 開始找之前就有使用者自己的歌詞（先貼歌詞才載入影片、或連線失敗後自己貼了再重試）：只列出結果，不要套用
+  autoWant = { id, want, userPicked: hasLyrics() || !!(autoWant && autoWant.id === id && autoWant.userPicked) };
   // 先問 YouTube Music：歌曲、官方 MV 的歌名歌手是乾淨的（不用從「【MV】歌手『歌名』Official…」去猜）
   $('#fStatus').textContent = '向 YouTube Music 查歌名、歌手…';
   const ym = await ytmInfo(id);
@@ -1663,7 +1744,10 @@ async function autoFindRun(id, title, author, duration) {
       if (guessed) setInfo({ track: want.track, artist: want.artist });
     }
   }
+  if (findSeq !== seq0) return;   // 這段時間使用者自己按了搜尋：以自己搜尋的為準，不要蓋掉
+  const mine = findSeq + 1;
   const list = await runFind(want);
+  if (findSeq !== mine) return;
   if (!list && id === videoId) {   // 連線失敗：之後播放狀態改變時再試（最多 3 次）
     const n = (autoFails.get(id) || 0) + 1; autoFails.set(id, n);
     if (n < 3) autoFoundFor = null;
@@ -1722,7 +1806,16 @@ export function refineByDuration() {
   if (i >= 0 && i !== appliedIdx) applyFound(i, true);
 }
 
+// 歌名、歌手 → 羅馬拼音（夜に駆ける → yoru ni kakeru），給找歌詞用。振假名字典還沒載好就等一下（最多 8 秒），還是沒有就不用拼音找
+export async function romaOf(text) {
+  if (typeof Romaji === 'undefined' || !text) return '';
+  for (let i = 0; i < 16 && !tkReady; i++) await new Promise(r => setTimeout(r, 500));
+  try { const toks = await tokenizeAsync(text); return toks && toks.length ? Romaji.fromTokens(toks) : ''; } catch { return ''; }
+}
+
+let findSeq = 0;   // 自動找和手動搜尋可能同時在跑：以最後開始的那次為準
 export async function runFind(want) {
+  const seq = ++findSeq;
   const status = $('#fStatus');
   if (!want.track) { status.textContent = '請輸入歌名。'; return null; }
   status.textContent = `搜尋中：${want.track}${want.artist ? ' / ' + want.artist : ''}…`;
@@ -1733,30 +1826,30 @@ export async function runFind(want) {
   // 先放在區域變數：搜尋還沒回來就換歌時，不能把上一首的結果蓋到 findResults（refineByDuration 會拿去套用）
   let found;
   try {
-    found = await LRCLIB.find(want);
+    found = await LRCLIB.find({ ...want, roma: romaOf });
   } catch (err) {
     found = []; lrcErr = err;
   }
-  if (id !== videoId) return null;
+  if (id !== videoId || seq !== findSeq) return null;
   findResults = found;
   // 加上 YouTube Music 的歌詞（放前面：排序條件都一樣時 YouTube Music 優先，因為它就是這部影片／這首歌的歌詞）
   // 找歌曲版用 LRCLIB 選中的那組歌名歌手（長標題拆出來最像的那組，或 AI 認出來的）
   if (id === videoId) status.textContent = '在 YouTube Music 找歌詞…';
   const w0 = findResults.want || want;
   const extra = await ytmCands(id, { track: w0.track, artist: w0.artist });
-  if (id !== videoId) return null;
+  if (id !== videoId || seq !== findSeq) return null;
   if (extra.length) {
     findResults = Object.assign(LRCLIB.rank([...extra, ...findResults], { ...w0, duration: want.duration }),
-      { want: findResults.want, tried: findResults.tried });
+      { want: findResults.want, tried: findResults.tried, roma: findResults.roma });
   }
   // 影片本身的字幕（日文字幕直接當歌詞；其他字幕拿時間對上面找到的歌詞）
   if (id) {
     status.textContent = '看看影片有沒有字幕…';
     const ccE = await ccCands(id, { ...w0, title: want.title, author: want.author, duration: want.duration }, findResults).catch(() => []);
-    if (id !== videoId) return null;
+    if (id !== videoId || seq !== findSeq) return null;
     if (ccE.length) {
       findResults = Object.assign(LRCLIB.rank([...ccE, ...findResults], { ...w0, duration: want.duration }),
-        { want: findResults.want, tried: findResults.tried });
+        { want: findResults.want, tried: findResults.tried, roma: findResults.roma });
     }
   }
   if (lrcErr && !findResults.length) {
@@ -1770,13 +1863,14 @@ export async function runFind(want) {
     ? `（AI 從影片標題認出「${fw.track}${fw.artist ? ' / ' + fw.artist : ''}」）`
     : fw && (fw.track !== want.track || fw.artist !== want.artist || (want.hints && want.hints.length))
       ? `（${want.hints && want.hints.length ? 'AI 認的歌名沒找到歌詞，改用' : `標題拆成 ${findResults.tried} 組關鍵字搜尋，採用`}「${fw.track}${fw.artist ? ' / ' + fw.artist : ''}」）` : '';
+  const romaNote = findResults.roma ? `（也用拼音「${findResults.roma}」搜尋）` : '';
   const ytmN = findResults.filter(r => r.src === 'ytm').length;
   const ccR = findResults.find(r => r.src === 'cc');
   const ytmNote = (ytmN ? `（其中 ${ytmN} 筆來自 YouTube Music）` : '') +
     (ccR ? (ccR.ccKind === 'ja' ? '（第一筆是這部影片的日文字幕）' : `（第一筆用了這部影片的字幕「${ccR.ccTrack}」的時間）`) : '');
   status.textContent = (lrcErr ? `LRCLIB 連不上（${lrcErr.message}），只列出 YouTube Music 的歌詞。` : '') + (findResults.length
-    ? `找到 ${findResults.length} 筆${ytmNote}${used}，${want.duration ? '依跟影片時長的接近程度排序，' : ''}點一筆套用（綠色「同步」代表有時間軸）。`
-    : '沒找到。試試只填歌名、改用日文原名，或到「設定 → 編輯／貼上歌詞」自己貼。');
+    ? `找到 ${findResults.length} 筆${ytmNote}${used}${romaNote}，${want.duration ? '依跟影片時長的接近程度排序，' : ''}點一筆套用（綠色「同步」代表有時間軸）。`
+    : `沒找到${romaNote}。試試只填歌名、改用日文原名，或到「設定 → 編輯／貼上歌詞」自己貼。`);
   return findResults;
 }
 
@@ -1853,12 +1947,15 @@ export function applyFound(i, auto) {
   if (!text && !wl) return notify('這筆沒有歌詞內容（可能是純音樂）。');
   const SRC = r.src === 'cc' ? (r.ccKind === 'ja' ? 'YouTube 日文字幕' : `${r.baseSrc === 'ytm' ? 'YouTube Music' : 'LRCLIB'} 歌詞＋影片字幕時間`)
     : r.src === 'ytm' ? 'YouTube Music' : 'LRCLIB';
+  const before = lines;
   const c = cleanLyrics(wl ? copyLines(wl) : LRC.parse(text), r.src === 'cc' ? SRC : SRC + ' 歌詞');
   setOffset(0);
   appliedIdx = i;
-  if (auto) autoAppliedSig = lyricSig(); else markDirty();
+  if (auto) autoAppliedSig = lyricSig(); else { remapDictKeys(before, lines); markDirty(); }   // 換成別的版本：聽寫成績跟著搬到新時間
   renderFound(i);
-  setInfo({ track: r.trackName, artist: r.artistName, album: r.albumName || '', lyricDur: r.duration || 0,
+  // 用拼音找到的：歌名原本是日文就留著，不要換成拼音
+  const jp = /[\u3040-\u30ff\u3400-\u9fff]/, keepName = r.roma && jp.test(info.track || '') && !jp.test(r.trackName || '');
+  setInfo({ track: keepName ? info.track : r.trackName, artist: keepName && info.artist ? info.artist : r.artistName, album: r.albumName || '', lyricDur: r.duration || 0,
     source: `${SRC}（${wl ? '逐字時間' : r.syncedLyrics ? '有時間軸' : '純文字'}）` });
   const who = `${r.trackName} / ${r.artistName}`;
   if (!r.syncedLyrics && !wl) {
@@ -1915,7 +2012,8 @@ export function renderSync() {
 $('#syncStart').onclick = () => {
   if (!lines.length) return notify('請先貼上歌詞並按「套用歌詞」。');
   if (!videoId) return notify('請先載入影片。');
-  syncing = { lines: lines.map(l => ({ time: null, text: l.text })), next: 0 };
+  syncing = { lines: lines.map(l => ({ time: null, text: l.text })), next: 0, offset };
+  if (autoWant) autoWant.userPicked = true;   // 對時途中不要被自動找到的歌詞換掉
   setOffset(0);   // 重新打點記的是影片的原始時間，舊的微調不能再疊上去
   renderSync();
   seek(0);
@@ -1923,9 +2021,12 @@ $('#syncStart').onclick = () => {
 };
 $('#syncDone').onclick = async () => {
   if (!syncing) return;
+  const cur = syncing;
   const done = syncing.lines.filter(l => l.time !== null);
+  if (!done.length) { setOffset(syncing.offset); syncing = null; renderSync(); showTab('view'); showToast('一行都沒有打點，保留原本的歌詞。'); return; }
   const rest = syncing.lines.filter(l => l.time === null);
   if (rest.length && !await confirmAsk(`還有 ${rest.length} 行沒打點，這些行會被丟掉。確定完成？`, '完成')) return;
+  if (syncing !== cur) return;   // 等對話框時換歌了（歌單自動播下一首）：不要把這份歌詞套到別首
   syncing = null;
   const before = lines;
   setLines(done);
@@ -1934,13 +2035,15 @@ $('#syncDone').onclick = async () => {
   renderSync();
   showTab('view');
 };
-App.on('videoChange', () => { if (syncing) { syncing = null; renderSync(); } });
+// 換歌、或對時到一半換了別份歌詞：這次對時作廢（不然歌詞會停住不跟著播，按「完成」還會換回舊的歌詞）
+for (const ev of ['videoChange', 'linesChange']) App.on(ev, () => { if (syncing) { syncing = null; renderSync(); } });
 document.addEventListener('keydown', (e) => {
   if (dictActive()) return dictKey(e);
   if (!syncing || !$('#sync').classList.contains('active')) return;
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) return;
   if (e.key === ' ' || e.key === 'ArrowDown') {
     e.preventDefault();
+    if (e.repeat) return;   // 按住不放的自動重複不算，不然後面好幾行會被一次打完
     if (syncing.next < syncing.lines.length) { syncing.lines[syncing.next++].time = Math.round(now() * 100) / 100; renderSync(); }
   } else if (e.key === 'Backspace') {
     e.preventDefault();
@@ -2029,9 +2132,7 @@ export function saveSong() {
   if (!videoId) return false;
   if (!hasLyrics()) return false;   // 沒有歌詞不存（也不會把清單裡存好的歌詞蓋成空的）
   const lib = store.get('library', {});
-  let title = mode === 'page' && webview
-    ? webview.getTitle().replace(/^\(\d+\)\s*/, '').replace(/\s*-\s*YouTube$/, '')
-    : (playerReady && player.getVideoData && player.getVideoData().title);
+  let title = mode === 'page' && webview ? pageTitle() : (embedData() || {}).title;
   title = title || info.title || videoId;
   lib[videoId] = { title, lrc: LRC.stringify(lines), offset, upd: Date.now(),
     info: { track: info.track || '', artist: info.artist || '', album: info.album || '', lyricDur: info.lyricDur || 0 } };
@@ -2121,15 +2222,15 @@ export function remapDictKeys(oldLines, newLines) {
     return out;
   };
   const a = nth(oldLines), b = nth(newLines);
-  const out = {};
+  const out = { ...m }, set = {};
   let moved = false;
-  for (const [key, v] of Object.entries(m)) out[key] = v;
   for (let [id, oldKey] of a) {
     const newKey = b.get(id);
     const oldHit = dictKeyIn(m, Number(oldKey.split('|')[0]), id.replace(/#\d+$/, ''));
     if (oldHit && oldHit !== oldKey) oldKey = oldHit;
-    if (newKey && newKey !== oldKey && m[oldKey] !== undefined) { out[newKey] = m[oldKey]; delete out[oldKey]; moved = true; }
+    if (newKey && newKey !== oldKey && m[oldKey] !== undefined) { set[newKey] = m[oldKey]; delete out[oldKey]; moved = true; }
   }
+  Object.assign(out, set);   // 全部刪完再放：重複的歌詞，前一句的新時間可能剛好是後一句的舊時間
   if (moved) store.set(k, out);
 }
 export function saveStat(i, v) {
@@ -2181,7 +2282,12 @@ export let dPts = { key: '', lines: {} };
 const ptsKey = () => `${videoId || ''}|${dLevel}|${dInput}`;
 function lineReadingSegs(text) {
   if (!tokenizer || !tkReady) return null;
-  try { const toks = tokenizer.tokenize(text); return toks && toks.length ? Furigana.annotate(toks, text) : null; } catch { return null; }
+  try { const toks = tokenizer.tokenize(text); return toks && toks.length ? fixedSegs(Furigana.annotate(toks, text)) : null; } catch { return null; }
+}
+// 使用者改過讀音的字（宇宙→そら），打改過的讀音才算對（跟畫面上的振假名一樣）
+function fixedSegs(segs) {
+  const fixes = furiFixes();
+  return segs.map(s => (s.ruby && fixes[s.text] ? { ...s, ruby: fixes[s.text] } : s));
 }
 // 答對後自動跳下一行：記住是哪一行設的，換行了就取消（不然會跳過剛答完的下一行）
 function autoNext() {
@@ -2189,6 +2295,7 @@ function autoNext() {
   const idx = dict && dict.idx;
   dictTimer = setTimeout(() => { dictTimer = 0; if (dict && dict.idx === idx && dict.done && dictActive()) dictMove(1); }, 1300);
 }
+App.stopAutoNext = () => { if (dictTimer) { clearTimeout(dictTimer); dictTimer = 0; } };   // learn.js：按了 AI 講解就先不要跳
 export function dictLoad(i, play = true) {
   if (!lines[i] || lines[i].time === null) return;
   if (dictTimer) { clearTimeout(dictTimer); dictTimer = 0; }
@@ -2221,8 +2328,7 @@ export function dictLoad(i, play = true) {
     const d0 = dict, text = lines[i].text;
     tokenizeAsync(text).then((toks) => {
       if (dict !== d0 || !toks || !toks.length) return;
-      const segs = Furigana.annotate(toks, text);
-      if (!segs) return;
+      const segs = fixedSegs(Furigana.annotate(toks, text));
       const withR = Dictation.attachReadings(d0.blocks, text, segs);
       // 只補讀音，不重排：已經打的字、方塊順序都不動
       d0.blocks.forEach((b, k) => { if (withR[k] && withR[k].reading) b.reading = withR[k].reading; });
@@ -2253,7 +2359,7 @@ export function dictScore(how) {
   const n = dict.blocks.filter(b => !b.fixed).length;
   const early = segEnd !== null && segStarted && now() <= segEnd;
   const pts = Dictation.linePoints(n, how, dict.choice ? 'choice' : dict.typing, early);
-  const k = dictLineKey(lines[dict.idx].time, lines[dict.idx].text);
+  const k = dict.idx + '|' + lines[dict.idx].text;   // 不用時間當鍵：中途調過這行時間再重做，不能算兩次分
   dPts.lines[k] = Math.max(dPts.lines[k] || 0, pts);
   const total = Object.values(dPts.lines).reduce((a, b) => a + b, 0);
   const best = store.get('dictBest', {});
@@ -2282,7 +2388,7 @@ export function playSeg() {
   scheduleTick();
 }
 export function dictTick() {
-  if (segEnd === null || !dictActive()) return;
+  if (segEnd === null || !dictActive() || App.recording) return;   // 本機對時錄音中：不要自動暫停
   const t = now();
   if (t >= segStart - 0.5 && t <= segEnd) segStarted = true;
   if (performance.now() - segAt < (segStarted ? 500 : 2500)) return;

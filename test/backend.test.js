@@ -338,6 +338,30 @@ test('學習資料：還原備份進行中，一般寫入會被拒絕（409）�
   assert.ok(!names.some(n => n.endsWith('.partial')));
 });
 
+test('學習資料：有資料檔讀不到（唯讀）時也能從自動備份還原；留下的 .partial 會清掉', async () => {
+  const { createDataStore } = require('../lib/datastore');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-rebroken-'));
+  const hex = (k) => Buffer.from(k).toString('hex') + '.json';
+  const data = path.join(dir, 'data'), bk = path.join(dir, 'backups', '2026-01-01');
+  fs.mkdirSync(path.join(data, hex('library')), { recursive: true });   // 讀不到（EISDIR）
+  fs.writeFileSync(path.join(data, hex('vocab')), '"now"');
+  fs.mkdirSync(bk, { recursive: true });
+  fs.writeFileSync(path.join(bk, hex('library')), '"good"');
+  fs.mkdirSync(path.join(dir, 'backups', '2025-12-31.partial'));
+  const a = createDataStore({ getUserDataDir: () => dir });
+  assert.deepEqual(a.broken(), ['library']);
+  const r = await a.restoreBackup('2026-01-01');
+  assert.deepEqual(r.failed, []);
+  const b = createDataStore({ getUserDataDir: () => dir });
+  assert.equal(b.load().get('library'), '"good"');
+  assert.deepEqual(b.broken(), []);
+  assert.ok(!fs.readdirSync(path.join(dir, 'backups')).some(n => n.endsWith('.partial')));
+  // 還原前的資料也在，而且還能還原回去
+  const before = b.listBackups().find(x => /before-restore/.test(x.name));
+  assert.deepEqual((await b.restoreBackup(before.name)).failed, []);
+  assert.equal(b.load().get('vocab'), '"now"');
+});
+
 test('AI 設定檔內容壞掉時先另存一份，不會默默蓋掉；讀不到時拒絕存檔', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-aicorrupt-'));
   const file = path.join(dir, 'ai.json');
@@ -347,6 +371,10 @@ test('AI 設定檔內容壞掉時先另存一份，不會默默蓋掉；讀不�
   const saved = fs.readdirSync(dir).filter(n => n.startsWith('ai.json.corrupt-'));
   assert.equal(saved.length, 1);
   assert.match(fs.readFileSync(path.join(dir, saved[0]), 'utf8'), /sk-ant-abc/);
+  // 再讀幾次（每次 AI 請求都會讀）：同一個壞檔不要一直多存
+  const t0 = Date.now(); while (Date.now() - t0 < 5) { /* 讓檔名的時間不同 */ }
+  svc.aiLoad(); svc.aiLoad();
+  assert.equal(fs.readdirSync(dir).filter(n => n.startsWith('ai.json.corrupt-')).length, 1);
   // 讀不到（用資料夾模擬）：存檔要丟錯，不能蓋掉
   const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-ailock-'));
   fs.mkdirSync(path.join(dir2, 'ai.json'));

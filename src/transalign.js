@@ -61,6 +61,29 @@
     const S = (a, b) => simP(P(a), P(b));
     const map = {};
     let last = -1;
+    // 整段日文、整段中文輪流的網頁：先照段落配好（行數一樣才一行對一行），不能把「緊接在後面的中文」當成最後一行日文的翻譯
+    const blk = blocks();
+    function blocks() {
+      const jaL = page.map(l => isJa(l) || uniq.some(u => S(u, l) >= 0.6)), zhL = page.map((l, i) => !jaL[i] && isZh(l));
+      const inLy = (l) => uniq.some(u => S(u, l) >= 0.6);
+      const list = [];
+      for (let i = 0; i < page.length;) {
+        if (!jaL[i]) { i++; continue; }
+        let a = i; while (i < page.length && jaL[i]) i++;
+        const b = i; while (i < page.length && zhL[i]) i++;
+        while (a < b && !inLy(page[a])) a++;     // 段落前面的標題之類，不是歌詞
+        if (b > a && i > b) list.push({ a, r: b - a, b, z: i - b });
+      }
+      const isSt = (x) => x.r >= 2 && x.z >= 2, sum = (l) => l.reduce((n, x) => n + x.z, 0);
+      if (sum(list.filter(isSt)) <= sum(list.filter(x => !isSt(x)))) return null;   // 大多是一行日文一行中文
+      const to = new Map();
+      list.forEach((x, k) => {
+        if (!isSt(x)) to.set(x.b - 1, x.b);
+        // 最後一段的中文後面常接著「以上是翻譯」之類的字，多的不管；其他段落行數不一樣就不猜
+        else if (x.r === x.z || (k === list.length - 1 && x.z > x.r)) for (let n = 0; n < x.r; n++) to.set(x.a + n, x.b + n);
+      });
+      return to;
+    }
     // 方式一：日文一行、中文一行交錯（最常見）
     for (const ja of uniq) {
       let best = -1, bestS = 0;
@@ -75,7 +98,8 @@
       if (bestS < 0.6) tryRange(0, last + 1);
       if (bestS < 0.6) continue;
       last = best;
-      for (let k = best + 1; k <= best + 2 && k < page.length; k++) {
+      if (blk) { if (blk.has(best)) map[ja] = page[blk.get(best)]; }
+      else for (let k = best + 1; k <= best + 2 && k < page.length; k++) {
         const c = page[k];
         if (isZh(c) && !uniq.some(u => S(u, c) > 0.6)) { map[ja] = c; break; }
         if (isJa(c)) break;
@@ -97,7 +121,8 @@
     if ((hit < uniq.length * 0.6 || hit <= 1) && (anyMatch || (!pageHasJa && named))) {
       const zh = page.filter(l => isZh(l) && !isJa(l));
       const seq = jaLines.map(t => (t || '').trim()).filter(t => t && norm(t));
-      for (const n of [seq.length, uniq.length]) {
+      // 先找行數剛好一樣的（中文可能只寫一次副歌，剛好等於不重複的行數），都沒有才接受差一點的
+      for (const [n, exact] of [[seq.length, true], [uniq.length, true], [seq.length, false], [uniq.length, false]]) {
         // 找一段剛好 n 行（或差 1、2 行）的連續中文
         const runs = [];
         let run = [];
@@ -107,7 +132,7 @@
         }
         if (run.length) runs.push(run);
         const pool = runs.length ? runs.reduce((a, b) => (b.length > a.length ? b : a)) : zh;
-        const tol = Math.max(1, Math.round(n * 0.08));
+        const tol = exact ? 0 : Math.max(1, Math.round(n * 0.08));
         const list = Math.abs(pool.length - n) <= tol ? pool : (anyMatch || !ctx) && Math.abs(zh.length - n) <= tol ? zh : null;
         if (!list) continue;
         const src = n === seq.length ? seq : uniq;

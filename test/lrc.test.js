@@ -100,3 +100,18 @@ test('一行有非常多時間標籤也不會丟出 RangeError', () => {
   assert.equal(out.length, 200000);
   assert.equal(out[0].text, 'あ');
 });
+
+test('逐字時間用方括號寫的 LRC：標籤不會留在歌詞文字裡；只有 CR 換行也讀得懂', () => {
+  const r = LRC.parse('[00:12:00]君[00:12:50]の[00:13:00]名前[00:14:00]\r[00:15.00]次');
+  assert.deepEqual(r.map(l => [l.time, l.text]), [[12, '君の名前'], [15, '次']]);
+  assert.deepEqual(r[0].words, [{ text: '君', t: 0, e: null }, { text: 'の', t: 0.5, e: null }, { text: '名前', t: 1, e: 2 }]);
+});
+
+test('歌詞檔的文字編碼：UTF-8、Shift_JIS、UTF-16 都讀得出來', () => {
+  const want = '[00:01.00]夢を';
+  const ascii = [...Buffer.from('[00:01.00]')];
+  assert.strictEqual(LRC.decode(Buffer.from(want)), want);
+  assert.strictEqual(LRC.decode(Buffer.from('\ufeff' + want)), want);
+  assert.strictEqual(LRC.decode(Buffer.from([...ascii, 0x96, 0xb2, 0x82, 0xf0])), want);
+  assert.strictEqual(LRC.decode(Buffer.from('\ufeff' + want, 'utf16le')), want);
+});
