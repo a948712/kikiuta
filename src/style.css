@@ -507,7 +507,7 @@ body.sub-overlay #nowLine { cursor: move; }
 #fResults li:hover, #trResults li:hover, #vList li:hover { background: var(--fill-2); }
 #fResults li.applied, #trResults li.applied { background: var(--tint-soft); box-shadow: inset 3px 0 0 var(--tint); }
 #fResults .meta, #trResults .meta { color: var(--label-2); font-size: 12.5px; margin-left: 6px; }
-#fResults .tag { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; margin-left: 6px; background: var(--fill); color: var(--label-2); }
+#fResults .tag { display: inline-block; white-space: nowrap; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; margin-left: 6px; background: var(--fill); color: var(--label-2); }
 #fResults .tag.sync { background: var(--green-soft); color: var(--green-text); }
 #fResults .tag.nonja { background: var(--red-soft); color: var(--red-text); }
 #fResults .tag.ytm { background: var(--red-soft); color: var(--red-text); }

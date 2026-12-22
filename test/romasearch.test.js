@@ -31,6 +31,20 @@ test('長音、拼法不同也算同一個：toukyou＝Tokyo＝Tōkyō；si＝sh
   assert.equal(k('chuushin'), k('chushin')); assert.equal(k('shuu'), k('syuu'));
   assert.notEqual(k('yoru'), k('yori'));
 });
+test('斷詞的空格跟歌詞庫不一樣、歌手有罕用漢字也找得到：てねてね／悒うつぼ → tenetene／uutubo', async () => {
+  const d = db(q => (q.get('track_name') === 'tenetene' ? [rec(3, 'tenetene', 'uutubo', 117)] : []));
+  const r = async s => ({ 'てねてね': 'te nete ne', '悒うつぼ': '悒 utsu bo' }[s] || s);
+  const list = await LRCLIB.find({ track: 'てねてね', artist: '悒うつぼ', duration: 117, roma: r }, d.fn);
+  assert.equal(list.length, 1);
+  assert.equal(list.roma, 'tenetene');
+  assert.equal(LRCLIB.pick(list, list.want), 0);
+});
+test('歌詞庫用訓令式拼法（つ＝tu、し＝si）也會送出去查', async () => {
+  const d = db(() => []);
+  await LRCLIB.find({ track: '東京', artist: '', duration: 0, roma: async () => 'tsuki shizuku' }, d.fn);
+  const sent = d.urls.map(u => u.track_name);
+  for (const s of ['tsuki shizuku', 'tsukishizuku', 'tuki sizuku', 'tukisizuku']) assert.ok(sent.includes(s), s);
+});
 test('短的拼音又對不上歌手：只列出來，不自動套用', async () => {
   const d = db(q => (/sakura/i.test(q.get('track_name') || '') ? [rec(9, 'Sakura', '別人')] : []));
   const list = await LRCLIB.find({ track: 'さくら', artist: '米津玄師', duration: 200, roma }, d.fn);

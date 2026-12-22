@@ -98,9 +98,9 @@ const toast = (msg) => App.toast(msg);
 
   // ---------------- 影片下方：大按鈕列 ----------------
   const bar = el('div', { id: 'mBar' }, [
-    btn('mPrev', '⏮', '上一行', () => gotoLine(-1)),
-    btn('mPlay', '▶', '播放', togglePlay),
-    btn('mNext', '⏭', '下一行', () => gotoLine(1)),
+    btn('mPrev', '⏮︎', '上一行', () => gotoLine(-1)),
+    btn('mPlay', '▶︎', '播放', togglePlay),
+    btn('mNext', '⏭︎', '下一行', () => gotoLine(1)),
     btn('mRep', '↻', '重複', toggleRepeat, '重複目前這一行（再按一次取消）'),
     btn('mZh', '中', '翻譯', () => $('#transBtn').click(), '中文翻譯開關'),
     btn('mFsBtn', '⛶', '全螢幕', () => toggleFullscreen()),
@@ -141,9 +141,9 @@ const toast = (msg) => App.toast(msg);
         el('span', { id: 'mfsDur', text: '0:00' }),
       ]),
       el('div', { class: 'mfs-btns' }, [
-        btn('mfsPrev', '⏮', '上一行', () => gotoLine(-1)),
-        btn('mfsPlay', '▶', '播放', togglePlay),
-        btn('mfsNext', '⏭', '下一行', () => gotoLine(1)),
+        btn('mfsPrev', '⏮︎', '上一行', () => gotoLine(-1)),
+        btn('mfsPlay', '▶︎', '播放', togglePlay),
+        btn('mfsNext', '⏭︎', '下一行', () => gotoLine(1)),
         btn('mfsRep', '↻', '重複', toggleRepeat),
         btn('mfsZh', '中', '翻譯', () => $('#transBtn').click()),
       ]),
@@ -214,7 +214,7 @@ const toast = (msg) => App.toast(msg);
       last.p = p;
       for (const id of ['#mPlay', '#mfsPlay']) {
         const b = $(id); if (!b) continue;
-        b.querySelector('.mi').textContent = p ? '⏸' : '▶';
+        b.querySelector('.mi').textContent = p ? '⏸︎' : '▶︎';
         b.querySelector('.ml').textContent = p ? '暫停' : '播放';
       }
     }

@@ -114,8 +114,15 @@
     .replace(/m(?=[bpm])/g, 'n').replace(/tch/g, 'cch').replace(/wo/g, 'o')
     .replace(/ou|oo|oh(?![aiueo])/g, 'o').replace(/uu/g, 'u');
   const JP = /[\u3040-\u30ff\u3400-\u9fff々]/;
-  // 拼音搜尋要送的字：斷詞後的寫法，和長音縮短的寫法（toukyou → tokyo）
-  const romaForms = (r) => { const a = r.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim(); return [...new Set([a, a.replace(/ou|oo/g, 'o').replace(/uu/g, 'u')])].filter(Boolean); };
+  // 拼音搜尋要送的字。斷詞的空格不一定跟歌詞庫一樣（てねてね 會拆成 te nete ne，歌詞庫寫 tenetene），
+  // 所以有空格、連在一起的都送；再加上長音縮短（toukyou → tokyo）和訓令式拼法（utsubo → utubo）
+  const kunrei = (s) => s.replace(/sh(?=[auo])/g, 'sy').replace(/tch|cch/g, 'tty').replace(/ch(?=[auo])/g, 'ty').replace(/j(?=[auo])/g, 'zy')
+    .replace(/ttyi/g, 'tti').replace(/shi/g, 'si').replace(/chi/g, 'ti').replace(/tsu/g, 'tu').replace(/fu/g, 'hu').replace(/ji/g, 'zi');
+  const romaForms = (r) => {
+    const a = r.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim(), j = a.replace(/[ ']/g, '');
+    const short = (s) => s.replace(/ou|oo/g, 'o').replace(/uu/g, 'u');
+    return [...new Set([a, j, short(a), short(j), kunrei(a), kunrei(j)])].filter(Boolean);
+  };
 
   // 用歌名的拼音再找一輪。roma(text) → Promise<拼音>（由畫面提供，要用振假名字典）。
   //   歌名是日文：用拼音搜；歌名本來就是拼音：列出這位歌手的歌，把日文歌名轉成拼音來比。
@@ -126,14 +133,17 @@
     const tr = jp ? await roma(track) : track;
     const key = romaKey(tr);
     if (key.length < 2 || JP.test(tr)) return { list: [], tried: 0, text: '' };   // 有字讀不出來：拼音不完整，不用
-    const ar = JP.test(artist) ? await roma(artist) : artist, akey = JP.test(ar) ? '' : romaKey(ar);
+    const ar = JP.test(artist) ? await roma(artist) : artist, part = JP.test(ar);
+    // 歌手有讀不出來的漢字（悒うつぼ → 悒 utsu bo）：剩下的夠長就用剩下的比
+    let akey = romaKey(part ? ar.replace(new RegExp(JP.source, 'g'), ' ') : ar);
+    if (part && akey.length < 4) akey = '';
     const forms = jp ? romaForms(tr) : [], jobs = [];
     if (forms.length) {
       if (artist) jobs.push({ q: `${forms[0]} ${artist}` });
       for (const f of forms) jobs.push({ track_name: f });
     }
     if (artist) jobs.push({ q: artist });
-    if (akey && akey !== romaKey(artist)) jobs.push({ q: romaForms(ar)[0] });
+    if (akey && !part && akey !== romaKey(artist)) jobs.push({ q: romaForms(ar)[0] });
     const settled = await Promise.allSettled(jobs.map(p => call('search', p, fetchFn)));
     const seen = new Map();
     for (const s of settled) if (s.status === 'fulfilled') for (const r of s.value || []) if (r && !seen.has(r.id)) seen.set(r.id, r);
@@ -144,7 +154,7 @@
       const na = akey && !JP.test(r.artistName || '') ? romaKey(r.artistName) : '';
       list.push({ ...r, roma: key.length, ...(na && (na === akey || (akey.length >= 4 && na.includes(akey))) ? { romaArtist: true } : {}) });
     }
-    return { list, tried: jobs.length, text: jp ? tr : '' };
+    return { list, tried: jobs.length, text: jp ? (/^[\u3040-\u30ff\s]+$/.test(track) ? tr.replace(/ /g, '') : tr) : '' };
   }
 
   async function call(kind, params, fetchFn) {

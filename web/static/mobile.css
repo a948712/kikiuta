@@ -34,7 +34,7 @@ html.m input[type=checkbox]:not(.setrow input), html.m input[type=radio] { width
 html.m input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), html.m textarea, html.m select { font-size:16px; /* iPhone 點了才不會自動放大 */ }
 
 /* ---- 上方：搜尋列 ---- */
-html.m header { flex:none; flex-wrap:nowrap; gap:6px; padding:6px 8px; padding-top:calc(6px + env(safe-area-inset-top)); align-items:center; }
+html.m header { flex:none; height:auto; /* 桌面版固定 52px：iPhone 加入主畫面後，上面多了狀態列的高度會放不下、蓋到影片 */ flex-wrap:nowrap; gap:6px; padding:6px 8px; padding-top:calc(6px + env(safe-area-inset-top)); align-items:center; }
 html.m header #url { flex:1; min-width:0; border-radius:999px; padding:8px 14px 8px 36px; /* 左邊留給放大鏡圖示 */ }
 html.m header #loadBtn { flex:none; width:42px; padding:0; border-radius:999px; font-size:18px; }
 html.m header > #library, html.m header > #saveBtn, html.m header > #deleteBtn { display:none; }
@@ -58,7 +58,7 @@ html.m body.sub-overlay #nowLine:hover { outline:none; }
 
 html.m #mBar { display:flex; justify-content:space-around; gap:2px; padding:4px 4px 6px; border-bottom:1px solid var(--line); background:#171a21;
   --text:#f5f5f7; --muted:rgba(235,235,245,.72); --accent:#8a7cff; /* 按鈕列永遠是深色底 */ }
-.mbtn { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; flex:1; min-width:0; padding:4px 0 !important;
+.mbtn { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; flex:1; min-width:0; padding:4px 0 !important; box-shadow:none !important;
   background:none !important; border:0 !important; border-radius:10px; color:var(--text); min-height:48px !important; }
 .mbtn .mi { font-size:20px; line-height:1.1; }
 .mbtn .ml { font-size:10.5px; color:var(--muted); white-space:nowrap; }
@@ -186,3 +186,8 @@ html.m body.m-fs.mfs-ui #nowLine { bottom:calc(118px + env(safe-area-inset-botto
   .mfs-btns .mbtn { min-height:60px !important; }
 }
 html.m .msheet .grp { flex-wrap:wrap; } html.m .msheet .glbl { flex:0 0 100%; white-space:nowrap; }   /* 「歌詞時間微調」不要被擠成直的 */
+
+/* 加入主畫面（沒有網址列）：iPhone 直拿時 100dvh 會少算狀態列的高度，最下面空一塊；這時用 100vh 才是整個畫面 */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html.m, html.m body, html.m body.m-fs #playerWrap { height:100vh; }
+}

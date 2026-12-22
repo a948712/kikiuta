@@ -24,6 +24,13 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       await p.fill('#url', 'https://youtu.be/aaaaaaaaaaa'); await tap('#loadBtn');
       await p.waitForSelector('#lyrics li ruby', { timeout: 15000 });
     });
+    await step('iPhone 狀態列（瀏海）高度下，搜尋列不會蓋到影片', async () => {
+      await p.evaluate(() => { document.querySelector('header').style.paddingTop = '53px'; });
+      const r = await p.evaluate(() => { const b = (q) => document.querySelector(q).getBoundingClientRect(); return { url: b('#url').bottom, head: b('header').bottom, video: b('#playerWrap').top, tabs: b('#tabs').bottom, h: innerHeight }; });
+      must(r.url <= r.head && r.head <= r.video + 1 && Math.abs(r.tabs - r.h) <= 1, JSON.stringify(r));
+      if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/${dev.replace(/ /g, '')}.png` });
+      await p.evaluate(() => { document.querySelector('header').style.paddingTop = ''; });
+    });
     await step('播放、上一行、下一行、重複、翻譯', async () => {
       if (!await p.evaluate(() => window.__yt.getPlayerState() === 1)) await tap('#mPlay');
       await wait(300); must(await p.evaluate(() => window.__yt.getPlayerState() === 1), '沒有播放');
