@@ -39,6 +39,8 @@ if errorlevel 1 (
   exit /b 1
 )
 
+node setup-electron.js --after-build
+
 for /f "delims=" %%v in ('node -p "require('./package.json').version"') do set APPVER=%%v
 
 echo.

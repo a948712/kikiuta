@@ -45,6 +45,18 @@ function extract(zip) {
   }
 }
 
+// 有些工具（例如會把資料夾開放給沙箱使用的 AI 程式）會把整個專案資料夾標成「低完整性」（Low Mandatory Level）。
+// 裡面的 electron.exe 就會用低權限啟動，Chromium 的沙箱初始化失敗，程式一開就當掉（結束代碼 0x80000003），沒有任何訊息。
+// 只把程式自己的資料夾改回一般的 Medium；不動專案資料夾的其他權限。
+function fixIntegrity(target) {
+  if (process.platform !== 'win32' || !fs.existsSync(target)) return;
+  const icacls = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'icacls.exe');
+  try {
+    cp.execFileSync(icacls, [target, '/setintegritylevel', '(OI)(CI)M', '/Q'], { stdio: 'ignore' });
+  } catch (e) {
+    console.warn('[warning] Could not reset the integrity level of', target, '-', e.message);
+  }
+}
 // 開發模式（start.bat）也打開 cookie 加密，跟安裝版一樣：兩邊共用同一個資料夾，
 // 不一致的話輪流開會讀不到對方存的 YouTube 登入（看起來像被登出）。
 async function cookieFuse() {
@@ -66,7 +78,9 @@ async function cookieFuse() {
 }
 
 (async () => {
-  if (installed()) return cookieFuse();
+  // build.bat 打包完再呼叫一次：安裝檔和 win-unpacked 也會繼承到 Low，不改的話一樣打不開
+  if (process.argv.includes('--after-build')) return fixIntegrity(path.join(__dirname, 'release'));
+  if (installed()) { fixIntegrity(dist); return cookieFuse(); }
   // @electron/get 是 ES Module：用 import() 載入（require 只有較新的 Node 才能載入 ES Module）
   const { downloadArtifact } = await import(pathToFileURL(require.resolve('@electron/get', { paths: [dir] })).href);
   console.log(`Downloading Electron ${pkg.version} (about 120 MB, first run only)...`);
@@ -85,6 +99,7 @@ async function cookieFuse() {
   if (fs.existsSync(dts)) fs.renameSync(dts, path.join(dir, 'electron.d.ts'));
   fs.writeFileSync(path.join(dir, 'path.txt'), platformPath);
   if (!installed()) throw new Error('Electron files are incomplete after extraction.');
+  fixIntegrity(dist);
   await cookieFuse();
   console.log('Electron is ready.');
 })().catch((e) => { console.error(e); process.exit(1); });
