@@ -40,7 +40,7 @@ export default {
     // 這能擋住「別的網站」從瀏覽器借用這裡（瀏覽器不讓網頁偽造這兩個標頭），也擋掉沒帶標頭的簡單機器人。
     // 注意：curl 或程式可以自己填這兩個標頭，所以這不是密碼；要防止被大量濫用，請在 Cloudflare 加
     // 「速率限制規則」（做法見 web/README.md）。畫面檔案（public/）不受影響。
-    const api = /^\/(lrclib\/(search|get)|jisho|zh|raw|ytm|ytcc|ai\/(config|translate|dict|grammar|song|explain|align))$/.test(p);
+    const api = /^\/(lrclib\/(search|get)|jisho|zh|raw|ytm|ytcc|ai\/(config|translate|dict|grammar|title|explain|align))$/.test(p);
     if (!api) return env.ASSETS ? withSecurity(await env.ASSETS.fetch(req)) : new Response('not found', { status: 404 });
     const site = req.headers.get('sec-fetch-site');
     const origin = req.headers.get('origin');
@@ -276,7 +276,7 @@ async function aiRoute(p, body) {
   }
   if (p === '/ai/dict') return aiDict(c, body);
   if (p === '/ai/grammar') return aiGrammar(c, body);
-  if (p === '/ai/song') return aiSong(c, body);
+  if (p === '/ai/title') return aiTitle(c, body);
   if (p === '/ai/explain') return aiExplain(c, body);
   return { error: 'not found' };
 }
@@ -672,30 +672,45 @@ async function aiExplain(c, b) {
 }
 
 // ---- 從 YouTube 影片標題判斷歌名、歌手（找歌詞用） ----
-const SONG_SYSTEM = [
-  '你是音樂資料專家。使用者給你一部 YouTube 影片的標題和頻道名稱，請判斷影片裡是哪一首歌。',
-  '只輸出一個 JSON 物件，不要其他文字：',
-  '{"track":"歌名：用這首歌官方的原文寫法（日文歌寫日文原名），不要加 MV、Official、Cover、歌ってみた、動畫名、括號說明",',
-  '"artist":"原唱的歌手或團體：官方原文寫法（例如 米津玄師、YOASOBI、Ado）",',
-  '"altTracks":["歌名的其他常見寫法，例如英文名、羅馬拼音、去掉副標題的寫法；最多 3 個，沒有就空陣列"],',
-  '"altArtists":["歌手的其他常見寫法，例如英文或羅馬拼音；最多 2 個"],',
-  '"cover":"影片是翻唱的話寫翻唱者，不是就空字串",',
-  '"confident":true}',
-  '看不出是哪一首歌時，track 寫空字串、confident 寫 false。',
+// 下面到 cleanTitleReply 為止跟桌面版 lib/ai.js 完全一樣（test/webworker.test.js 會檢查），改那邊時這裡也要改
+const TITLE_SYSTEM = [
+  '你幫一個日文歌詞搜尋程式整理 YouTube 影片標題。標題裡常混著歌名、歌手，還有沒用的字（MV、Official Video、中日字幕、TVアニメ名稱、OP/ED、歌ってみた、covered by、日期、頻道宣傳等）。',
+  '請判斷哪些字是歌名、哪些是歌手，只輸出一個 JSON 物件，不要其他文字：',
+  '{"track":"歌名（有日文原名就一定填日文；不要加引號、括號、MV 等字）","artist":"歌手（照原文；翻唱或歌ってみた填原唱歌手，不確定原唱就空字串）",',
+  '"trackAlt":["歌名的其他寫法，例如官方英文名、羅馬拼音（拼音和英文譯名只能放這裡）、去掉副標的短名；沒有就空陣列"],"artistAlt":["歌手的其他寫法；沒有就空陣列"],',
+  '"cover":是否為翻唱（true/false）,"singer":"翻唱時實際唱的人；不是翻唱就空字串","tie":"標題裡的動畫、電影、廣告等名稱；沒有就空字串","sure":判斷的把握（0～1）}',
+  '注意：頻道名常常就是歌手（去掉 Official、公式、- Topic、VEVO）；「」『』裡可能是歌名也可能是動畫名，依上下文判斷；動畫名不是歌名。',
+  '標題裡有日文歌名就照抄，不要改寫成羅馬拼音或英文，例如「OP『果てのない旅』」的 track 是「果てのない旅」，不是「Hate no Nai Tabi」。標題只有羅馬拼音或英文譯名時，確定知道日文原名才填日文，不確定就照標題寫，不要猜。正式歌名本來就是英文的（例如 Lemon）照英文寫。',
+  '你知道這首歌的話，用正式的歌名和歌手名；不知道就只從標題裡挑，不要自己編。',
 ].join('\n');
-function songOut(j) {
-  const s = (v, n) => clip(v, n).trim();
-  const arr = (v, n) => (Array.isArray(v) ? v : []).map(x => s(x, 120)).filter(Boolean).slice(0, n);
-  return { track: s(j.track, 120), artist: s(j.artist, 120), altTracks: arr(j.altTracks, 3), altArtists: arr(j.altArtists, 2), cover: s(j.cover, 120), confident: j.confident !== false };
+
+// 整理 AI 回的歌名／歌手（拿掉多餘的引號、空白，限制長度）
+function cleanTitleReply(j) {
+  if (!j || typeof j !== 'object') return null;
+  const one = (v) => clip(v, 120).replace(/^[\s「『"“'【\[]+|[\s」』"”'】\]]+$/g, '').replace(/\s+/g, ' ').trim();
+  const many = (v) => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []).map(one).filter(Boolean).slice(0, 4);
+  const out = {
+    track: one(j.track), artist: one(j.artist), trackAlt: many(j.trackAlt), artistAlt: many(j.artistAlt),
+    cover: j.cover === true || j.cover === 'true', singer: one(j.singer), tie: one(j.tie),
+    sure: Math.max(0, Math.min(1, Number(j.sure) || 0)),
+  };
+  if (!out.track) return null;
+  out.trackAlt = out.trackAlt.filter(x => x !== out.track);
+  out.artistAlt = out.artistAlt.filter(x => x !== out.artist);
+  return out;
 }
-async function aiSong(c, b) {
-  const title = clip(b.title, 200).trim();
+async function aiTitle(c, b) {
+  const title = clip(b.title, 300).trim();
   if (!title) throw new Error('沒有影片標題');
-  const user = `影片標題：${title}\n頻道名稱：${clip(b.author, 100).trim() || '（不知道）'}`;
-  const r = await aiRun(c, SONG_SYSTEM, user, { quick: true, json: true });
-  const j = pickJson(r.text);
-  if (!j) throw new Error('AI 回傳的格式看不懂');
-  return { song: songOut(j), provider: r.provider, model: r.model, usage: r.usage };
+  const user = [
+    `影片標題：${title}`,
+    b.author ? `頻道名稱：${clip(b.author, 120)}` : '',
+    b.duration ? `影片長度：${Math.round(Number(b.duration) || 0)} 秒` : '',
+  ].filter(Boolean).join('\n');
+  const r = await aiRun(c, TITLE_SYSTEM, user, { quick: true, json: true });
+  const out = cleanTitleReply(pickJson(r.text));
+  if (!out) throw new Error('AI 回傳的格式看不懂');
+  return { t: out, provider: r.provider, model: r.model, usage: r.usage };
 }
 
 // ---- AI 對時：Gemini 直接聽 YouTube 影片，找每一行開始唱的時間 ----

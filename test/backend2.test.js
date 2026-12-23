@@ -106,3 +106,27 @@ test('fetchBuf：網址的帳號部分不合法時只回報錯誤，期限到了
     assert.equal(got.length, 0);
   } finally { process.off('uncaughtException', on); }
 });
+
+test('fetchBuf：轉到別的網站不帶 cookie 和授權標頭，同一個網站照樣帶', async () => {
+  const http = require('http'), { EventEmitter } = require('events');
+  const { fetchBuf } = require('../lib/ssrf');
+  const real = http.get, seen = [];
+  // 假的網路：a.example/1 → a.example/2 → b.example/3 → a.example/4
+  const next = { '/1': '/2', '/2': 'http://b.example/3', '/3': 'http://a.example/4' };
+  http.get = (u, opt, cb) => {
+    seen.push([u.host + u.pathname, opt.headers]);
+    const req = new EventEmitter(); req.destroy = () => {};
+    setImmediate(() => {
+      const up = new EventEmitter(); up.resume = () => {};
+      up.headers = next[u.pathname] ? { location: next[u.pathname] } : {}; up.statusCode = next[u.pathname] ? 302 : 200;
+      cb(up); setImmediate(() => { up.emit('data', Buffer.from('ok')); up.emit('end'); });
+    });
+    return req;
+  };
+  try {
+    const r = await fetchBuf('http://a.example/1', { headers: { Cookie: 'a=1', authorization: 'x', 'X-Other': 'y' }, lookupFn: async () => [{ address: '93.184.216.34', family: 4 }] });
+    assert.equal(r.body.toString(), 'ok');
+    assert.deepEqual(seen.map(([u, h]) => [u, h.Cookie, h.authorization, h['X-Other']]), [
+      ['a.example/1', 'a=1', 'x', 'y'], ['a.example/2', 'a=1', 'x', 'y'], ['b.example/3', undefined, undefined, 'y'], ['a.example/4', undefined, undefined, 'y']]);
+  } finally { http.get = real; }
+});

@@ -146,7 +146,7 @@ async function saveAi(c) {
   await B.storage.local.set({ aiOn: !!c[provider + 'Key'] });
 }
 async function ai(path, body) {
-  if (!/^\/ai\/(config|translate|dict|grammar|song)$/.test(path)) throw new Error('bad path');
+  if (!/^\/ai\/(config|translate|dict|grammar|title)$/.test(path)) throw new Error('bad path');
   const cfg = await loadAi();
   if (path === '/ai/config' && Object.keys(body).length) {
     if (PROVIDERS.includes(body.provider)) cfg.provider = body.provider;
@@ -162,19 +162,20 @@ async function ai(path, body) {
   if (r && r._last) { const c = await loadAi(); c.last = { ...(c.last || {}), ...r._last }; await saveAi(c); delete r._last; }
   return r;
 }
-// 從影片標題認歌名歌手（同桌面版 aiSongFor），結果記在 storage 'aiSong'
-async function aiSongFor(vid, title, author) {
+// 從影片標題認歌名歌手（同桌面版 App.aiSongName），結果記在 storage 'aiTitle'（舊版記在 'aiSong'，格式不同，不再用）
+B.storage.local.remove('aiSong');
+async function aiSongFor(vid, title, author, duration) {
   if (!vid || !title || !(await B.storage.local.get('aiOn')).aiOn) return null;
-  const { aiSong: cache = {} } = await B.storage.local.get('aiSong');
-  if (cache[vid] && cache[vid].title === title) return cache[vid].song;
+  const { aiTitle: cache = {} } = await B.storage.local.get('aiTitle');
+  if (cache[vid] && cache[vid].title === title) return cache[vid].t;
   let r;
-  try { r = await ai('/ai/song', { title, author: author || '' }); } catch { return null; }   // AI 失敗就照原本的方式找
-  if (!r || r.error || !r.song) return null;
-  cache[vid] = { title, song: r.song, at: Date.now() };
+  try { r = await ai('/ai/title', { title, author: author || '', duration: duration || 0 }); } catch { return null; }   // AI 失敗就照原本的方式找
+  if (!r || r.error || !r.t) return null;
+  cache[vid] = { title, t: r.t, at: Date.now() };
   const keys = Object.keys(cache);
   if (keys.length > 300) keys.sort((a, b) => (cache[a].at || 0) - (cache[b].at || 0)).slice(0, keys.length - 300).forEach(k => delete cache[k]);
-  await B.storage.local.set({ aiSong: cache });
-  return r.song;
+  await B.storage.local.set({ aiTitle: cache });
+  return r.t;
 }
 
 // ---- 舊歌詞自動清理：最多留 300 首（依 saved 時間，最久沒更新的先刪，song: 和 ov: 一起刪） ----

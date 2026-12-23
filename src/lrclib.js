@@ -101,7 +101,21 @@
         for (let j = i + 1; j < uniq.length; j++) { add(uniq[j], uniq[i]); add(uniq[i], uniq[j]); }
     }
     for (const s of uniq) add(s, auth);
-    return out.slice(0, 8);
+    // 只用空格或 OP／ED 等字隔開的（「動畫名 OP 歌名」「歌手 歌名」）：再照這些地方拆。
+    // 英文字之間的空格不拆（Racing into the Night 是一個歌名）；拆出太多塊的比較像一句話，不用
+    for (const s of raw.replace(BRACKETS, ' | ').replace(/[「『“"」』”"]/g, ' | ').split(SEP)) {
+      const parts = [];
+      for (const chunk of s.replace(NOISE, ' | ').replace(NOISE_UPPER, ' | ').split('|')) {
+        let en = [];
+        const flush = () => { if (en.length) parts.push(en.join(' ')); en = []; };
+        for (const w of chunk.split(/[\s　]+/).filter(Boolean)) { if (JP.test(w)) { flush(); parts.push(w); } else en.push(w); }
+        flush();
+      }
+      const ps = [...new Set(parts.map(strip).filter(x => norm(x)))];
+      if (ps.length < 2 || ps.length > 5) continue;
+      for (const a of ps) for (const b of ps) if (a !== b) add(a, b);
+    }
+    return out.slice(0, 16);
   }
 
   // ---- 羅馬拼音 ----
@@ -157,6 +171,39 @@
     return { list, tried: jobs.length, text: jp ? (/^[\u3040-\u30ff\s]+$/.test(track) ? tr.replace(/ /g, '') : tr) : '' };
   }
 
+  // 標題拆出來的字是不是 AI 認出的動畫／作品名（寫法可能差一點：標題是全名、AI 只寫簡稱，或反過來）
+  function isTie(s, tie) {
+    const n = norm(s), m = norm(tie);
+    if (!n || !m) return false;
+    return n === m || (m.length >= 4 && n.includes(m)) || (n.length >= 4 && n.length >= m.length * 0.6 && m.includes(n));
+  }
+
+  // AI 從標題認出的結果 → 搜尋計畫。title、author：影片標題、頻道；roma(text) → Promise<拼音>（可省略）
+  //   track／artist：優先用的歌名、歌手。AI 給拼音、標題裡有讀音相同的日文歌名時，換成日文
+  //   hints：AI 的歌名、歌手，跟規則拆的一起比分；people：AI 認出的歌手（find 不拿來當歌名）
+  //   jaName：確定有日文歌名（find 選歌名時不算非日文歌詞）；tie：動畫名（find 不拿它當歌名、歌手）
+  async function aiPlan(t, title, author, roma) {
+    const artist = t.artist || '', tie = t.tie || '', trackAlt = t.trackAlt || [], artistAlt = t.artistAlt || [];
+    const rule = candidates(title, author);
+    let track = t.track;
+    const key = JP.test(track) ? '' : romaKey(track);
+    if (key.length >= 2 && typeof roma === 'function') {
+      for (const name of new Set([...rule.map(c => c.track), ...trackAlt].filter(s => JP.test(s)))) {
+        const r = await Promise.resolve(roma(name)).catch(() => '');
+        if (r && !JP.test(r) && romaKey(r) === key) { track = name; break; }
+      }
+    }
+    const hints = [{ track, artist, ai: true }];
+    const add = (tr, ar, ai) => { if (tr && !hints.some(h => norm(h.track) === norm(tr) && norm(h.artist) === norm(ar))) hints.push({ track: tr, artist: ar, ai }); };
+    if (artistAlt[0]) add(track, artistAlt[0], true);
+    // 其他寫法也比比看；只是同一個歌名的拼音就不用（find 本來就會用拼音再找一輪）
+    if (trackAlt[0]) {
+      const r = JP.test(track) && !JP.test(trackAlt[0]) && typeof roma === 'function' ? await Promise.resolve().then(() => roma(track)).catch(() => '') : '';
+      if (!r || romaKey(r) !== romaKey(trackAlt[0])) add(trackAlt[0], artist, true);
+    }
+    return { track, artist, tie, hints, people: [artist, ...artistAlt, t.singer].filter(Boolean), jaName: JP.test(track) };
+  }
+
   async function call(kind, params, fetchFn) {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v) qs.set(k, v);
@@ -173,118 +220,147 @@
     return s.length > 22 || /[【】\[\]［］()（）「」『』／/|｜]|\s[-–—~〜]\s/.test(s);
   }
 
-  // 依多組關鍵字搜尋，分批送出以免同時過多請求觸發限流
+  // ---- 評分：AI 認的、規則從標題拆的歌名都用同一套比 ----
+  const near = (r, duration) => !!(duration && r.duration && Math.abs(r.duration - duration) <= 4);
+  // 這筆的歌手有沒有出現在影片標題或頻道名（只拿來比對，不拿去搜尋）
+  function artistShown(r, track, title, author) {
+    return String(r.artistName || '').split(/\s+-\s+|[、,，&＆/／×]|\s+x\s+|\s*feat\.?\s/i).map(norm)
+      .some(a => a.length >= 2 && a !== norm(track) && [title, author].some(s => norm(s).includes(a)));
+  }
+  // 歌名完全相同（或拼音相同）4／部分相同 1、日文 3、有時間軸 2、長度差 4 秒內 3、歌手出現在標題或頻道名 2（滿分 14）
+  // 歌名對不上、沒歌詞是 0；jaName（確定有日文歌名）時，英文翻唱、拼音歌詞也是 0
+  function nameScore(r, track, { title, author, duration, jaName }) {
+    if (!hasLyrics(r) || !nameOk(r, track) || (jaName && !isJa(r))) return 0;
+    const same = r.roma ? r.roma >= 8 || r.romaArtist : norm(r.trackName) === norm(track);
+    return (same ? 4 : 1) + (isJa(r) ? 3 : 0) + (r.syncedLyrics ? 2 : 0) + (near(r, duration) ? 3 : 0)
+      + (r.romaArtist || artistShown(r, track, title, author) ? 2 : 0);
+  }
+  const NAME_FULL = 14;
+  const MANY = 10;       // 歌名對得上的有這麼多筆：很常見的歌名，要靠歌手分
+  const FULL_ROUNDS = 4; // 最多幾個歌名找完整一輪（加歌手、拼音、YouTube Music）
+
+  // 候選組合 → 歌名清單 [{ track, ai, artists }]：AI 認的最前面，沒拆開的整串標題最後面
+  function nameList(cands) {
+    const m = new Map();
+    for (const c of cands) {
+      const k = norm(c.track); if (!k) continue;
+      if (!m.has(k)) m.set(k, { track: c.track, ai: !!c.ai, artists: [] });
+      const n = m.get(k), a = c.artist;
+      if (norm(a) && !n.artists.some(x => norm(x) === norm(a))) n.artists.push(a);
+    }
+    const all = [...m.entries()];
+    const whole = (k) => all.filter(([x]) => x !== k && k.includes(x)).length >= 2;
+    const order = ([k, n]) => (n.ai ? 0 : whole(k) ? 2 : 1);
+    return all.sort((a, b) => order(a) - order(b)).map(([, n]) => n).slice(0, 6);
+  }
+
+  // 找歌詞。want: { track, artist, duration, title, author, … }
+  //   hints／tie／people／jaName：aiPlan 的結果；artistKnown：可靠的歌手（使用者填的）；artistGuess：artist 只是程式猜的
+  //   roma(text) → Promise<拼音>；ytm(track, artist) → Promise<YouTube Music 的一筆或 null>（都可省略）
+  // 1. 每個歌名先只用歌名搜（猜的歌手常常是動畫名；可靠的歌手才直接一起搜）
+  // 2. 最像的幾個歌名各自找完整一輪：太多筆或沒有能自動套用的才加歌手、還是沒有就用拼音、再加上 YouTube Music
+  // 3. 比整份結果：最好那筆的分數高的 → 日文歌詞多的 → 筆數多的 → 排在前面的
   async function find(want, fetchFn) {
     const { track, artist, duration } = want;
     const title = want.title || (isLong(track) ? track : '');
     const author = want.author !== undefined ? want.author : artist;
-    // AI 從標題認出來的歌名／歌手（want.hints）排最前面，接著才是規則拆出來的
-    const hints = (Array.isArray(want.hints) ? want.hints : [])
-      .filter(h => h && norm(h.track)).map(h => ({ track: String(h.track), artist: String(h.artist || ''), ai: true }));
-    let cands = hints.slice(0, 4);
-    const addC = (c) => { if (!cands.some(x => norm(x.track) === norm(c.track) && norm(x.artist) === norm(c.artist))) cands.push(c); };
-    if (!(title && isLong(track))) addC({ track, artist });
-    if (title) for (const c of candidates(title, author)) addC(c);
-    cands = cands.filter(c => norm(c.track)).slice(0, hints.length ? 7 : 6);
-    if (!cands.length) return Object.assign([], { want, tried: 0 });
-
-    const jobs = [], keys = new Set();
-    const job = (p) => { const k = JSON.stringify(p); if (!keys.has(k)) { keys.add(k); jobs.push(p); } };
-    cands.forEach((c, i) => {
-      if (c.artist) job({ track_name: c.track, artist_name: c.artist });
-      if (i < 3) job({ q: [c.track, c.artist].filter(Boolean).join(' ') });
-      if (i === 0 || !c.artist || (c.ai && i < 2)) job({ track_name: c.track });
-    });
-    if (title) { const whole = strip(title).replace(/[「」『』"“”]/g, ' ').replace(/\s+/g, ' ').trim(); if (whole) job({ q: whole }); }
-
-    const seen = new Map();
-    let firstErr = null, ok = 0, tried = 0;
-    const runBatch = async (batch) => {
-      if (!batch.length) return;
-      tried += batch.length;
-      const settled = await Promise.allSettled(batch.map(p => call('search', p, fetchFn)));
-      for (const s of settled) {
-        if (s.status === 'rejected') { firstErr = firstErr || s.reason; continue; }
-        ok++;
-        for (const r of s.value || []) if (r && !seen.has(r.id)) seen.set(r.id, r);
-      }
-    };
-
-    const capped = jobs.slice(0, 12);
-    await runBatch(capped.slice(0, 4));
-    const hasSyncedJa = [...seen.values()].filter(r => r.syncedLyrics && !r.instrumental && isJa(r)).length;
-    if (hasSyncedJa < 2 && capped.length > 4) await runBatch(capped.slice(4));
-    if (!ok && firstErr) throw firstErr;
-    const all = [...seen.values()];
-
-    // 替每組關鍵字打分：對得上的歌越多、有時間軸、歌手也對上、時長接近 → 分數越高
-    const ctx = { title: title || '', author: author || '' };
-    let best = cands[0], bestScore = -1;
-    cands.forEach((c, i) => {
-      const w = { ...c, duration, ...ctx };
-      let s = 0;
-      for (const r of all) {
-        if (!hasLyrics(r) || !nameOk(r, c.track)) continue;
-        s += 1;
-        if (r.syncedLyrics) s += 1;
-        if (artistOk(r, w)) s += 3;
-        if (duration && r.duration && Math.abs(r.duration - duration) <= 4) s += 3;
-      }
-      if (c.ai && s > 0) s += 6;   // AI 認的歌名有找到歌詞：優先（規則拆的常把動畫名當歌名，結果反而比較多）
-      s -= i * 0.01;  // 同分時前面的（較可能）優先
-      if (s > bestScore) { bestScore = s; best = c; }
-    });
-    const chosen = { ...want, track: best.track, artist: best.artist, ...ctx, byAi: !!best.ai };
-    delete chosen.roma;
-    let list = rank(all, chosen), romaText = '';
-    // 沒有可以直接套用的：很可能歌詞庫（或影片標題）用的是歌名的羅馬拼音，換成拼音再找一輪
-    if (typeof want.roma === 'function' && pick(list, chosen) < 0) {
-      try {
-        const x = await findRoma(chosen, want.roma, fetchFn);
-        tried += x.tried; romaText = x.text;
-        if (x.list.length) {
-          for (const r of x.list) seen.set(r.id, r);
-          list = rank([...seen.values()], chosen);
-        }
-      } catch { /* 拼音只是多找一輪，失敗就用原本的結果 */ }
+    const hints = (Array.isArray(want.hints) ? want.hints : []).filter(h => h && norm(h.track))
+      .map(h => ({ track: String(h.track), artist: String(h.artist || ''), ai: true }));
+    // 歌手可不可靠：使用者填的、YouTube Music 認得的（沒有另外給標題）可以直接搜；規則猜的、AI 判斷的都先不用
+    const known = want.artistKnown || (!want.title && !hints.length && !want.artistGuess ? artist : '') || '';
+    const cands = [...hints];
+    if (!(title && isLong(track))) cands.push({ track, artist });
+    // AI 說是動畫名、歌手名的不當歌名；歌手先試 AI 認的，再試規則猜的
+    const people = [known, ...(want.people || [])].map(norm).filter(Boolean);
+    if (title) for (const c of candidates(title, author)) {
+      if (isTie(c.track, want.tie) || people.includes(norm(c.track))) continue;
+      if (hints.length && hints[0].artist) cands.push({ track: c.track, artist: hints[0].artist });
+      cands.push({ track: c.track, artist: isTie(c.artist, want.tie) ? '' : c.artist });
     }
-    return Object.assign(list, { want: chosen, tried, roma: romaText });
-  }
+    const names = nameList(cands);
+    if (!names.length) return Object.assign([], { want, tried: 0 });
 
-  // 用 AI 辨識出來的歌名、歌手搜尋。song: { track, artist, altTracks, altArtists }
-  // 「歌名＋歌手」和「只用歌名」兩種都搜，比較各找到幾筆對得上歌名的歌詞：
-  // 只用歌名找到的比較多（例如歌手名寫法跟 LRCLIB 不一樣），就改用只用歌名的結果。
-  // 回傳排序好的陣列，掛 .want、.tried、.ai = { withArtist, titleOnly, used: 'artist' | 'title' }
-  async function findAi(song, want, fetchFn) {
-    const tracks = [...new Set([song.track, ...(song.altTracks || [])].map(s => String(s || '').trim()).filter(s => norm(s)))].slice(0, 3);
-    const artists = [...new Set([song.artist, ...(song.altArtists || [])].map(s => String(s || '').trim()).filter(s => norm(s)))].slice(0, 2);
-    if (!tracks.length) return Object.assign([], { want, tried: 0, ai: null });
-    const A = [], B = [];
-    tracks.slice(0, 2).forEach((t, i) => artists.forEach((a, k) => { if (i === 0 || k === 0) A.push({ track_name: t, artist_name: a }); }));
-    if (artists[0]) A.push({ q: `${tracks[0]} ${artists[0]}` });
-    tracks.forEach((t, i) => { B.push({ track_name: t }); if (i === 0) B.push({ q: t }); });
-    const run = (jobs) => Promise.allSettled(jobs.slice(0, 6).map(p => call('search', p, fetchFn)));
-    const [ra, rb] = await Promise.all([run(A), run(B)]);
-    const collect = (settled) => {
-      const m = new Map(); let ok = 0, err = null;
-      for (const s of settled) {
-        if (s.status === 'rejected') { err = err || s.reason; continue; }
-        ok++;
-        for (const r of s.value || []) if (r && !m.has(r.id)) m.set(r.id, r);
+    let firstErr = null, ok = 0, tried = 0;
+    // 一次最多 6 個請求，避免觸發限流
+    const search = async (jobs) => {
+      const m = new Map();
+      for (let i = 0; i < jobs.length; i += 6) {
+        const batch = jobs.slice(i, i + 6); tried += batch.length;
+        for (const s of await Promise.allSettled(batch.map(p => call('search', p, fetchFn)))) {
+          if (s.status === 'rejected') { firstErr = firstErr || s.reason; continue; }
+          ok++;
+          for (const r of s.value || []) if (r && !m.has(r.id)) m.set(r.id, r);
+        }
       }
-      return { m, ok, err };
+      return m;
     };
-    const ca = collect(ra), cb = collect(rb);
-    if (!ca.ok && !cb.ok && (ca.err || cb.err)) throw ca.err || cb.err;
-    // 只算「有歌詞、歌名對得上」的筆數
-    const good = (m) => [...m.values()].filter(r => hasLyrics(r) && tracks.some(t => nameOk(r, t))).length;
-    const withArtist = good(ca.m), titleOnly = good(cb.m);
-    const used = artists.length && withArtist >= titleOnly ? 'artist' : 'title';
-    const merged = new Map(used === 'artist' ? ca.m : [...cb.m, ...ca.m]);
-    // 排序時歌手照樣拿來加分（只用歌名搜尋時，也是原唱排前面）
-    const chosen = { ...want, track: tracks[0], artist: artists[0] || '', title: want.title || '', author: want.author || '' };
-    const list = rank([...merged.values()], chosen);
-    return Object.assign(list, { want: chosen, tried: Math.min(A.length, 6) + Math.min(B.length, 6), ai: { withArtist, titleOnly, used } });
+    const ctx = { title, author: author || '', duration, jaName: want.jaName };
+    const scores = (n, rows) => rows.map(r => nameScore(r, n.track, ctx)).filter(Boolean);
+    const topOf = (n, rows) => Math.max(0, ...scores(n, rows));
+
+    // 1. 只用歌名（三個歌名一批）
+    const first = async (n) => { n.rows = await search([
+      ...(known ? [{ track_name: n.track, artist_name: known }, { q: `${n.track} ${known}` }] : []), { track_name: n.track }, { q: n.track }]); };
+    for (let i = 0; i < names.length; i += 3) {
+      await Promise.all(names.slice(i, i + 3).map(first));
+      if (!ok && firstErr) break;   // 連不上：後面的不用再試
+    }
+    const online = ok > 0 || !firstErr;
+    for (const n of names) { n.rows = n.rows || new Map(); n.top = topOf(n, [...n.rows.values()]); }
+
+    // 2. 完整一輪
+    const byArtist = (r, a) => !!a && artistOk(r, { artist: a, title: '', author: '' });
+    const wantOf = (n) => ({ ...want, track: n.track, artist: n.artist, title, author: author || '' });
+    const canPick = (n) => { const w = wantOf(n); return pick(rank([...n.rows.values()], w), w) >= 0; };
+    const setArtist = (n) => { n.artist = known || n.artists.find(a => [...n.rows.values()].some(r => nameOk(r, n.track) && byArtist(r, a))) || n.artists[0] || ''; };
+    const addArtist = async (n) => {
+      const more = [];
+      n.artists.slice(0, 3).forEach((a, i) => { more.push({ track_name: n.track, artist_name: a }); if (!i) more.push({ q: `${n.track} ${a}` }); });
+      const extra = await search(more);
+      // 採用條件：歌名、歌手都對上、日文、有時間軸、長度差 4 秒內（還不知道影片長度時不看），分數不低於只用歌名的
+      let hit = '', hitS = 0;
+      for (const a of n.artists.slice(0, 3)) for (const r of extra.values()) {
+        if (!r.syncedLyrics || !isJa(r) || !byArtist(r, a) || (duration && !near(r, duration))) continue;
+        const s = nameScore(r, n.track, ctx);
+        if (s && s >= n.top && s > hitS) { hitS = s; hit = a; }
+      }
+      // 只用歌名什麼都沒對上：加歌手找到的還是列出來讓使用者選
+      if (hit || !n.top) for (const [k, r] of extra) if (!n.rows.has(k)) n.rows.set(k, r);
+      if (hit) { n.artist = hit; n.byArtist = true; }
+    };
+    let run = names.map((n, i) => ({ n, i })).sort((a, b) => b.n.top - a.n.top || a.i - b.i).slice(0, FULL_ROUNDS).map(x => x.n);
+    if (names[0].ai && !run.includes(names[0])) run[run.length - 1] = names[0];   // AI 認的一定要比到
+    // 已經有滿分的（連歌手都出現在標題裡）：其他歌名贏不了，不用再多花請求去找
+    if (run.some(n => n.top >= NAME_FULL)) run = run.filter(n => n.top >= NAME_FULL);
+    run.forEach(setArtist);
+    // YouTube Music 各歌名同時問；LRCLIB 一個歌名接一個歌名
+    const yt = typeof want.ytm === 'function' ? run.map(n => Promise.resolve().then(() => want.ytm(n.track, n.artist)).catch(() => null)) : [];
+    if (online) for (const n of run) {
+      if (!known && n.artists.length && (scores(n, [...n.rows.values()]).length >= MANY || !canPick(n))) await addArtist(n);
+      // 沒有可以直接套用的：很可能歌詞庫（或影片標題）用的是歌名的羅馬拼音，換成拼音再找一輪
+      if (typeof want.roma === 'function' && !canPick(n)) {
+        try {
+          const x = await findRoma(n, want.roma, fetchFn);
+          tried += x.tried; n.roma = x.text;
+          for (const r of x.list) n.rows.set(r.id, r);
+        } catch { /* 拼音只是多找一輪，失敗就用原本的結果 */ }
+      }
+    }
+    const yts = await Promise.all(yt);
+    // 條件一樣時 YouTube Music 排前面
+    run.forEach((n, i) => { n.list = [...(yts[i] ? [yts[i]] : []), ...n.rows.values()]; });
+    if (!online && !run.some(n => n.list.length)) throw firstErr;
+
+    // 3. 比整份結果
+    const total = (n) => { const good = n.list.filter(r => nameScore(r, n.track, ctx)); return [topOf(n, n.list), good.filter(isJa).length, good.length]; };
+    let best = null, bestT = null;
+    for (const n of names.filter(x => run.includes(x))) {
+      const t = total(n), k = bestT ? t.findIndex((v, i) => v !== bestT[i]) : 0;
+      if (!best || (k >= 0 && t[k] > bestT[k])) { best = n; bestT = t; }
+    }
+    const chosen = { ...wantOf(best), byAi: best.ai, byArtist: !!best.byArtist };
+    delete chosen.roma; delete chosen.ytm;
+    return Object.assign(rank(best.list, chosen), { want: chosen, tried, names: names.length, roma: best.roma || '', error: online ? null : firstErr });
   }
 
   function artistOk(r, { artist, title, author }) {
@@ -389,6 +465,6 @@
     return best;
   }
 
-  const api = { romaKey, parseTitle, candidates, strip, find, findAi, rank, pick, basePick, jaRatio, isLong };
+  const api = { romaKey, norm, aiPlan, parseTitle, candidates, strip, find, rank, pick, basePick, jaRatio, isLong };
   if (typeof module !== 'undefined') module.exports = api; else root.LRCLIB = api;
 })(this);

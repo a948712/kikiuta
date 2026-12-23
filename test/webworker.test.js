@@ -14,6 +14,27 @@ test('AI 對時的提示詞、解析跟桌面版一樣', () => {
   const cut = (s, end) => s.slice(s.indexOf('const ALIGN_SYSTEM = ['), s.indexOf(end)).trim();
   assert.equal(cut(read('web/worker.js'), 'async function aiAlign('), cut(read('lib/ai.js'), 'function createAiService('));
 });
+test('AI 認歌名的提示詞、整理方式跟桌面版一樣', () => {
+  const cut = (s, end) => s.slice(s.indexOf('const TITLE_SYSTEM = ['), s.indexOf(end)).trim();
+  assert.equal(cut(read('web/worker.js'), 'async function aiTitle('), cut(read('lib/ai.js'), '// ---- AI 對時（Gemini'));
+});
+test('/ai/title：回傳跟桌面版一樣的格式', async () => {
+  const w = await load(), sent = [];
+  const req = (b) => new Request('https://k.test/ai/title', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://k.test' }, body: JSON.stringify({ ...b, _cfg: BODY._cfg }) });
+  await withFetch(async (u, o) => { sent.push(JSON.stringify(JSON.parse(o.body))); return J({ candidates: [{ content: { parts: [{ text: '{"track":"「果てのない旅」","artist":"X","trackAlt":["Hate no Nai Tabi"],"tie":"動畫","sure":0.9}' }] } }] }); }, async () => {
+    const j = await (await w.fetch(req({ title: '動畫 OP『果てのない旅』', author: 'ch', duration: 90 }), {})).json();
+    assert.deepEqual([j.t.track, j.t.artist, j.t.trackAlt, j.t.tie, j.t.cover], ['果てのない旅', 'X', ['Hate no Nai Tabi'], '動畫', false]);
+    assert.match((await (await w.fetch(req({ title: '' }), {})).json()).error, /沒有影片標題/);
+  });
+  assert.equal(sent.length, 1); assert.match(sent[0], /影片長度：90 秒/);
+});
+test('網頁版的搜尋結果解析跟桌面版一樣', () => {
+  const cut = (s, end) => { const i = s.indexOf('const attr = '); return s.slice(i, s.indexOf(end, i)).replace(/^\s+/gm, '').replace(/\/\/.*$/gm, '').trim(); };
+  const desk = cut(read('lib/web.js'), 'async function webSearch(').replace(/Buffer\.from\((.*), 'base64'\)\.toString\('utf8'\)/, 'b64utf8($1)').split('\n');
+  const web = cut(read('web/static/web.js'), 'async function webSearch(').split('\n');
+  const end = desk.lastIndexOf('return out;') + 2;   // 只比到 parseDdg 結束
+  assert.deepEqual(web.slice(0, end), desk.slice(0, end));
+});
 test('/ai/align：先回應、再送結果；影片網址直接給 Gemini', async () => {
   const w = await load(), sent = [];
   await withFetch(async (u, o) => { sent.push({ u: String(u), b: JSON.parse(o.body) }); return ok([{ n: 1, start: 3, sure: 0.9 }, { n: 3, start: '0:09.5', sure: 0.5 }]); }, async () => {

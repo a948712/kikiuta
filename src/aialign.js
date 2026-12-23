@@ -109,22 +109,22 @@ async function startAlign0({ auto = false } = {}) {
   paintCost();
   if (id !== videoId) return;
   if (sig !== lyricSig()) { setStatus('對時期間歌詞換過了，這次的結果不能用。請再按一次「開始 AI 對時」。', 'warn'); return; }
-  showAlignResult({ id, sig, res: r, who: 'ai', msg: `完成（${spentText(r)}）。請先看下面的結果，點一行可以跳到那裡試聽；沒問題再按「套用」。` });
+  showAlignResult({ id, sig, res: r, msg: `完成（${spentText(r)}）。請先看下面的結果，點一行可以跳到那裡試聽；沒問題再按「套用」。` });
 }
 
-// 把一份對時結果（res = { times, sure }，時間是影片的秒數）放進預覽：AI 對時和本機對時（lyricalign.js）共用
-// who：'ai'（Gemini）或 'la'（lyric-align）。歌詞或影片換過就不用（回傳 false）
-export function showAlignResult({ id, sig, res, who = 'ai', msg = '' }) {
+// 把一份對時結果（res = { times, sure }，時間是影片的秒數）放進預覽。歌詞或影片換過就不用（回傳 false）
+function showAlignResult({ id, sig, res, msg = '' }) {
   if (id !== videoId || sig !== lyricSig()) return false;
-  result = { id, sig, res, who, rows: AiAlign.rows(lines, res, offset), shift: 0 };
+  result = { id, sig, res, rows: AiAlign.rows(lines, res, offset), shift: 0 };
   if (msg) setStatus(msg, 'ok');
   renderResult();
   paintButtons();
   if (App.currentTab !== 'aialign') showToast('對時完成了，請到「設定 → AI 對時」檢查結果再套用。');
   return true;
 }
-// 開始另一種對時：先收起舊的預覽
-export function clearAlignResult() { result = null; stopCur(); $('#aaResult').hidden = true; paintButtons(); }
+
+// 收起預覽、丟掉這次的結果
+function clearAlignResult() { result = null; stopCur(); $('#aaResult').hidden = true; paintButtons(); }
 
 function renderResult() {
   if (!result) { $('#aaResult').hidden = true; return; }
@@ -137,15 +137,14 @@ function renderResult() {
   const bad = rs.filter(r => r.why === 'order').length;
   const low = rs.filter(r => r.ok && r.sure !== null && r.sure < 0.5).length;
   const cmp = AiAlign.compare(rs);
-  const who = result.who === 'la' ? 'lyric-align' : 'AI';
-  const parts = [`${who} 對到 ${ok}／${withText} 行`];
+  const parts = [`AI 對到 ${ok}／${withText} 行`];
   if (bad) parts.push(`${bad} 行時間順序不對，不採用`);
-  if (low) parts.push(result.who === 'la' ? `${low} 行比對的相似度偏低（橘色）` : `${low} 行 AI 沒什麼把握（橘色）`);
+  if (low) parts.push(`${low} 行 AI 沒什麼把握（橘色）`);
   if (b.old) parts.push(`${b.old} 行保留原本的時間`);
   if (b.guess) parts.push(`${b.guess} 行用前後平均估計（灰色）`);
   let tip = '';
   if (cmp) tip = Math.abs(cmp.diff) < 0.3 ? '和原本的時間差不多。'
-    : `整體來說 ${who} 的時間比原本${cmp.diff > 0 ? '晚' : '早'} ${Math.abs(cmp.diff).toFixed(1)} 秒（${cmp.n} 行比較）。`;
+    : `整體來說 AI 的時間比原本${cmp.diff > 0 ? '晚' : '早'} ${Math.abs(cmp.diff).toFixed(1)} 秒（${cmp.n} 行比較）。`;
   $('#aaSummary').textContent = parts.join('，') + '。' + tip;
   $('#aaShiftVal').textContent = `${result.shift > 0 ? '+' : ''}${result.shift.toFixed(1)} 秒`;
   $('#aaApply').disabled = !ok;
@@ -158,7 +157,7 @@ function renderResult() {
     const tNew = document.createElement('span'); tNew.className = 't'; tNew.textContent = fmt(b.lines[i].time);
     const tOld = document.createElement('span'); tOld.className = 'o'; tOld.textContent = r.old === null ? '' : '原本 ' + fmt(r.old);
     const tag = document.createElement('span'); tag.className = 'tag';
-    tag.textContent = how === 'ai' ? (r.sure !== null ? `${result.who === 'la' ? '相似度' : '把握'} ${Math.round(r.sure * 100)}%` : '')
+    tag.textContent = how === 'ai' ? (r.sure !== null ? `把握 ${Math.round(r.sure * 100)}%` : '')
       : how === 'old' ? (r.why === 'order' ? '順序不對，用原本的' : '沒對到，用原本的')
       : how === 'guess' ? (r.why === 'order' ? '順序不對，估計' : r.why === 'blank' ? '間奏，估計' : '沒對到，估計') : '';
     const txt = document.createElement('span'); txt.className = 'x'; txt.textContent = r.text || '♪';
@@ -202,7 +201,7 @@ document.querySelectorAll('[data-aash]').forEach(b => b.onclick = () => {
   result.shift = Math.round((result.shift + parseFloat(b.dataset.aash)) * 10) / 10;
   renderResult();
 });
-$('#aaDiscard').onclick = () => { result = null; stopCur(); $('#aaResult').hidden = true; setStatus('已放棄這次的結果，原本的時間沒有改。'); paintButtons(); };
+$('#aaDiscard').onclick = () => { clearAlignResult(); setStatus('已放棄這次的結果，原本的時間沒有改。'); };
 $('#aaApply').onclick = () => {
   if (!result || !result.built) return;
   if (result.id !== videoId || result.sig !== lyricSig()) { notify('歌詞或影片換過了，這次的結果不能用，請重新對時。'); return; }

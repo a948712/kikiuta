@@ -20,7 +20,10 @@ const VERSION = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
 for (const f of fs.readdirSync(path.join(__dirname, 'static'))) {
   const from = path.join(__dirname, 'static', f);
   if (f === 'sw.js') fs.writeFileSync(path.join(OUT, f), fs.readFileSync(from, 'utf8').replace('__BUILD__', VERSION).replace('__DICT__', KM_VERSION));
-  else fs.copyFileSync(from, path.join(OUT, f));
+  else if (f === 'web.js') {   // 設定頁最下面的版本號：桌面版的版本＋建置時間（看得出網頁版更新了沒）
+    const v = `${require(path.join(ROOT, 'package.json')).version}（網頁版 ${VERSION}）`;
+    fs.writeFileSync(path.join(OUT, f), fs.readFileSync(from, 'utf8').replace('__APP_VERSION__', v));
+  } else fs.copyFileSync(from, path.join(OUT, f));
 }
 // 3. YouTube 搜尋結果解析（桌面版在 main.js 用；網頁版改在手機上跑）。
 //    YouTube 播放器自己會用到全域的 YT，所以這裡叫 YTParse。

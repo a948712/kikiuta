@@ -7,9 +7,6 @@ html.web {
   --accent: var(--tint); --accent2: var(--tint-text); --bg: var(--bg-content);
 }
 
-/* 本機對時（lyric-align）要電腦上的程式，網頁版沒有 */
-html.web #laBox { display:none !important; }
-
 /* 網頁版不能登入 YouTube（帳號卡片只留說明文字） */
 html.web #ytAcct, html.web #ytLogin, html.web #ytLogout { display:none !important; }
 

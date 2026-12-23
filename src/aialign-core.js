@@ -115,44 +115,6 @@
     return { inTok, outTok, usd, tuned, sec };
   }
 
-  // ---- 本機對時（lyric-align） ----
-  // lyric-align 的 JSON（[{line,start,score,matched}]，時間是「錄音檔」的秒數）照順序對回每一行。
-  // lyric-align 會自己跳過空白行、# 開頭和 [Verse] 這種段落標記，所以不能只靠位置，要比對文字（往後最多找 6 筆）。
-  function fromLyricAlign(lines, items) {
-    const out = Array.isArray(items) ? items : [];
-    const times = lines.map(() => null), sure = lines.map(() => null);
-    let k = 0;
-    lines.forEach((l, i) => {
-      const text = String((l && l.text) || '').replace(/[\r\n]+/g, ' ').trim();
-      if (!text) return;
-      for (let j = k; j < out.length && j < k + 6; j++) {
-        if (String((out[j] && out[j].line) || '').trim() !== text) continue;
-        const a = out[j];
-        if (a.matched && typeof a.start === 'number' && isFinite(a.start) && a.start >= 0) {
-          times[i] = a.start;
-          sure[i] = typeof a.score === 'number' ? Math.max(0, Math.min(1, a.score)) : null;
-        }
-        k = j + 1;
-        break;
-      }
-    });
-    return { times, sure, hit: times.filter(t => t !== null).length, total: lines.length };
-  }
-
-  // 錄音的時間 → 影片的時間。錄音時每 0.2 秒記一組 [錄音秒數, 影片秒數]，中間用直線補；
-  // 這樣錄音途中緩衝、暫停、廣告（網頁模式）造成的時間差都會被扣掉。
-  function mapTime(samples, t) {
-    const s = Array.isArray(samples) ? samples : [];
-    if (!s.length || t === null || t === undefined) return null;
-    if (t <= s[0][0]) return Math.max(0, s[0][1] - (s[0][0] - t));
-    for (let i = 1; i < s.length; i++) {
-      const [a0, b0] = s[i - 1], [a1, b1] = s[i];
-      if (t <= a1) return a1 > a0 ? b0 + (b1 - b0) * (t - a0) / (a1 - a0) : b1;
-    }
-    const [aL, bL] = s[s.length - 1];
-    return bL + (t - aL);
-  }
-
-  const api = { request, rows, compare, build, longestRising, median, estimate, fromLyricAlign, mapTime };
+  const api = { request, rows, compare, build, longestRising, median, estimate };
   if (typeof module !== 'undefined') module.exports = api; else root.AiAlign = api;
 })(typeof self !== 'undefined' ? self : this);

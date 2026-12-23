@@ -122,6 +122,20 @@ test('搜尋結果解析：Bing、DuckDuckGo 的網頁格式', () => {
   assert.deepEqual(parseDdg(ddg).map(x => x[0]), ['https://example.net/c']);
 });
 
+test('搜尋結果解析：標題裡有標籤、不是結果的連結不收；標籤沒關的壞網頁不會卡住', () => {
+  const { parseBing, parseDdg } = require('../lib/web');
+  assert.deepEqual(parseDdg('<a href="/x">選單</a><a\n class="result__a" href="https://a.example/">歌<b>詞</b></a><a class="result__url" href="https://b.example/">b</a>'),
+    [['https://a.example/', '歌<b>詞</b>']]);
+  assert.deepEqual(parseBing('<li class="b_algo"><p>沒有標題</p></li><li class="b_algo"><h2>不是連結</h2><h2>\n<a class="t" href="https://c.example/">c</a></h2></li>'),
+    [['https://c.example/', 'c']]);
+  const MB2 = 2 * 1024 * 1024, fill = (s, end = '') => s.repeat(Math.ceil(MB2 / s.length)) + end;
+  const bad = ['<a', '<a ', '<a class="result__a" href="x">', '<a class="result__a" href=">', '<li class="b_algo">', '<li class="b_algo"><h2>',
+    '<li class="b_algo"><h2><a href="x">', '<h2', '<h2>', '<h2><a >', '<h2><a href="x">'];
+  const t0 = Date.now();
+  for (const s of bad) for (const end of ['', '>', '></a>']) for (const head of ['', '<li class="b_algo">']) { parseBing(head + fill(s, end)); parseDdg(head + fill(s, end)); }
+  assert.ok(Date.now() - t0 < 20000, `花了 ${Date.now() - t0} ms`);
+});
+
 test('學習資料存檔：一個 key 一個檔案、大小寫不同的影片 ID 不會撞名、刪除', async () => {
   const { createDataStore } = require('../lib/datastore');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-data-'));

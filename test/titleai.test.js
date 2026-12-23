@@ -38,7 +38,8 @@ test('LRCLIB.find 以 AI 認的歌名優先，不被動畫名的結果蓋過', a
   assert.equal(list.want.byAi, true);
   assert.equal(list[0].id, 1);
   assert.equal(LRCLIB.pick(list, list.want), 0);
-  assert.deepEqual(asked[0], { track_name: 'なんもねえ', artist_name: '忘れらんねえよ' });
+  assert.deepEqual(asked[0], { track_name: 'なんもねえ' }, '先只用歌名，不用歌手');
+  assert.ok(!asked.some(q => q.artist_name));
 });
 
 test('LRCLIB.find：AI 認的歌名找不到時退回規則拆的結果', async () => {

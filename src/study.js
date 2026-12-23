@@ -22,7 +22,7 @@ export const blurSoon = (e) => { if (e && e.target && e.target.blur) e.target.bl
   // YouTube 換影片時會把速度重設成 1：播放中（tick 有在跑）時每 0.7 秒檢查一次，拉回選好的速度
   let rateAt = 0;
   const fixRate = () => {
-    const r = App.recording ? 1 : wantRate();   // 本機對時錄音要照原速
+    const r = wantRate();
     if (mode === 'page') { if (webview && pageState.rate && Math.abs(pageState.rate - r) > 0.01) setRate(r); }
     else if (playerReady && player.getPlaybackRate && player.getPlayerState && player.getPlayerState() === 1
       && Math.abs(player.getPlaybackRate() - r) > 0.01) setRate(r);
@@ -73,7 +73,6 @@ $('#abOff').onclick = (e) => { blurSoon(e); ab = null; abShow(); };
 
 // 每個畫面更新都會由 app.js 的 tick() 發出 'tick' 事件
 export function studyTick() {
-  if (App.recording) return;   // 本機對時錄音中：AB 重複、播一段就停都先不管
   if (ab && abVid !== videoId) { ab = null; abShow(); }
   if (playStop !== null && performance.now() - playStopAt >= 700) {
     const t = now();
@@ -315,8 +314,8 @@ export const zhWaiters = [];
 export async function zhSlot() {
   if (zhActive >= 2) await new Promise(r => zhWaiters.push(r));
   else zhActive++;
-  const wait = zhPauseUntil - Date.now();
-  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  // 等的時候別的請求可能又被限流、把時間往後延：醒來要再看一次
+  for (let wait; (wait = zhPauseUntil - Date.now()) > 0;) await new Promise(r => setTimeout(r, wait));
 }
 export function zhRelease() { const n = zhWaiters.shift(); if (n) n(); else zhActive--; }
 export async function fetchZh(text, sl = 'ja') {
@@ -555,7 +554,7 @@ export function vocabKeyFor(voc, base, reading) {
 }
 export function dueCards() {
   const t = Date.now();
-  return Object.values(vocabAll()).filter(c => c.due <= t).sort((a, b) => a.due - b.due);
+  return Object.values(store.peek('vocab', {})).filter(c => c.due <= t).sort((a, b) => a.due - b.due);
 }
 let lastDue = -1;
 export function updateDueBadge() {
@@ -581,18 +580,31 @@ export function dueText(c) {
   return `${Math.round(d / DAY)} 天後`;
 }
 
+// 每張卡片內容的高度（鍵 → px）。畫面外的卡片不排版（style.css 的 content-visibility），高度是估的；
+// 重畫時沿用上次的高度，不然捲到一半重畫（刪除、到了該複習的時間）會跳到別的地方
+const vHeights = new Map();
+function rememberHeights(ol) {
+  const first = ol.firstElementChild;
+  if (!first || !first.offsetHeight) return;   // 清單藏著（複習中、在別的分頁）：量不到
+  for (const li of ol.children) {
+    const cs = li === first || li === first.nextElementSibling ? getComputedStyle(li) : null;   // 第一張沒有上框線，其他都一樣
+    if (cs) rememberHeights.pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth);
+    vHeights.set(li.dataset.k, li.getBoundingClientRect().height - rememberHeights.pad);
+  }
+}
 export function renderVocab() {
-  const voc = vocabAll();
-  const all = Object.values(voc).sort((a, b) => b.added - a.added);
+  const all = Object.values(store.peek('vocab', {})).sort((a, b) => b.added - a.added);   // 只讀不改
   const q = $('#vFilter').value.trim();
   const list = q ? all.filter(c => cardMatches(c, q)) : all;
   const due = dueCards().length;
   $('#vDue').textContent = all.length ? `共 ${all.length} 個，${due ? `${due} 個該複習` : '目前沒有要複習的'}` : '';
   $('#vReview').disabled = !due;
   $('#vEmpty').style.display = all.length ? 'none' : '';
-  const ol = $('#vList'); ol.innerHTML = '';
+  const ol = $('#vList'); rememberHeights(ol); ol.innerHTML = '';
   for (const c of list) {
-    const li = document.createElement('li');
+    const li = document.createElement('li'); li.dataset.k = cardKey(c);
+    const h = vHeights.get(li.dataset.k);
+    if (h) li.style.containIntrinsicSize = `auto ${h}px`;
     const head = document.createElement('div'); head.className = 'vh';
     const b = document.createElement('b'); b.textContent = c.w;
     const r = document.createElement('span'); r.className = 'vr'; r.textContent = c.r && c.r !== c.w ? c.r : '';
@@ -985,20 +997,34 @@ export async function translateAll() {
     b.push(t);
   }
   if (b.length) batches.push(b);
-  let done = 0, failed = false, next = 0;
+  let done = 0, failed = false, next = 0, stop = false;
+  // 連不上或被限流（fetchZh 回 null）：同一批等一下再送，最多送 3 次；還是不行就整首先停，不要一直占著、一直送
+  const ask = async (text) => {
+    for (let k = 1; !stop && still(); k++) {
+      const r = await fetchZh(text, 'ja');
+      if (r) return r;
+      if (k >= 3) {
+        if (!stop && still()) toast('Google 翻譯現在不能用，先停下來。沒翻到的行，晚點把中文翻譯關掉再打開就會接著翻。');
+        stop = true;
+      } else if (zhPauseUntil <= Date.now()) await new Promise(res => setTimeout(res, k * 2000));   // 被限流時 fetchZh 自己會等
+    }
+    return null;
+  };
   transProg = `翻譯中 0/${todo.length} 行`; setTransBtn(); paintTrans();
   const work = async () => {
-    while (next < batches.length && still()) {
+    while (next < batches.length && !stop && still()) {
       const batch = batches[next++];
-      const r = await fetchZh(batch.join('\n'), 'ja');
-      const out = r && r.text ? r.text.split('\n') : [];
+      const r = await ask(batch.join('\n'));
+      if (!r) { failed = true; return; }
+      const out = r.text ? r.text.split('\n') : [];
       if (out.length === batch.length) batch.forEach((t, i) => { map[t] = out[i].trim(); });
       else {
         // 行數對不上：一行一行翻
         for (const t of batch) {     // 一行一行慢慢補，不要一次噴出幾十個請求（Google 會限流）
           if (!still()) return;
-          const r1 = await fetchZh(t, 'ja');
+          const r1 = await ask(t);
           if (r1 && r1.text) map[t] = r1.text.trim(); else failed = true;
+          if (!r1) break;   // 已經停了：這批翻好的幾行還是要存
         }
       }
       done += batch.length;
@@ -1625,13 +1651,14 @@ App.aiSongName = async (title, author, duration, signal) => {
   await aiConfig();
   if (!aiReady() || (signal && signal.aborted)) return null;
   const key = title + '|' + (author || '');
-  const cached = aiCacheGet('aiTitle', key, AI_TITLE_MAX);
+  // 'aiTitle2'：給 AI 的指示改過（日文原名優先），以前存的回答（'aiTitle'）不再用
+  const cached = aiCacheGet('aiTitle2', key, AI_TITLE_MAX);
   if (cached) return { ...cached.t, model: cached.model, cached: true };
   $('#fStatus').textContent = `${AI_NAME[aiCfg.provider] || 'AI'} 正在從影片標題認出歌名和歌手…`;
   const r = await postAI('/ai/title', { title, author: author || '', duration: duration || 0 }, signal);
   if (r.error || !r.t || !r.t.track) { if (!r.cancelled) console.warn('[AI 認歌名]', r.error || '沒有結果'); return null; }
   logSpend(r, 'call');
-  aiCachePut('aiTitle', key, { t: r.t, model: r.model }, AI_TITLE_MAX);
+  aiCachePut('aiTitle2', key, { t: r.t, model: r.model }, AI_TITLE_MAX);
   return { ...r.t, model: r.model };
 };
 

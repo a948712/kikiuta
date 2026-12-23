@@ -62,7 +62,6 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
     });
     await step('AI 對時：沒有金鑰會說明', async () => {
       await tap('#mMore'); await tap('#aiAlignBtn'); await wait(500);
-      must(!await p.isVisible('#laBox'), '本機對時應該藏起來');
       must(/Gemini/.test((await p.textContent('#aaCost')) + (await p.textContent('#aaStatus'))), '沒有說明');
       const a = await p.$('.askBtns button'); if (a) { await a.tap(); await wait(200); }
     });
@@ -116,6 +115,24 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       await tap('.tab[data-tab=study]'); await tap('.subtab[data-tab=plist]'); await tap('#plPlay'); await wait(900);
       const first = await app('m=>m.videoId'); await p.evaluate(() => { window.__yt.stopVideo(); window.__yt.o.events.onError({ data: 150 }); }); await wait(2000);
       must(await app('m=>m.videoId') !== first, '沒有跳下一首');
+    });
+    await step('有 AI 金鑰：長標題先請 AI 認歌名，再跟規則拆的一起比', async () => {
+      const k = s.calls.length;
+      await p.evaluate(() => { window.__yt.getVideoData = () => ({ title: 'TVアニメ『推しの子』ノンクレジットOP映像 YOASOBI「アイドル」', author: 'アニメ公式' }); });
+      await p.fill('#url', 'https://youtu.be/ddddddddddd'); await tap('#loadBtn'); await wait(300);
+      const a = await p.$('.askBtns button'); if (a) await a.tap();
+      await p.waitForFunction(() => /已自動套用「アイドル/.test(document.querySelector('#fStatus').textContent), null, { timeout: 20000 });
+      must(s.calls.slice(k).some(x => x.body && /歌詞搜尋程式/.test(JSON.stringify(x.body))), '沒有用桌面版的指示');
+    });
+    await step('設定頁有版本號；從備份檔還原', async () => {
+      await tap('.tab[data-tab=settings]'); must(/版本 [\d.]+（網頁版 \d{14}）/.test(await p.textContent('#appVer')), await p.textContent('#appVer'));
+      const bk = { app: 'jp-lyrics-player', ver: 1, at: new Date().toISOString(), songs: 1, words: 0,
+        data: { library: JSON.stringify({ kkkkkkkkkkk: { title: '還原的歌', lrc: '[00:01.00]夢', upd: Date.now(), info: {} } }) } };
+      await p.setInputFiles('#bkFile', { name: 'bk.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bk)) });
+      await p.waitForSelector('.askBtns button', { timeout: 5000 }); must(/要從這個備份還原嗎/.test(await p.textContent('.askMsg')), await p.textContent('.askMsg'));
+      await tap('.askBtns button'); await p.waitForFunction(() => /已還原 1 項/.test((document.querySelector('.askMsg') || {}).textContent), null, { timeout: 5000 });
+      await Promise.all([p.waitForNavigation(), tap('.askBtns button')]); await wait(1200);
+      const lib = await app("m=>m.store.get('library',{})"); must(lib.kkkkkkkkkkk && lib.aaaaaaaaaaa, '沒有還原 ' + Object.keys(lib));
     });
     await c.close();
   }

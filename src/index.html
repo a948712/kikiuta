@@ -344,6 +344,8 @@
         <span class="muted">請 Gemini 聽這部影片，自動找出每一行開始唱的時間（要 Gemini 金鑰）</span>
       </div>
       </section>
+
+      <p id="appVer" class="muted hint" hidden></p>
     </div>
 
     <div id="edit" class="panel" role="tabpanel">
@@ -373,7 +375,6 @@
 
     <div id="aialign" class="panel" role="tabpanel">
       <button class="back" data-goto="settings">← 回設定</button>
-      <h4 class="aahead">🤖 Gemini 對時（雲端，要 Gemini 金鑰）</h4>
       <p class="muted">請 <b>Gemini</b> 直接聽這部 YouTube 影片（Google 官方 API，不會下載影片），找出每一行歌詞<b>開始唱</b>的時間。
         只能用<b>公開</b>影片；免費額度一天最多 8 小時影片。時間只準到大約 1 秒，可能差 1～3 秒，
         所以結果會先列出來給你檢查，按「套用」才會改；套用後也可以復原。</p>
@@ -382,45 +383,6 @@
         <button id="aaStart" class="primary">開始 AI 對時</button>
         <button id="aaCancel" hidden>取消</button>
         <span id="aaStatus" class="muted" aria-live="polite"></span>
-      </div>
-      <div id="laBox">
-        <h4 class="aahead">🎙 本機對時（lyric-align，不花錢）</h4>
-        <p class="muted">從頭播放這首歌一遍，同時錄下 <b>Kikiuta 裡的聲音</b>，再交給你電腦上的
-          <a href="https://github.com/ijuinryukichi/lyric-align" target="_blank">lyric-align</a>（免費、開源）聽歌聲、把歌詞放上時間軸。
-          不用金鑰、不花錢，但要先安裝一次，而且整首要播完；用 CPU 辨識一首歌大約要幾分鐘。對不到的行會老實標出來，不會亂給時間。錄音只用來對時，做完就刪掉。</p>
-        <div id="laInstall" hidden>
-          <p><b>還沒找到 lyric-align，請先安裝（只要做一次）：</b></p>
-          <ol class="muted">
-            <li>按 <kbd>Win</kbd>＋<kbd>R</kbd>，輸入 <code>cmd</code> 開「命令提示字元」，執行：<code>winget install --id=astral-sh.uv -e</code></li>
-            <li>關掉命令提示字元、再開一個新的，執行：<code id="laCmd">uv tool install --python 3.12 "lyric-align[asr]" --with "av&lt;19"</code> <button id="laCopy" class="small">複製</button>（uv 會自己準備 Python；後面的 <code>av&lt;19</code> 不能省，新版 PyAV 跟語音辨識套件不相容）</li>
-            <li>回來按「重新檢查」。第一次對時會下載語音辨識模型（medium 約 1.5 GB），會比較久。</li>
-          </ol>
-          <p class="muted">已經有 Python 的話也可以用 <code>pip install "lyric-align[asr]" "av&lt;19"</code>。裝在別的地方的話，按「指定位置…」選 <code>lyric-align.exe</code>。</p>
-          <div class="row"><button id="laRecheck">重新檢查</button><button id="laLocate">指定位置…</button></div>
-        </div>
-        <div class="row" id="laOpts">
-          <label>辨識模型
-            <select id="laModel" aria-label="辨識模型">
-              <option value="small">small（快、比較不準）</option>
-              <option value="medium" selected>medium（建議）</option>
-              <option value="large-v3">large-v3（最準、最慢）</option>
-            </select></label>
-          <label title="慢歌、長音很多時，人聲偵測可能把歌聲當成安靜而漏掉；勾選後整首都辨識"><input type="checkbox" id="laNoVad"> 慢歌（關掉人聲偵測）</label>
-          <label title="先把人聲和伴奏分開再辨識，準很多，但要另外安裝 Demucs（很大）而且很慢"><input type="checkbox" id="laSep"> 先分離人聲（要另外裝 Demucs）</label>
-          <label title="錄不到聲音（音量條不會動）時，改成錄電腦所有的聲音（只有 Windows；錄音時請關掉其他有聲音的程式）">錄音來源
-            <select id="laSrc" aria-label="錄音來源">
-              <option value="app">Kikiuta 的聲音</option>
-              <option value="system">電腦所有聲音（Windows）</option>
-            </select></label>
-        </div>
-        <div class="row">
-          <button id="laStart" class="primary">🎙 從頭播放並錄音</button>
-          <button id="laStop" hidden>停止錄音並開始對時</button>
-          <button id="laCancel" hidden>取消</button>
-          <span id="laLevel" hidden title="錄到的音量"><i></i></span>
-          <span id="laStatus" class="muted" aria-live="polite"></span>
-        </div>
-        <p id="laVer" class="muted small"></p>
       </div>
       <div id="aaApplied" class="row" hidden>
         <span class="muted">已套用新的時間。</span>
@@ -631,7 +593,6 @@
 <script type="module" src="extra.js"></script>
 <script type="module" src="learn.js"></script>
 <script type="module" src="aialign.js"></script>
-<script type="module" src="lyricalign.js"></script>
 <script src="https://www.youtube.com/iframe_api"></script>
 </body>
 </html>

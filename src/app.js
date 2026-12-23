@@ -212,6 +212,7 @@ $('#theme').onchange = (e) => setTheme(e.target.value);
 
 // 程式內的對話框（取代會卡住整個畫面的 alert／confirm）：
 // askDialog('訊息', ['確定', '取消']) → Promise<按了第幾個按鈕>（按 Esc 或點外面 = 最後一個）
+let askSeq = 0;
 const dialogStack = [];   // 同時開了好幾個對話框：只有最上面那個接鍵盤
 export function askDialog(msg, buttons = ['確定']) {
   return new Promise((resolve) => {
@@ -220,6 +221,7 @@ export function askDialog(msg, buttons = ['確定']) {
     const box = document.createElement('div'); box.className = 'askBox';
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
     const p = document.createElement('p'); p.className = 'askMsg'; p.textContent = msg;
+    p.id = 'askMsg' + (++askSeq); box.setAttribute('aria-describedby', p.id);   // 螢幕報讀軟體打開時會唸出訊息，不只唸按鈕
     const row = document.createElement('div'); row.className = 'askBtns';
     const done = (i) => {
       wrap.remove(); document.removeEventListener('keydown', onKey, true);
@@ -277,7 +279,6 @@ export const App = window.App = {
   toast: showToast,
   ask: askDialog,
   onSongEnd: null,
-  recording: false,   // lyricalign.js 正在錄音：播完不要自動換下一首
   jlptChars: null,
   famChars: null,
   romajiOf: null,
@@ -321,8 +322,7 @@ export let singMode = store.get('sing', 'off');
 // 別的檔案要改這兩個設定時走這裡（不要直接指定 app.js 的變數）
 App.setSpeed = (v) => { speed = v; };
 App.setSingMode = (v) => { singMode = v; };
-// 本機對時錄音中一律原速：不然 study.js 的定時檢查、切換分頁、改速度選單會把速度拉回 0.75 倍之類，錄到慢放的歌聲
-export function wantRate() { return App.recording ? 1 : slow && $('#dict').classList.contains('active') ? 0.75 : speed; }
+export function wantRate() { return slow && $('#dict').classList.contains('active') ? 0.75 : speed; }
 
 // ---------- YouTube ----------
 export const CAN_PAGE = /Electron\//.test(navigator.userAgent);
@@ -382,9 +382,8 @@ setTimeout(() => {
 function songEnded() {
   const inSeg = segEnd !== null && dictActive();   // 聽寫最後一行：片段播到影片結尾，不是把歌聽完
   segEnd = null;
-  App.emit('songEnd');   // lyricalign.js：錄音中播完就停止錄音
-  // 錄音中（本機對時）、打拍對時中、聽寫片段播完：不要換下一首，不然錄音會被打斷、打好的點會不見
-  if (App.recording || syncing || inSeg || typeof App.onSongEnd !== 'function') return false;
+  // 打拍對時中、聽寫片段播完：不要換下一首，不然打好的點會不見
+  if (syncing || inSeg || typeof App.onSongEnd !== 'function') return false;
   return App.onSongEnd();
 }
 
@@ -394,7 +393,7 @@ function songError(why) {
   const id = videoId;
   clearTimeout(songErrTimer);
   songErrTimer = setTimeout(() => {
-    if (id !== videoId || App.recording || syncing || typeof App.onSongError !== 'function') return;
+    if (id !== videoId || syncing || typeof App.onSongError !== 'function') return;
     // 錯誤可能是上一部影片晚到的：這部其實已經在播（1）或緩衝（3）就不要跳
     if (mode === 'embed' && playerReady && player.getPlayerState && [1, 3].includes(player.getPlayerState())) return;
     App.onSongError(id, why);
@@ -1633,17 +1632,13 @@ export function ytmEntry(m) {
     syncedLyrics: ly.synced || null, plainLyrics: ly.plain || '', instrumental: false,
   };
 }
-// 給「找歌詞」用的 YouTube Music 候選：這部影片自己的歌詞；沒有時間軸的話，再用歌名歌手找歌曲版的
-async function ytmCands(id, want) {
-  const out = [];
+// 給 LRCLIB.find 用：某個歌名在 YouTube Music 的歌曲版。這部影片自己就有時間軸歌詞時不用另外找
+const ytmSong = (id) => async (track, artist) => {
   const own = id ? await ytmInfo(id) : null;
-  if (own && own.lyrics) out.push(ytmEntry(own));
-  if (!(own && own.lyrics && own.lyrics.synced) && want.track) {
-    const f = await ytmFind(want.track, want.artist);
-    if (f && f.lyrics && f.id !== id) out.push(ytmEntry(f));
-  }
-  return out;
-}
+  if (own && own.lyrics && own.lyrics.synced) return null;
+  const f = await ytmFind(track, artist);
+  return f && f.lyrics && f.id !== id ? ytmEntry(f) : null;
+};
 
 // ---------- 影片字幕（有時間的字幕）→ 歌詞 ----------
 // /yt/captions?id= → { ok, all: [{ lang, name, asr }], tracks: [{ lang, name, asr, cues: [{ s, e, text, segs }] }] }
@@ -1704,6 +1699,7 @@ async function ccCands(id, want, list) {
 export let autoWant = null;
 export const autoFails = new Map();   // 影片 ID → 自動找歌詞連線失敗幾次（失敗可以再試，但最多 3 次）
 export let autoAppliedSig = null;     // 自動套用的那份歌詞（使用者改過就不要再自動換）
+let guessArtist = null;               // 歌手欄現在的值是程式從標題猜的（不是使用者填的、YouTube Music 或 AI 認的）：搜尋時先只用歌名
 export async function autoFind(title, author, duration) {
   const id = videoId;
   if (!id || autoFoundFor === id) return;
@@ -1718,7 +1714,7 @@ async function autoFindRun(id, title, author, duration) {
   want.duration = Math.round(duration) || 0;
   if (store.peek('library', {})[id]) return;
   setInfo({ title, track: info.track || want.track, artist: info.artist || want.artist });
-  $('#fTrack').value = want.track; $('#fArtist').value = want.artist;
+  $('#fTrack').value = want.track; $('#fArtist').value = guessArtist = want.artist;
   want.title = title; want.author = author || '';
   // 開始找之前就有使用者自己的歌詞（先貼歌詞才載入影片、或連線失敗後自己貼了再重試）：只列出結果，不要套用
   autoWant = { id, want, userPicked: hasLyrics() || !!(autoWant && autoWant.id === id && autoWant.userPicked) };
@@ -1729,7 +1725,7 @@ async function autoFindRun(id, title, author, duration) {
   const clean = ytmClean(ym);
   if (clean) {
     want.track = ym.title; want.artist = ym.artist; want.title = ''; want.author = '';
-    $('#fTrack').value = want.track; $('#fArtist').value = want.artist;
+    $('#fTrack').value = want.track; $('#fArtist').value = want.artist; guessArtist = null;
     setInfo({ track: ym.title, artist: ym.artist, album: ym.album || info.album || '' });
   }
   // 長標題：先請 AI 分出歌名和歌手（沒設定 AI、關掉、失敗或逾時就照原本的規則拆；YouTube Music 已經認得就不用）
@@ -1738,9 +1734,10 @@ async function autoFindRun(id, title, author, duration) {
     if (id !== videoId) return;
     if (t) {
       const guessed = info.track === want.track && info.artist === want.artist;
-      want.hints = aiHints(t);
-      want.track = t.track; want.artist = t.artist;
-      $('#fTrack').value = want.track; $('#fArtist').value = want.artist;
+      const plan = await LRCLIB.aiPlan(t, title, author, romaOf);
+      if (id !== videoId) return;
+      Object.assign(want, plan);
+      $('#fTrack').value = want.track; $('#fArtist').value = want.artist; guessArtist = null;
       if (guessed) setInfo({ track: want.track, artist: want.artist });
     }
   }
@@ -1757,6 +1754,7 @@ async function autoFindRun(id, title, author, duration) {
     const guessed = info.track === want.track && info.artist === want.artist;
     want.track = list.want.track; want.artist = list.want.artist;
     $('#fTrack').value = want.track; $('#fArtist').value = want.artist;
+    guessArtist = clean || want.hints ? null : want.artist;
     if (guessed) setInfo({ track: want.track, artist: want.artist });
   }
   const i = LRCLIB.pick(list, want);
@@ -1766,13 +1764,6 @@ async function autoFindRun(id, title, author, duration) {
   else if (list.length && untouched) $('#nowLine').textContent = `找到 ${list.length} 筆可能的歌詞，到「找歌詞」分頁選一個。`;
 }
 
-// AI 認出的歌名／歌手 → 給 LRCLIB.find 的搜尋組合（正式名稱排前面，再加上其他寫法）
-export function aiHints(t) {
-  const h = [{ track: t.track, artist: t.artist || '' }];
-  if (t.artistAlt && t.artistAlt[0]) h.push({ track: t.track, artist: t.artistAlt[0] });
-  if (t.trackAlt && t.trackAlt[0]) h.push({ track: t.trackAlt[0], artist: t.artist || '' });
-  return h;
-}
 // 問 AI（最多等 20 秒）；換歌時取消
 let aiNameAbort = null;
 export async function askAiSongName(title, author, duration) {
@@ -1826,30 +1817,26 @@ export async function runFind(want) {
   // 先放在區域變數：搜尋還沒回來就換歌時，不能把上一首的結果蓋到 findResults（refineByDuration 會拿去套用）
   let found;
   try {
-    found = await LRCLIB.find({ ...want, roma: romaOf });
+    found = await LRCLIB.find({ ...want, roma: romaOf, ytm: ytmSong(id) });
+    lrcErr = found.error || null;   // LRCLIB 連不上，但 YouTube Music 有找到
   } catch (err) {
     found = []; lrcErr = err;
   }
   if (id !== videoId || seq !== findSeq) return null;
   findResults = found;
-  // 加上 YouTube Music 的歌詞（放前面：排序條件都一樣時 YouTube Music 優先，因為它就是這部影片／這首歌的歌詞）
-  // 找歌曲版用 LRCLIB 選中的那組歌名歌手（長標題拆出來最像的那組，或 AI 認出來的）
-  if (id === videoId) status.textContent = '在 YouTube Music 找歌詞…';
-  const w0 = findResults.want || want;
-  const extra = await ytmCands(id, { track: w0.track, artist: w0.artist });
+  // 這部影片自己的 YouTube Music 歌詞放前面：排序條件都一樣時優先
+  const keep = { want: found.want, tried: found.tried, names: found.names, roma: found.roma };
+  const w0 = found.want || want;
+  const own = id ? await ytmInfo(id) : null;
   if (id !== videoId || seq !== findSeq) return null;
-  if (extra.length) {
-    findResults = Object.assign(LRCLIB.rank([...extra, ...findResults], { ...w0, duration: want.duration }),
-      { want: findResults.want, tried: findResults.tried, roma: findResults.roma });
-  }
+  if (own && own.lyrics) findResults = Object.assign(LRCLIB.rank([ytmEntry(own), ...findResults], { ...w0, duration: want.duration }), keep);
   // 影片本身的字幕（日文字幕直接當歌詞；其他字幕拿時間對上面找到的歌詞）
   if (id) {
     status.textContent = '看看影片有沒有字幕…';
     const ccE = await ccCands(id, { ...w0, title: want.title, author: want.author, duration: want.duration }, findResults).catch(() => []);
     if (id !== videoId || seq !== findSeq) return null;
     if (ccE.length) {
-      findResults = Object.assign(LRCLIB.rank([...ccE, ...findResults], { ...w0, duration: want.duration }),
-        { want: findResults.want, tried: findResults.tried, roma: findResults.roma });
+      findResults = Object.assign(LRCLIB.rank([...ccE, ...findResults], { ...w0, duration: want.duration }), keep);
     }
   }
   if (lrcErr && !findResults.length) {
@@ -1862,13 +1849,14 @@ export async function runFind(want) {
   const used = fw && fw.byAi
     ? `（AI 從影片標題認出「${fw.track}${fw.artist ? ' / ' + fw.artist : ''}」）`
     : fw && (fw.track !== want.track || fw.artist !== want.artist || (want.hints && want.hints.length))
-      ? `（${want.hints && want.hints.length ? 'AI 認的歌名沒找到歌詞，改用' : `標題拆成 ${findResults.tried} 組關鍵字搜尋，採用`}「${fw.track}${fw.artist ? ' / ' + fw.artist : ''}」）` : '';
+      ? `（比較了 ${findResults.names} 個歌名${want.hints && want.hints.length ? '（包含 AI 認的）' : ''}，採用結果最好的「${fw.track}${fw.artist ? ' / ' + fw.artist : ''}」${fw.byArtist ? '，加上歌手找到的' : ''}）` : '';
   const romaNote = findResults.roma ? `（也用拼音「${findResults.roma}」搜尋）` : '';
   const ytmN = findResults.filter(r => r.src === 'ytm').length;
   const ccR = findResults.find(r => r.src === 'cc');
   const ytmNote = (ytmN ? `（其中 ${ytmN} 筆來自 YouTube Music）` : '') +
     (ccR ? (ccR.ccKind === 'ja' ? '（第一筆是這部影片的日文字幕）' : `（第一筆用了這部影片的字幕「${ccR.ccTrack}」的時間）`) : '');
-  status.textContent = (lrcErr ? `LRCLIB 連不上（${lrcErr.message}），只列出 YouTube Music 的歌詞。` : '') + (findResults.length
+  const from = [ytmN && 'YouTube Music', ccR && '影片字幕'].filter(Boolean).join('和');
+  status.textContent = (lrcErr ? `LRCLIB 連不上（${lrcErr.message}）${from ? `，只列出${from}的歌詞` : ''}。` : '') + (findResults.length
     ? `找到 ${findResults.length} 筆${ytmNote}${used}${romaNote}，${want.duration ? '依跟影片時長的接近程度排序，' : ''}點一筆套用（綠色「同步」代表有時間軸）。`
     : `沒找到${romaNote}。試試只填歌名、改用日文原名，或到「設定 → 編輯／貼上歌詞」自己貼。`);
   return findResults;
@@ -1979,18 +1967,29 @@ $('#fSearch').onclick = async () => {
 async function manualFind() {
   if (autoWant) autoWant.userPicked = true;
   const want = { track: $('#fTrack').value.trim(), artist: $('#fArtist').value.trim(), duration: Math.round(videoDuration()) || 0 };
+  if (want.artist && want.artist === guessArtist) want.artistGuess = true;
   // 歌名欄貼的是整串長標題：也先請 AI 分出歌名和歌手
   if (want.track && LRCLIB.isLong(want.track)) {
     const id = videoId;
     const t = await askAiSongName(want.track, want.artist, want.duration);
     if (id !== videoId) return;
     if (t) {
-      want.title = want.track; want.author = want.artist; want.hints = aiHints(t);
-      $('#fTrack').value = t.track; $('#fArtist').value = t.artist;
+      const title = want.track, author = want.artist;
+      const plan = await LRCLIB.aiPlan(t, title, author, romaOf);
+      if (id !== videoId) return;
+      Object.assign(want, plan, { title, author, artistKnown: want.artistGuess ? '' : author });
+      $('#fTrack').value = want.track; $('#fArtist').value = want.artist; guessArtist = null;
+      const list = await runFind(want);
+      // 最後用的是別的歌名（例如標題裡的日文歌名）：欄位跟著換；這段時間使用者自己改過就不動
+      if (list && list.want && id === videoId && $('#fTrack').value === want.track && $('#fArtist').value === want.artist) {
+        $('#fTrack').value = list.want.track; $('#fArtist').value = list.want.artist;
+      }
+      return list;
     }
   }
   return runFind(want);
 }
+$('#fArtist').addEventListener('input', () => { guessArtist = null; });
 for (const el of ['#fTrack', '#fArtist']) $(el).onkeydown = (e) => { if (e.key === 'Enter') $('#fSearch').click(); };
 
 // ---------- 打拍對時 ----------
@@ -2388,7 +2387,7 @@ export function playSeg() {
   scheduleTick();
 }
 export function dictTick() {
-  if (segEnd === null || !dictActive() || App.recording) return;   // 本機對時錄音中：不要自動暫停
+  if (segEnd === null || !dictActive()) return;
   const t = now();
   if (t >= segStart - 0.5 && t <= segEnd) segStarted = true;
   if (performance.now() - segAt < (segStarted ? 500 : 2500)) return;
@@ -2653,7 +2652,10 @@ $('#dReveal').onclick = () => dictReveal();
 $('#dPrev').onclick = () => dictMove(-1);
 $('#dNext').onclick = () => dictMove(1);
 $('#dSlow').onclick = () => { slow = !slow; $('#dSlow').classList.toggle('on', slow); setRate(wantRate()); };
-$('#dMode').onchange = () => { if (dict) dictLoad(dict.idx, false); };
+$('#dMode').value = store.get('dMode', 'word') === 'char' ? 'char' : 'word';
+$('#dAuto').checked = store.get('dAuto', true) !== false;
+$('#dMode').onchange = (e) => { store.set('dMode', e.target.value); if (dict) dictLoad(dict.idx, false); };
+$('#dAuto').onchange = (e) => store.set('dAuto', e.target.checked);
 $('#dLevel').value = dLevel; $('#dInput').value = dInput;
 $('#dLevel').onchange = (e) => { dLevel = e.target.value; store.set('dLevel', dLevel); if (dict) dictLoad(dict.idx, false); else paintPoints(); e.target.blur(); };
 $('#dInput').onchange = (e) => { dInput = e.target.value; store.set('dInput', dInput); if (dict) dictLoad(dict.idx, false); else paintPoints(); e.target.blur(); };

@@ -1,6 +1,6 @@
 // Electron 主程式：用本機 http 伺服器提供畫面，
 // 因為 YouTube 內嵌播放器在 file:// 底下會拒絕播放（錯誤 152/153）。
-const { app, BrowserWindow, shell, session, dialog, safeStorage, nativeTheme, webContents } = require('electron');
+const { app, BrowserWindow, shell, session, dialog, safeStorage, nativeTheme } = require('electron');
 const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -9,7 +9,6 @@ const { proxyLrclib, proxyJisho, proxyZh, webSearch, webPage } = require('./lib/
 const { createAiService } = require('./lib/ai');
 const { createYtService } = require('./lib/yt-auth');
 const { createDataStore } = require('./lib/datastore');
-const { createLyricAlignService } = require('./lib/lyricalign');
 
 const SRC = path.join(__dirname, 'src');
 // 固定先用 47615：舊版的學習資料在這個網址的 localStorage 裡，第一次開新版時要從這裡搬到檔案。
@@ -41,8 +40,6 @@ if (!firstInstance) {
 
   const aiSvc = createAiService({ getUserDataDir: () => app.getPath('userData'), safeStorage });
   const ytSvc = createYtService({ BrowserWindow, session, getMainWin: () => mainWin });
-  // 本機對時（lyric-align）：使用者自己安裝的 Python 程式，主程式只負責呼叫、回報進度、取消
-  const laSvc = createLyricAlignService({ getUserDataDir: () => app.getPath('userData'), dialog, getMainWin: () => mainWin });
   const dataSvc = createDataStore({
     getUserDataDir: () => app.getPath('userData'),
     onChange: (k, raw) => { if (k === 'theme') applyTheme(raw); },   // 設定頁換了外觀：標題列、視窗底色馬上跟著換
@@ -127,11 +124,11 @@ if (!firstInstance) {
         const km = urlPath.match(/^\/kuromoji\/(build\/kuromoji\.js|dict\/[a-z_]+\.dat\.gz)$/);
         if (km) return serveFile(path.join(KUROMOJI, km[1]), res);
 
-        const isApi = urlPath === '/jisho' || urlPath === '/zh' ||
+        const isApi = urlPath === '/jisho' || urlPath === '/zh' || urlPath === '/version' ||
           urlPath === '/web/search' || urlPath === '/web/page' ||
           /^\/lrclib\/(search|get)$/.test(urlPath) ||
           /^\/yt\/(search|account|login|loginmsg|logout|playlist|captions|music\/(info|find))$/.test(urlPath) ||
-          urlPath.startsWith('/ai/') || urlPath.startsWith('/data/') || urlPath.startsWith('/la/');
+          urlPath.startsWith('/ai/') || urlPath.startsWith('/data/');
         if (isApi && !isSameOriginReq(req)) { res.writeHead(403); return res.end(); }
 
         const lr = urlPath.match(/^\/lrclib\/(search|get)$/);
@@ -139,11 +136,14 @@ if (!firstInstance) {
         if (urlPath === '/jisho') return proxyJisho(req.url.split('?')[1] || '', res);
         if (urlPath === '/zh') return proxyZh(req.url.split('?')[1] || '', res);
         if (/^\/yt\/(search|account|login|loginmsg|logout|playlist|captions|music\/(info|find))$/.test(urlPath)) return ytSvc.ytRoute(urlPath, req, res);
+        if (urlPath === '/version') {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          return res.end(JSON.stringify({ version: app.getVersion() }));
+        }
         if (urlPath === '/web/search') return webSearch(new URLSearchParams(req.url.split('?')[1] || ''), res);
         if (urlPath === '/web/page') return webPage(new URLSearchParams(req.url.split('?')[1] || ''), res);
         if (urlPath.startsWith('/ai/')) return aiSvc.aiRoute(urlPath, req, res);
         if (urlPath.startsWith('/data/')) return dataSvc.dataRoute(urlPath, req, res);
-        if (urlPath.startsWith('/la/')) return laSvc.route(urlPath, req, res);
 
         const file = path.normalize(path.join(SRC, urlPath === '/' ? 'index.html' : urlPath));
         if (!file.startsWith(SRC + path.sep)) { res.writeHead(403); return res.end(); }
@@ -165,11 +165,9 @@ if (!firstInstance) {
 
   // 網頁要求的權限：Electron 預設全部允許（通知、麥克風、位置…），只開播放和複製用得到的
   const PERMS = new Set(['fullscreen', 'clipboard-sanitized-write', 'storage-access', 'top-level-storage-access', 'mediaKeySystem']);
-  // display-capture（錄下影片聲音給 lyric-align 用）只給主視窗；真正放行哪個聲音由下面的 setDisplayMediaRequestHandler 決定
-  const isMainWc = (wc) => !!(wc && mainWin && !mainWin.isDestroyed() && wc.id === mainWin.webContents.id);
   const guardSession = (ses) => {
-    ses.setPermissionRequestHandler((wc, perm, cb) => cb(PERMS.has(perm) || (perm === 'display-capture' && isMainWc(wc))));
-    ses.setPermissionCheckHandler((wc, perm) => PERMS.has(perm) || (perm === 'display-capture' && isMainWc(wc)));
+    ses.setPermissionRequestHandler((wc, perm, cb) => cb(PERMS.has(perm)));
+    ses.setPermissionCheckHandler((wc, perm) => PERMS.has(perm));
   };
   app.on('session-created', guardSession);
 
@@ -222,25 +220,6 @@ if (!firstInstance) {
       if (!OK_HOSTS.has(host)) return cb({});
       cb({ requestHeaders: { ...d.requestHeaders, 'X-KK-Token': API_TOKEN } });
     });
-    // 錄下影片聲音（AI 對時頁的「本機對時」）：畫面先呼叫 /la/arm，10 秒內主視窗的 getDisplayMedia 才放行，
-    // 而且只錄 Kikiuta 自己的聲音（內嵌播放器在主視窗裡；網頁模式在 webview 裡），不錄整個螢幕。
-    // enableLocalEcho：錄音時喇叭照樣聽得到。Windows 可以選「電腦所有聲音」（loopback），給錄不到程式聲音時備用。
-    session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
-      const win = mainWin;
-      let fromMain = false;
-      try { fromMain = !!(win && !win.isDestroyed() && request.frame && webContents.fromFrame(request.frame) === win.webContents); } catch {}
-      const arm = fromMain ? laSvc.takeArm() : null;
-      if (!arm) return callback(null);   // null＝拒絕（傳 {} 會丟例外）
-      const video = win.webContents.mainFrame;   // getDisplayMedia 一定要有畫面，畫面這邊會馬上停掉不用
-      if (arm.source === 'system' && process.platform === 'win32') return callback({ video, audio: 'loopback' });
-      let target = win.webContents;
-      if (arm.target === 'page') {
-        target = webContents.getAllWebContents().find(w => !w.isDestroyed() && w.getType() === 'webview' &&
-          w.hostWebContents && w.hostWebContents.id === win.webContents.id) || null;
-      }
-      if (!target) return callback(null);   // null＝拒絕（傳 {} 會丟例外）
-      callback({ video, audio: target.mainFrame, enableLocalEcho: true });
-    }, { useSystemPicker: false });
     dataSvc.dailyBackup();   // 每天第一次開：先備份學習資料（保留 7 天）
     let port;
     try { port = await startServer(); } catch (err) {
@@ -326,6 +305,6 @@ if (!firstInstance) {
   }
 
   app.whenReady().then(() => { ytSvc.cleanLoginTemp(); return createWindow(); });
-  app.on('will-quit', () => { ytSvc.cleanup(); laSvc.cleanup(); });
+  app.on('will-quit', () => { ytSvc.cleanup(); });
   app.on('window-all-closed', () => app.quit());
 }

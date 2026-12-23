@@ -640,7 +640,7 @@ $('#bkLoad').onclick = (e) => {
   $('#bkFile').click();
 };
 // 哪些資料可以還原、格式檢查、合併規則：在 backupmerge.js（純函式，有單元測試）
-const { bkAllowed, restoreValue } = BackupMerge;
+const { isObj, bkAllowed, restoreValue } = BackupMerge;
 $('#bkFile').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
@@ -715,3 +715,10 @@ $('#bkAuto').onclick = async (e) => {
   const t = store.get('lastBackup', 0);
   $('#bkState').textContent = t ? `上次備份：${new Date(t).toLocaleDateString()}` : '還沒備份過';
 })();
+
+// ---------- 設定頁最下面的版本號（主程式回報 package.json 的版本；網頁版由 web/build.js 填入） ----------
+fetch('/version', { headers: { 'X-App': 'lyrics-player' } }).then(r => (r.ok ? r.json() : null)).then(v => {
+  if (!v || !v.version) return;
+  $('#appVer').textContent = `Kikiuta 聴き歌　版本 ${v.version}`;
+  $('#appVer').hidden = false;
+}).catch(() => {});

@@ -580,8 +580,9 @@
     const msgEl = h('div', { class: 'pmsg' }), listEl = h('div', { class: 'res' }), chipBox = h('span');
     const form = h('form', { class: 'fi', onsubmit: (e) => {
       e.preventDefault();
-      const track = tIn.value.trim();
-      loadPick(true, track ? { track, artist: aIn.value.trim() } : null);
+      const track = tIn.value.trim(), artist = aIn.value.trim();
+      // 歌手是自動找時猜的、使用者沒改過：搜尋時先只用歌名
+      loadPick(true, track ? { track, artist, artistGuess: !!artist && !!pick.want.artistGuess && artist === pick.want.artist } : null);
     } }, tIn, aIn, h('button', { class: 'ibtn', type: 'submit', title: '搜尋', 'aria-label': '搜尋' }, icon('search')));
     pickEls = { tIn, aIn, msgEl, listEl, chipBox };
     const back = h('button', { class: 'ibtn', title: '返回', 'aria-label': '返回', onclick: () => { view = 'main'; renderMenu(); } }, icon('back'));

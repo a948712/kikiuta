@@ -306,7 +306,7 @@ function nextStart(i) {
   return n ? n.time : null;
 }
 App.on('tick', () => {
-  if (!apOn || !videoId || !hasTimes() || dictActive() || syncing || App.recording || (ab && ab.b !== null)) { apLast = -2; return; }
+  if (!apOn || !videoId || !hasTimes() || dictActive() || syncing || (ab && ab.b !== null)) { apLast = -2; return; }
   const playing = typeof App.isPlaying === 'function' && App.isPlaying();
   if (!playing) return;
   if (apWait !== null) { apWait = null; paintAp(); }   // 使用者自己按了播放

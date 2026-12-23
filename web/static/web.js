@@ -72,6 +72,52 @@
   const b64utf8 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0)));
 
   const NOT_LYRICS = /^https?:\/\/(?:[^/?#]+\.)?(?:(?:youtube|bing|duckduckgo|spotify|apple|facebook|instagram|twitter|x)\.com|youtu\.be)(?:[:/?#]|$)|^https?:\/\/[^/?#]*kkbox\.com\/.*\/song/i;
+  // 解析搜尋結果：跟桌面版 lib/web.js 一樣（改那邊時這裡也要改）
+  // 一律由前往後掃一次（indexOf），不用跨標籤的正則：標籤沒關的壞網頁會讓正則一直回頭重掃，200 KB 就卡 7 秒。
+  const attr = (tag, name) => (tag.match(new RegExp(`\\s${name}="([^"]*)"`)) || [])[1] || '';
+  const parseBing = (html) => {
+    const out = [];
+    for (const part of html.split('<li class="b_algo').slice(1)) {   // 一段是一筆結果：標題是第一個 <h2><a href="…">
+      for (let h = part.indexOf('<h2'), gt; h >= 0; h = part.indexOf('<h2', gt)) {
+        gt = part.indexOf('>', h);
+        if (gt < 0) break;
+        const m = /\s*<a(?=\s)/y; m.lastIndex = gt + 1;
+        if (!m.test(part)) continue;
+        const from = m.lastIndex;
+        gt = part.indexOf('>', from);
+        if (gt < 0) break;
+        let url = unent(attr(part.slice(from, gt), 'href'));
+        if (!url) continue;
+        const close = part.indexOf('</a>', gt);
+        if (close < 0) break;
+        const ck = url.match(/[?&]u=a1([^&]+)/);
+        if (ck) { try { url = b64utf8(ck[1].replace(/-/g, '+').replace(/_/g, '/')); } catch {} }
+        out.push([url, part.slice(gt + 1, close)]);
+        break;
+      }
+    }
+    return out;
+  };
+  const parseDdg = (html) => {
+    const out = [];
+    const a = /<a(?=\s)/g;
+    while (a.test(html)) {
+      const gt = html.indexOf('>', a.lastIndex);
+      if (gt < 0) break;
+      const tag = html.slice(a.lastIndex, gt);
+      a.lastIndex = gt + 1;
+      let url = attr(tag, 'class') === 'result__a' ? unent(attr(tag, 'href')) : '';
+      if (!url) continue;
+      const close = html.indexOf('</a>', gt);
+      if (close < 0) break;
+      a.lastIndex = close + 4;
+      const ud = url.match(/[?&]uddg=([^&]+)/);
+      if (ud) { try { url = decodeURIComponent(ud[1]); } catch {} }
+      if (url.startsWith('//')) url = 'https:' + url;
+      out.push([url, html.slice(gt + 1, close)]);
+    }
+    return out;
+  };
   // 搜尋網路上的翻譯文章：先用 Bing，沒結果再用 DuckDuckGo（跟桌面版一樣）
   async function webSearch(q) {
     const query = (q.get('q') || '').slice(0, 200);
@@ -79,27 +125,16 @@
     const add = (url, title) => {
       if (!/^https?:\/\//.test(url) || out.some(o => o.url === url)) return;
       if (NOT_LYRICS.test(url)) return;
-      out.push({ url, title: unent(title.replace(/<[^>]+>/g, '')).trim() });
+      out.push({ url, title: unent(title.replace(/<[^<>]*>/g, '')).trim() });
     };
     try {
       const html = decodeHtml(await getRaw(`https://www.bing.com/search?q=${encodeURIComponent(query)}&setlang=zh-Hant&cc=TW&count=20`));
-      for (const m of html.matchAll(/<li class="b_algo"[\s\S]*?<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
-        let url = unent(m[1]);
-        const ck = url.match(/[?&]u=a1([^&]+)/);
-        if (ck) { try { url = b64utf8(ck[1].replace(/-/g, '+').replace(/_/g, '/')); } catch {} }
-        add(url, m[2]);
-      }
+      for (const [url, title] of parseBing(html)) add(url, title);
     } catch { /* 換下一個搜尋引擎 */ }
     if (out.length < 3) {
       try {
         const html = decodeHtml(await getRaw(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}&kl=tw-tzh`));
-        for (const m of html.matchAll(/<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
-          let url = unent(m[1]);
-          const ud = url.match(/[?&]uddg=([^&]+)/);
-          if (ud) url = decodeURIComponent(ud[1]);
-          if (url.startsWith('//')) url = 'https:' + url;
-          add(url, m[2]);
-        }
+        for (const [url, title] of parseDdg(html)) add(url, title);
       } catch { /* 都失敗就回空的 */ }
     }
     return { results: out.slice(0, 12) };
@@ -189,15 +224,6 @@
     return jsonRes(j, r.ok ? 200 : r.status);
   }
 
-  // 桌面版的「AI 從影片標題認歌名」（/ai/title）：雲端小幫手用的是 /ai/song（同一件事），把結果換成桌面版的格式
-  async function aiTitle(body, signal) {
-    const j = await (await ai('/ai/song', { title: body.title || '', author: body.author || '' }, signal)).json().catch(() => ({}));
-    const s = j && j.song;
-    if (!s || !s.track) return jsonRes({ error: (j && j.error) || 'AI 沒有認出歌名' });
-    return jsonRes({ t: { track: s.track, artist: s.artist || '', trackAlt: s.altTracks || [], artistAlt: s.altArtists || [],
-      cover: !!s.cover, singer: s.cover || '', sure: s.confident === false ? 0.4 : 0.9 }, provider: j.provider, model: j.model, usage: j.usage });
-  }
-
   // ---- Google 翻譯：手機直接連（用自己的網路）；雲端小幫手的 IP 很多人共用，常被 Google 限流（429） ----
   async function zh(q) {
     const sl = q.get('sl') === 'en' ? 'en' : 'ja';
@@ -268,6 +294,7 @@
     if (typeof url !== 'string' || !url.startsWith('/')) return realFetch(input, init);
     const [path, qs = ''] = url.split('?');
     const q = new URLSearchParams(qs);
+    if (path === '/version') return jsonRes({ version: '__APP_VERSION__' });   // build.js 填入
     if (path === '/zh') return zh(q);
     if (path === '/jisho') return jisho(q);
     if (path === '/yt/search') return jsonRes(await ytSearch(q.get('q')));
@@ -280,7 +307,6 @@
     if (path.startsWith('/ai/')) {
       let body = {};
       try { body = JSON.parse(init.body || '{}'); } catch {}
-      if (path === '/ai/title') return aiTitle(body, init.signal);
       if (path === '/ai/align') return keepAwake(() => ai(path, body, init.signal));
       return ai(path, body, init.signal);
     }

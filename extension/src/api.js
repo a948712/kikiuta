@@ -37,13 +37,14 @@
   }
   const ytmClean = (m) => !!(m && m.ok !== false && m.title && m.artist && /^(ATV|OMV|OFFICIAL_SOURCE_MUSIC)$/.test(m.type || '') && !LRCLIB.isLong(m.title));
 
-  // 自動找歌詞：流程同桌面版 autoFind／runFind（沒有 AI 認歌名）
+  // 自動找歌詞：流程同桌面版 autoFind／runFind
   // 回傳 { want, results:[…排序好], pick: 自動套用的索引或 -1, note, error }
-  // opts.songFn(id, title, author)：AI 從影片標題認歌名歌手（有填 AI 金鑰才有）；opts.roma(text)：轉成羅馬拼音
-  async function findLyrics({ id, title, author, duration, track, artist }, opts = {}) {
+  // artistGuess：artist 是上次自動找時猜的（使用者沒改過），搜尋時先只用歌名
+  // opts.songFn(id, title, author, duration)：AI 從影片標題認歌名歌手（有填 AI 金鑰才有）；opts.roma(text)：轉成羅馬拼音
+  async function findLyrics({ id, title, author, duration, track, artist, artistGuess }, opts = {}) {
     let want;
     let note = '';
-    if (track) want = { track, artist: artist || '', duration: Math.round(duration) || 0 };
+    if (track) want = { track, artist: artist || '', duration: Math.round(duration) || 0, artistGuess: !!artistGuess };
     else {
       want = LRCLIB.parseTitle(title, author);
       want.duration = Math.round(duration) || 0;
@@ -51,40 +52,39 @@
     }
     // 1. 這部影片自己在 YouTube Music 的資料（歌名歌手、歌詞）
     const own = id ? await timeout(YTParse.musicInfo(id, ytmCall).catch(() => null), 15000) : null;
-    if (!track && ytmClean(own)) {
+    const clean = !track && ytmClean(own);
+    if (clean) {
       want = { track: own.title, artist: own.artist, duration: want.duration };
       note = 'YouTube Music 認得這首歌。';
     }
-    // 2. YouTube Music 不認得、標題要用猜的：有 AI 就請 AI 認歌名歌手
+    // 2. YouTube Music 不認得、標題要用猜的：有 AI 就請 AI 認歌名歌手，跟規則拆的一起比分
     let song = null;
-    const orig = { ...want };
-    if (!track && !ytmClean(own) && opts.songFn) {
-      song = await timeout(opts.songFn(id, title, author).catch(() => null), 30000);
-      if (song && song.track) { want.track = song.track; want.artist = song.artist || ''; } else song = null;
+    if (!track && !clean && opts.songFn) {
+      song = await timeout(opts.songFn(id, title, author, want.duration).catch(() => null), 30000);
+      if (song && song.track) Object.assign(want, await LRCLIB.aiPlan(song, title, author, opts.roma)); else song = null;
     }
-    // 3. LRCLIB
+    // 3. LRCLIB＋YouTube Music 的歌曲版（這部影片自己就有時間軸歌詞時不用另外找）
+    const ytm = own && own.lyrics && own.lyrics.synced ? null : async (t, a) => {
+      const f = await timeout(YTParse.musicFind(t, a, ytmCall).catch(() => null), 25000);
+      return f && f.lyrics && f.id !== id ? ytmEntry(f) : null;
+    };
     let list = [], lrcErr = null;
     try {
-      list = song ? await LRCLIB.findAi(song, want, lrclibFetch) : await LRCLIB.find({ ...want, roma: opts.roma }, lrclibFetch);
-      if (song) {
-        const a = list.ai;
-        note = `🤖 AI 認出「${song.track}${song.artist ? ' / ' + song.artist : ''}」` + (a ? `，歌名＋歌手找到 ${a.withArtist} 筆、只用歌名找到 ${a.titleOnly} 筆。` : '。');
-        if (!list.length) { note = `🤖 AI 認出「${song.track}」，但用它找不到歌詞，改用影片標題搜尋。`; list = await LRCLIB.find({ ...orig, roma: opts.roma }, lrclibFetch); }
-      }
+      list = await LRCLIB.find({ ...want, roma: opts.roma, ytm }, lrclibFetch);
+      lrcErr = list.error || null;
     } catch (err) { lrcErr = err; }
     const w0 = list.want || want;
-    // 4. YouTube Music 的歌詞放前面；這部影片沒有時間軸歌詞時，用歌名歌手找歌曲版
-    const extra = [];
-    if (own && own.lyrics) extra.push(ytmEntry(own));
-    if (!(own && own.lyrics && own.lyrics.synced) && w0.track) {
-      const f = await timeout(YTParse.musicFind(w0.track, w0.artist, ytmCall).catch(() => null), 25000);
-      if (f && f.lyrics && f.id !== id) extra.push(ytmEntry(f));
+    if (song) {
+      note = `🤖 AI 認出「${song.track}${song.artist ? ' / ' + song.artist : ''}」`
+        + (w0.byAi || !list.length ? '。' : `，比較後採用結果最好的「${w0.track}${w0.artist ? ' / ' + w0.artist : ''}」。`);
     }
+    // 4. 這部影片自己的 YouTube Music 歌詞放前面
+    const extra = own && own.lyrics ? [ytmEntry(own)] : [];
     const finalWant = { ...w0, duration: want.duration };
     const results = extra.length ? LRCLIB.rank([...extra, ...list], finalWant) : list;
     const pick = LRCLIB.pick(results, finalWant);
     return {
-      want: { track: w0.track || '', artist: w0.artist || '', duration: want.duration },
+      want: { track: w0.track || '', artist: w0.artist || '', duration: want.duration, artistGuess: !clean && !song && (!track || !!artistGuess) },
       results: results.slice(0, 30).map(r => ({
         id: r.id, src: r.src || 'lrclib', trackName: r.trackName, artistName: r.artistName, albumName: r.albumName,
         duration: r.duration, diff: r.diff, ja: r.ja, syncedLyrics: r.syncedLyrics || null, plainLyrics: r.plainLyrics || '',

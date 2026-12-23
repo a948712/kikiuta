@@ -126,7 +126,7 @@
     if (!video || !lf || lf.id !== video.id || !Array.isArray(lf.results)) return;
     if (tell && !song && lf.pick < 0) $('#msg').textContent = lf.results.length ? `找到 ${lf.results.length} 份可能的歌詞，到「找歌詞」選一個。` : '沒有自動找到歌詞，到「找歌詞」換個關鍵字，或自己貼上。';
     results = lf.results.map(KikiutaEngine.brief);
-    if (lf.want) { $('#fTrack').value = lf.want.track || ''; $('#fArtist').value = lf.want.artist || ''; }
+    if (lf.want) showWant(lf.want);
     renderResults(lf.applied ?? -1);
     $('#findTab').textContent = results.length ? `找歌詞 (${results.length})` : '找歌詞';
     if (!$('#fStatus').textContent) $('#fStatus').textContent = results.length ? `找到 ${results.length} 筆，點一筆套用。綠色「同步」代表有時間軸。` : '';
@@ -134,6 +134,8 @@
 
   // ---------- 找歌詞（背景程式搜尋，這裡只顯示） ----------
   let results = [];
+  let guessArtist = null;   // 歌手欄現在的值是程式從標題猜的（使用者沒改過）：搜尋時先只用歌名
+  const showWant = (w) => { $('#fTrack').value = w.track || ''; $('#fArtist').value = w.artist || ''; guessArtist = w.artistGuess ? w.artist : null; };
   async function runFind(args) {
     if (!video) return;
     const id = video.id;
@@ -144,7 +146,7 @@
     catch (err) { $('#fStatus').textContent = '搜尋失敗：' + err.message; return; }
     if (!video || video.id !== id) return;
     results = r.results;
-    $('#fTrack').value = r.want.track; $('#fArtist').value = r.want.artist;
+    showWant(r.want);
     renderResults(-1);
     const ytmN = results.filter(x => x.ytm).length;
     $('#fStatus').textContent = (r.note ? r.note + ' ' : '') + (r.error ? `LRCLIB 連不上（${r.error}）` : results.length
@@ -179,8 +181,8 @@
   }
   $('#fGo').onclick = () => {
     if (!video) return;
-    const track = $('#fTrack').value.trim();
-    runFind(track ? { track, artist: $('#fArtist').value.trim() } : null);
+    const track = $('#fTrack').value.trim(), artist = $('#fArtist').value.trim();
+    runFind(track ? { track, artist, artistGuess: !!artist && artist === guessArtist } : null);
   };
   $('#fTrack').onkeydown = $('#fArtist').onkeydown = (e) => { if (e.key === 'Enter') $('#fGo').click(); };
   $('#pasteGo').onclick = async () => {
