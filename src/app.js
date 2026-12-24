@@ -1584,7 +1584,6 @@ $('#applyBtn').onclick = () => {
   const lf = parsed.lf;
   if (lf && lf.instrumental && !lf.lines.some(l => l.text)) return notify('這份 Lyricsfile 標成純音樂（instrumental），沒有歌詞。');
   if (lf && !lf.lines.length) return notify('這份 Lyricsfile 裡沒有歌詞。');
-  setInfo({ doubt: '' });
   setInfo(lf ? { source: `Lyricsfile${lf.wordLines ? '（逐字時間）' : ''}`, ...(lf.meta.title ? { track: String(lf.meta.title) } : {}), ...(lf.meta.artist ? { artist: String(lf.meta.artist) } : {}), ...(lf.meta.album ? { album: String(lf.meta.album) } : {}) } : { source: '自己貼上' });
   const before = lines;
   const c = cleanLyrics(parsed.lines, lf ? 'Lyricsfile ' : '貼上的歌詞');
@@ -1629,7 +1628,7 @@ export var info = {};
 export function setInfo(patch) { info = { ...info, ...patch }; renderInfo(); }
 export function renderInfo() {
   const box = $('#songInfo'); if (!box) return;
-  const rows = [['影片標題', info.title], ['歌手', info.artist], ['歌名', info.track], ['請確認', info.doubt]];
+  const rows = [['影片標題', info.title], ['歌手', info.artist], ['歌名', info.track]];
   const sig = JSON.stringify(rows) + !!info.id;
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
@@ -2015,18 +2014,16 @@ export function applyFound(i, auto) {
   appliedIdx = i;
   if (auto) autoAppliedSig = lyricSig(); else { remapDictKeys(before, lines); markDirty(); }   // 換成別的版本：聽寫成績跟著搬到新時間
   renderFound(i);
-  // 自動套用、但只有歌名和長度對得上，歌手對不上：「桜」「花」這種同名的歌很多，請使用者確認。
-  // 不能因此不套用（翻唱、歌手寫成英文時會找不到）。這部影片自己的日文字幕、YouTube Music 歌詞不用比
-  const doubt = auto && autoWant && r.artistName && r.ccKind !== 'ja' && !String(r.id).endsWith('ytm:' + videoId)
+  // 自動套用、但歌手對不上：多半是翻唱，照樣套用，也不用提醒（使用者 2026-12-24 要求）；只用來決定歌手名稱要不要換。
+  // 這部影片自己的日文字幕、YouTube Music 歌詞不用比
+  const otherArtist = auto && autoWant && r.artistName && r.ccKind !== 'ja' && !String(r.id).endsWith('ytm:' + videoId)
     && !LRCLIB.artistOk(r, { artist: autoWant.want.artist, title: info.title, author: autoWant.author });
   // 原本的歌手可靠（YouTube Music 或 AI 認的，或寫在影片標題裡）就不要換掉；只是拿頻道名猜的，用歌詞庫的
-  const sure = doubt && info.artist && (guessArtist === null || LRCLIB.norm(info.title).includes(LRCLIB.norm(info.artist)));
+  const sure = otherArtist && info.artist && (guessArtist === null || LRCLIB.norm(info.title).includes(LRCLIB.norm(info.artist)));
   // 用拼音找到的：歌名原本是日文就留著，不要換成拼音
   const jp = /[\u3040-\u30ff\u3400-\u9fff]/, keepName = r.roma && jp.test(info.track || '') && !jp.test(r.trackName || '');
   setInfo({ track: keepName ? info.track : r.trackName, artist: (keepName || sure) && info.artist ? info.artist : r.artistName, album: r.albumName || '', lyricDur: r.duration || 0,
-    source: `${SRC}（${wl ? '逐字時間' : r.syncedLyrics ? '有時間軸' : '純文字'}）`,
-    doubt: doubt ? `歌手對不上，歌詞是「${r.artistName}」的「${r.trackName}」。不是同一首的話，到「找歌詞」換一筆。` : '' });
-  if (doubt) showToast(info.doubt, 8000);
+    source: `${SRC}（${wl ? '逐字時間' : r.syncedLyrics ? '有時間軸' : '純文字'}）` });
   const who = `${r.trackName} / ${r.artistName}`;
   if (!r.syncedLyrics && !wl) {
     $('#fStatus').textContent = `已套用「${who}」，但沒有時間軸，請用「打拍對時」加上時間。${cleanNote(c)}`;
@@ -2036,7 +2033,7 @@ export function applyFound(i, auto) {
   }
   const ccNote = r.src !== 'cc' ? '' : r.ccKind === 'ja' ? `字幕：${r.ccTrack}。`
     : `時間來自影片字幕「${r.ccTrack}」${r.ccHow === 'lines' ? '（大致對上，可能要微調）' : ''}。`;
-  $('#fStatus').textContent = `已${auto ? '自動' : ''}套用「${who}」（來源：${SRC}${r.ytmSource ? '・' + r.ytmSource : ''}）。${doubt ? '歌手對不上，請確認是不是同一首歌。' : ''}${ccNote}${cleanNote(c)}時間不準用「歌詞時間微調」，歌詞不對就點別筆。`;
+  $('#fStatus').textContent = `已${auto ? '自動' : ''}套用「${who}」（來源：${SRC}${r.ytmSource ? '・' + r.ytmSource : ''}）。${ccNote}${cleanNote(c)}時間不準用「歌詞時間微調」，歌詞不對就點別筆。`;
   if (auto) $('#nowLine').textContent = `已自動找到歌詞：${who}（${SRC}）`;
   if (!auto) showTab('view');
 }
@@ -2221,7 +2218,6 @@ export function saveSong() {
     info: { track: info.track || '', artist: info.artist || '', album: info.album || '', lyricDur: info.lyricDur || 0 } };
   if (store.set('library', lib)) {
     songDirty = false;
-    if (info.doubt) setInfo({ doubt: '' });   // 存起來就是確認過了
     refreshLibrary();
     App.emit('save', videoId);
     return true;

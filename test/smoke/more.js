@@ -175,7 +175,7 @@ const steps = {
     await c.close();
   },
 
-  async '同名歌：歌手對不上照樣套用，但提醒確認、不改掉原本的歌手'(b, errs) {
+  async '翻唱：歌手對不上照樣套用、不提醒，也不改掉原本的歌手'(b, errs) {
     const go = async (title, author, found, id) => {
       const o = await open(b, errs, {}, { '**/lrclib/search*': r => r.fulfill({ json: found }) }, meta(title, author));
       await o.p.fill('#url', 'https://youtu.be/' + id); await o.p.click('#loadBtn'); await o.p.waitForSelector('#lyrics li', { timeout: 8000 });
@@ -183,20 +183,17 @@ const steps = {
       return { ...o, dl, toast: await o.p.evaluate(() => (document.querySelector('#toast.show') || {}).textContent || '') };
     };
     let x = await go('コブクロ「桜」Music Video', 'コブクロ', [rec(1, '桜', '別の歌手', LS, 203)], 'kkkkkkkkkkk');
-    must(x.dl['歌手'] === 'コブクロ' && x.dl['歌名'] === '桜' && /「別の歌手」的「桜」/.test(x.dl['請確認']) && /歌手對不上/.test(x.toast), [x.dl, x.toast]);
-    must(/請確認是不是同一首/.test(await x.p.textContent('#fStatus')), await x.p.textContent('#fStatus'));
+    must(x.dl['歌手'] === 'コブクロ' && x.dl['歌名'] === '桜' && !x.dl['請確認'] && !x.toast, [x.dl, x.toast]);
+    must(!/請確認|對不上/.test(await x.p.textContent('#fStatus')), await x.p.textContent('#fStatus'));
     await x.p.click('#saveBtn'); await x.p.waitForTimeout(200);
-    must(x.json('library').kkkkkkkkkkk.info.artist === 'コブクロ' && !/請確認/.test(await x.p.textContent('#songInfo')), await x.p.textContent('#songInfo'));
+    must(x.json('library').kkkkkkkkkkk.info.artist === 'コブクロ', '存檔後歌手被換掉');
     await x.c.close();
-    // 歌手對得上（名字在頻道名裡也算）：不提醒
+    // 歌手對得上（名字在頻道名裡也算）
     x = await go('桜', '別の歌手 Official', [rec(1, '桜', '別の歌手', LS, 203)], 'kkkkkkkkkkk');
     must(!x.dl['請確認'] && x.dl['歌手'] === '別の歌手' && !x.toast, [x.dl, x.toast]); await x.c.close();
-    // 原本的歌手只是拿頻道名猜的：用歌詞庫的歌手，一樣提醒
+    // 原本的歌手只是拿頻道名猜的：用歌詞庫的歌手
     x = await go('桜', '音楽まとめ', [rec(1, '桜', 'コブクロ', LS, 203)], 'kkkkkkkkkkk');
-    must(x.dl['歌手'] === 'コブクロ' && x.dl['請確認'], x.dl);
-    // 自己點一筆：就是要這份，不再提醒
-    await x.p.click('[data-tab="find"]'); await x.p.click('#fResults li'); await x.p.waitForTimeout(100);
-    must(!/請確認/.test(await x.p.textContent('#songInfo')), await x.p.textContent('#songInfo'));
+    must(x.dl['歌手'] === 'コブクロ' && !x.dl['請確認'], x.dl);
     await x.c.close();
   },
 
