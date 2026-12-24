@@ -1,7 +1,7 @@
 import {
   now, seek, repaintLyrics, showTab, openSaved, pickVideo, $, store, App,
   player, playerReady, videoId, lines, offset, mode, pageState, tokenizer,
-  info, remapDictKeys, dataBroken, LOOK_DEFAULT, libName, libIds,
+  info, remapDictKeys, dataBroken, LOOK_DEFAULT, libName, libIds, setIcon,
 } from './app.js';
 import {
   closeDict, cardMatches, locateWord, flushStats, reloadStats, dictTotals, aiConfig, aiReady,
@@ -196,7 +196,7 @@ async function openGrammar(ctx, x, y, force) {
   }, ctx.aiAbort.signal);
   if (gramCtx !== ctx || r.cancelled) return;
   if (!r.error && !r.g) r.error = 'AI 回傳的內容看不懂';
-  if (r.error) { body.innerHTML = `<p class="aiwarn">沒有成功：${esc(r.error)}</p><p class="muted">可以按「↻ 重新解說」再試一次。</p>`; return; }
+  if (r.error) { body.innerHTML = `<p class="aiwarn">沒有成功：${esc(r.error)}</p><p class="muted">可以按「重新解說」再試一次。</p>`; return; }
   logSpend(r, 'call');
   gramCache(key, { g: r.g, model: r.model });
   renderGram(r.g, r.model);
@@ -264,8 +264,9 @@ function addLineAdj() {
   for (let i = 0; i < items.length && i < lines.length; i++) {
     if (lines[i].time === null || items[i].querySelector('.ladj')) continue;
     const box = document.createElement('span'); box.className = 'ladj';
-    for (const [txt, act, tip] of [['−0.1', -0.1, '這行早 0.1 秒'], ['+0.1', 0.1, '這行晚 0.1 秒'], ['⏱', 'now', '這行開始唱時按']]) {
-      const b = document.createElement('button'); b.textContent = txt; b.title = tip; b.setAttribute('aria-label', tip);
+    for (const [txt, act, tip] of [['−0.1', -0.1, '這行早 0.1 秒'], ['+0.1', 0.1, '這行晚 0.1 秒'], ['', 'now', '這行開始唱時按']]) {
+      const b = document.createElement('button'); if (txt) b.textContent = txt; else setIcon(b, 'timer');
+      b.title = tip; b.setAttribute('aria-label', tip);
       b.onclick = (e) => { e.stopPropagation(); e.preventDefault(); b.blur(); adjLine(i, act); };
       box.appendChild(b);
     }
@@ -438,8 +439,9 @@ function renderPlist() {
     li.append(name, st);
     if (real) {
       const tools = document.createElement('span'); tools.className = 'pltools';
-      for (const [t, f, tip] of [['▲', -1, '往上移'], ['▼', 1, '往下移'], ['✕', 0, '從這個歌單拿掉']]) {
-        const b = document.createElement('button'); b.textContent = t; b.title = tip; b.setAttribute('aria-label', tip);
+      for (const [t, f, tip] of [['up', -1, '往上移'], ['down', 1, '往下移'], ['x', 0, '從這個歌單拿掉']]) {
+        const b = document.createElement('button'); setIcon(b, t); b.title = tip;
+        if (!f) b.className = 'danger'; b.setAttribute('aria-label', tip);
         b.onclick = () => plMove(k, f);
         tools.appendChild(b);
       }
@@ -452,8 +454,8 @@ function renderPlist() {
     ? `共 ${ids.length} 首：學過 ${cnt.done}、練習中 ${cnt.learning}、新歌 ${cnt.new}${all ? `；聽寫一次答對率 ${Math.round(ok / all * 100)}%` : ''}`
     : '';
   $('#plEmpty').textContent = ids.length ? '' : real
-    ? '這個歌單還沒有歌。播一首歌，按「＋ 加入目前這首」。'
-    : '還沒有儲存的歌。播一首有歌詞的歌，按「儲存」或「＋ 加入目前這首」。';
+    ? '這個歌單還沒有歌。播一首歌，按「加入目前這首」。'
+    : '還沒有儲存的歌。播一首有歌詞的歌，按「儲存」或「加入目前這首」。';
   $('#plAuto').checked = store.get('plAuto', true);
   $('#plShuffle').checked = store.get('plShuffle', false);
   $('#plStop').hidden = !plPlaying;

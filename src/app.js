@@ -216,6 +216,13 @@ $('#theme').onchange = (e) => setTheme(e.target.value);
 // askDialog('訊息', ['確定', '取消']) → Promise<按了第幾個按鈕>（按 Esc 或點外面 = 最後一個）
 let askSeq = 0;
 const dialogStack = [];   // 同時開了好幾個對話框：只有最上面那個接鍵盤
+// ---------- 圖示：index.html 最上面的 <symbol>，24×24 細線，顏色跟著文字 ----------
+export const icoHtml = (name) => `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+// 換掉按鈕（或一行狀態文字）的內容：圖示＋文字；text 空的就只有圖示
+export function setIcon(el, name, text = '') {
+  el.innerHTML = icoHtml(name);
+  if (text) { const s = document.createElement('span'); s.className = 'lb'; s.textContent = text; el.append(s); }
+}
 export function askDialog(msg, buttons = ['確定']) {
   return new Promise((resolve) => {
     const prev = document.activeElement;
@@ -316,13 +323,13 @@ window.addEventListener('unhandledrejection', (e) => { try { showNotice(`程式�
 // 讀不到學習資料：畫面最上面一直顯示（不會被換影片的提示蓋掉）
 if (dataBroken) {
   const w = document.createElement('div'); w.id = 'dataWarn'; w.setAttribute('role', 'alert');
-  w.textContent = `⚠ 讀不到學習資料（${dataBroken}）。為了保護原本的資料，這次的修改都不會儲存。請重開程式；還是不行就到「設定 → 匯出與備份」從自動備份還原。`;
+  setIcon(w, 'warn', `讀不到學習資料（${dataBroken}）。為了保護原本的資料，這次的修改都不會儲存。請重開程式；還是不行就到「設定 → 匯出與備份」從自動備份還原。`);
   document.body.prepend(w);
 }
 if (dataRepaired.length) {
   const say = dataRepaired.map(x => (x.from ? `「${x.name}」的資料檔壞了，已經改用 ${x.from} 的自動備份，之後新增的可能不見了。`
     : `「${x.name}」的資料檔壞了，也沒有可以用的自動備份，只能從空的開始。有備份檔的話，可以到「設定 → 匯出與備份」還原。`));
-  setTimeout(() => askDialog(`⚠ ${say.join('\n\n')}\n\n壞掉的檔案還留在資料夾裡（檔名最後是 .corrupt）。`, ['知道了']), 500);
+  setTimeout(() => askDialog(`${say.join('\n\n')}\n\n壞掉的檔案還留在資料夾裡（檔名最後是 .corrupt）。`, ['知道了']), 500);
 }
 
 export let player = null, playerReady = false, pendingId = null;
@@ -451,6 +458,7 @@ export function loadVideo(id, { fromBareId = false } = {}) {
   // 播放清單裡的歌：網址框換成了這首的網址，點回搜尋框還能叫出清單選下一首
   if (sPlaylist && sPlaylist.items.some(v => v.id === id)) sLastQ = $('#url').value;
   $('#playerHint').style.display = 'none';
+  renderEmpty();
   useEmbedMode();
   if (!playerReady) { pendingId = id; if (ytLate) showNotice(YT_LATE); return; }
   player.cueVideoById(id);
@@ -630,6 +638,13 @@ export function cleanLyrics(parsed, label) {
 export const cleanNote = (c) => c.removed ? `已拿掉歌詞裡附帶的其他語言（${c.removed} 處）${c.zh ? `，其中 ${c.zh} 行中文存成中文翻譯` : ''}。` : '';
 
 // ---------- 歌詞顯示與動畫排程 ----------
+// 沒有歌詞時的說明：還沒選歌、選了歌但沒有歌詞，要做的事不一樣
+export function renderEmpty() {
+  $('#emptyMsg').style.display = lines.length ? 'none' : '';
+  $('#emptyTitle').textContent = videoId ? '這首歌還沒有歌詞' : '歌詞會顯示在這裡';
+  $('#emptyText').textContent = videoId ? '搜尋歌詞，或貼上自己找到的。' : '載入歌曲後會自動找歌詞，跟著影片捲動。';
+  $('#emptyActs').hidden = !videoId;
+}
 export function setLines(newLines) {
   lines = newLines;
   currentIdx = -2;
@@ -658,7 +673,7 @@ export function setLines(newLines) {
     }
     ol.appendChild(li);
   });
-  $('#emptyMsg').style.display = lines.length ? 'none' : '';
+  renderEmpty();
   $('#lrcText').value = LRC.stringify(lines);
   if (lines.length && lines[0].time === null) {
     $('#nowLine').textContent = '這份歌詞沒有時間軸，請用「設定 → 打拍對時」加上時間。';
@@ -1258,10 +1273,11 @@ export function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen();
   else $('#playerWrap').requestFullscreen().catch(() => {});
 }
+$('#hintSearch').onclick = () => $('#url').focus();
 $('#fsBtn').onclick = () => { toggleFullscreen(); $('#fsBtn').blur(); };
 document.addEventListener('fullscreenchange', () => {
   document.body.classList.toggle('fs', !!document.fullscreenElement);
-  $('#fsBtn').textContent = document.fullscreenElement ? '⛶ 離開全螢幕' : '⛶ 全螢幕';
+  setIcon($('#fsBtn'), document.fullscreenElement ? 'shrink' : 'expand', document.fullscreenElement ? '離開全螢幕' : '全螢幕');
   layoutSub();
 });
 document.addEventListener('keydown', (e) => {
@@ -1399,7 +1415,7 @@ export async function showPlaylist(link, cur, text, quiet) {
   else {
     st.append(`${r.title ? `「${r.title}」` : '播放清單'}${r.more ? `只讀到前 ${sResults.length} 首（後面的這次沒讀到）` : `共 ${sResults.length} 首`}：點一首就播放。`);
     const b = document.createElement('button');
-    b.className = 'sImport'; b.textContent = '＋ 全部加入歌單';
+    b.className = 'sImport'; setIcon(b, 'plus', '全部加入歌單');
     b.title = '在「學習 → 歌單」建立歌單，可以連續播放';
     b.onclick = (e) => { e.stopPropagation(); if (typeof App.plImport === 'function') App.plImport(sPlaylist.title, sPlaylist.items); closeSearch(); };
     st.appendChild(b);
@@ -1444,7 +1460,7 @@ export function renderSearch() {
     const t = document.createElement('b'); t.textContent = v.title || v.id;
     const m = document.createElement('span'); m.className = 'smeta'; m.textContent = [v.channel, v.album, v.views, v.ago].filter(Boolean).join(' · ');
     box.append(t, m);
-    if (lib[v.id]) { const tag = document.createElement('em'); tag.className = 'stag'; tag.textContent = '✓ 已存在歌曲清單（有存好的歌詞）'; box.appendChild(tag); }
+    if (lib[v.id]) { const tag = document.createElement('em'); tag.className = 'stag'; setIcon(tag, 'check', '已存在歌曲清單（有存好的歌詞）'); box.appendChild(tag); }
     li.append(th, box);
     li.onmouseenter = () => { sSel = i; markSearch(); };
     li.onclick = () => pickResult(i);
@@ -1508,14 +1524,14 @@ export function paintAcct(a) {
   if (a.loggedIn && a.expired) {
     $('#ytLogin').hidden = false; $('#ytLogout').hidden = false;
     el.className = 'bad';
-    el.textContent = '⚠ YouTube 登入過期了，請重新登入。';
+    setIcon(el, 'warn', 'YouTube 登入過期了，請重新登入。');
     return;
   }
   $('#ytLogin').hidden = a.loggedIn; $('#ytLogout').hidden = !a.loggedIn;
   el.className = a.loggedIn ? 'ok' : 'muted';
-  el.textContent = !a.loggedIn ? '還沒登入（播放時可能會有廣告）'
-    : `✓ 已登入${a.name ? '：' + a.name : ''}${a.handle ? '（' + a.handle + '）' : ''}` +
-      (a.premium ? '｜YouTube Premium，播放不會有廣告' : '｜如果是 Premium 會員，播放就不會有廣告');
+  if (!a.loggedIn) el.textContent = '還沒登入（播放時可能會有廣告）';
+  else setIcon(el, 'check', `已登入${a.name ? '：' + a.name : ''}${a.handle ? '（' + a.handle + '）' : ''}` +
+      (a.premium ? '｜YouTube Premium，播放不會有廣告' : '｜如果是 Premium 會員，播放就不會有廣告'));
 }
 export async function loadAcct(force) {
   try { paintAcct(await ytPost('/yt/account' + (force ? '?force=1' : ''))); } catch { paintAcct(null); }
@@ -2701,7 +2717,7 @@ export function dictReveal() {
 export function dictMove(step) {
   if (!dict) return;
   const list = playable(); const pos = list.indexOf(dict.idx) + step;
-  if (pos >= list.length) { $('#dResult').textContent = '🎉 整首練完了！點上面的小點可以重練。'; $('#dResult').className = 'good'; segEnd = null; return; }
+  if (pos >= list.length) { $('#dResult').textContent = '整首練完了！點上面的小點可以重練。'; $('#dResult').className = 'good'; segEnd = null; return; }
   if (pos >= 0) dictLoad(list[pos]);
 }
 export function dictKey(e) {

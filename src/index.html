@@ -7,6 +7,37 @@
 <link rel="stylesheet" href="dark.css" id="darkCss" media="(prefers-color-scheme: dark)">
 </head>
 <body>
+<!-- 介面圖示：24×24 細線，顏色跟著文字。用法：<svg class="ic"><use href="#i-名稱"/></svg>，程式裡用 app.js 的 setIcon／icoHtml -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9.5 2.5h5M12 2.5V6"/></symbol>
+  <symbol id="i-ai" viewBox="0 0 24 24"><path d="M11 4.5c.7 4.6 2.4 6.3 7 7-4.6.7-6.3 2.4-7 7-.7-4.6-2.4-6.3-7-7 4.6-.7 6.3-2.4 7-7Z"/><path d="M18.5 3v4M16.5 5h4M19 17.5v3M17.5 19h3"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16 4.5a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19 4 20ZM14 6.5 17.5 10"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></symbol>
+  <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M9 4v4a1 1 0 0 1-1 1H4M20 9h-4a1 1 0 0 1-1-1V4M15 20v-4a1 1 0 0 1 1-1h4M4 15h4a1 1 0 0 1 1 1v4"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8.5 5 4 9.5 8.5 14M4 9.5h10a5 5 0 0 1 0 10h-3"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.200-5.300L19.5 9M19.5 4v5h-5"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.200-5.300L4.5 9M4.5 4v5h5M12 8v4.5l3 1.800"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5 10 17.5 19.5 7"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.700 4.800 3.200 17.700A1.5 1.5 0 0 0 4.5 20h15a1.5 1.5 0 0 0 1.300-2.300L13.300 4.800a1.5 1.5 0 0 0-2.600 0ZM12 9.5v4.5M12 17v.01"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 5.300v13.400a.6.6 0 0 0 .9.5l10.700-6.700a.6.6 0 0 0 0-1L8.400 4.800a.6.6 0 0 0-.9.5Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M9.5 5.5 16 12l-6.5 6.5"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M5.5 14.5 12 8l6.5 6.5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M5.5 9.5 12 16l6.5-6.5"/></symbol>
+  <symbol id="i-godown" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M4.5 19.5h15"/></symbol>
+  <symbol id="i-load" viewBox="0 0 24 24"><path d="M12 15.5V4.5M7 9l5-5 5 5M4.5 19.5h15"/></symbol>
+  <symbol id="i-speed" viewBox="0 0 24 24"><path d="M5.300 18.5a8.5 8.5 0 1 1 13.400 0M12 14l3.5-4.5"/><circle cx="12" cy="14" r="1"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M16.5 3.5l3 3-3 3M4.5 11.5v-1a4 4 0 0 1 4-4h11M7.5 20.5l-3-3 3-3M19.5 12.5v1a4 4 0 0 1-4 4h-11"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
+  <symbol id="i-trans" viewBox="0 0 24 24"><path d="M3.5 6h10M8.5 3.5V6M11.5 6c-.7 3.5-3.5 6.5-7.5 8M5.5 9c1 2.200 3 4 5.5 5M12.5 20.5l4-10 4 10M14 17h5"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><circle cx="7" cy="17.5" r="2.5"/><circle cx="17" cy="15.5" r="2.5"/><path d="M9.5 17.5V6.5l10-2v11"/></symbol>
+  <symbol id="i-lyrics" viewBox="0 0 24 24"><path d="M4.5 6h15M4.5 10.5h9M4.5 15h11M4.5 19.5h6"/></symbol>
+</svg>
 <header>
   <input id="url" placeholder="搜尋歌名、歌手，或貼上 YouTube／YouTube Music 網址" aria-label="搜尋歌曲，或貼上 YouTube／YouTube Music 網址" spellcheck="false" autocomplete="off">
   <button id="loadBtn" class="primary" title="打歌名就搜尋 YouTube；貼網址就直接播放">搜尋 / 載入</button>
@@ -16,68 +47,70 @@
   </div>
   <select id="library" aria-label="歌曲清單"><option value="">— 歌曲清單 —</option></select>
   <button id="saveBtn" title="把目前影片與歌詞存到歌曲清單">儲存</button>
-  <button id="deleteBtn" title="從清單刪除">刪除</button>
+  <button id="deleteBtn" class="danger" title="從清單刪除">刪除</button>
 </header>
 
 <main>
   <section id="left">
-    <div id="playerWrap"><div id="player"></div><div id="playerHint">在上方搜尋歌曲，或貼上 YouTube／YouTube Music 網址</div></div>
+    <div id="playerWrap"><div id="player"></div><div id="playerHint" class="blank">
+      <svg class="ic" aria-hidden="true"><use href="#i-music"/></svg>
+      <b>選一首歌開始</b>
+      <span>搜尋歌名、歌手，或貼上 YouTube／YouTube Music 網址</span>
+      <button id="hintSearch">搜尋歌曲</button>
+    </div></div>
     <div id="playerNotice" hidden></div>
     <div id="nowLine"></div>
     <div id="controls">
       <span class="grp" role="group" aria-label="歌詞時間微調">
-        <span class="glbl">歌詞時間微調</span>
+        <span class="glbl" title="歌詞時間微調"><svg class="ic" aria-hidden="true"><use href="#i-timer"/></svg><span class="lb">歌詞時間</span></span>
         <span class="seg">
           <button data-off="-0.5" aria-label="歌詞提早 0.5 秒">−0.5</button><button data-off="-0.1" aria-label="歌詞提早 0.1 秒">−0.1</button>
           <b id="offsetVal" aria-live="polite">0.0 秒</b>
           <button data-off="0.1" aria-label="歌詞延後 0.1 秒">+0.1</button><button data-off="0.5" aria-label="歌詞延後 0.5 秒">+0.5</button>
         </span>
       </span>
-      <button id="tapSync" title="某一行開始唱時，點那一行歌詞，整首就對準">⏱ 點行對時</button>
-      <button id="aiAlignBtn" title="請 Gemini 聽影片，自動找出每行的時間（先預覽再套用）">🤖 AI 對時</button>
-      <button id="lineAdj" title="只調整某幾行歌詞的時間">✎ 逐行調時間</button>
-      <button id="fsBtn" class="fsbtn" title="全螢幕（F），按 Esc 離開">⛶ 全螢幕</button>
+      <span class="seg" role="group" aria-label="對時工具">
+        <button id="tapSync" title="點行對時：某一行開始唱時，點那一行歌詞，整首就對準"><svg class="ic" aria-hidden="true"><use href="#i-timer"/></svg><span class="lb">點行對時</span></button><button id="aiAlignBtn" title="AI 對時：請 Gemini 聽影片，自動找出每行的時間（先預覽再套用）"><svg class="ic" aria-hidden="true"><use href="#i-ai"/></svg><span class="lb">AI 對時</span></button><button id="lineAdj" title="逐行調時間：只調整某幾行歌詞的時間"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg><span class="lb">逐行調時間</span></button>
+      </span>
+      <button id="fsBtn" class="fsbtn io" title="全螢幕（F），按 Esc 離開"><svg class="ic" aria-hidden="true"><use href="#i-expand"/></svg><span class="lb">全螢幕</span></button>
     </div>
     <div id="lineAdjBar" hidden>
-      <span>✎ 用 <b>−0.1／+0.1</b> 微調，或在那一行<b>開始唱時</b>按 <b>⏱</b>。</span>
+      <span>用 <b>−0.1／+0.1</b> 微調，或在那一行<b>開始唱時</b>按 <svg class="ic" aria-hidden="true"><use href="#i-timer"/></svg>。</span>
       <label title="後面每一行也移動同樣的秒數"><input type="checkbox" id="laAfter"> 後面各行一起移動</label>
-      <button id="laUndo" title="復原上一個調整">↶ 復原</button>
+      <button id="laUndo" title="復原上一個調整"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg><span class="lb">復原</span></button>
       <button id="laSave" class="primary" title="把調好的歌詞存進歌曲清單">儲存</button>
       <button id="laDone">完成</button>
     </div>
     <div id="syncBox" hidden>
       <span id="syncMsg"></span>
       <button id="syncUndo" hidden>復原</button>
-      <button id="syncClose" class="link" title="關閉" aria-label="關閉">✕</button>
+      <button id="syncClose" class="link" title="關閉" aria-label="關閉"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div id="controls2">
       <span class="grp">
-        <span class="glbl">速度</span>
+        <span class="glbl" title="播放速度"><svg class="ic" aria-hidden="true"><use href="#i-speed"/></svg><span class="lb">速度</span></span>
         <select id="speed" title="播放速度" aria-label="播放速度">
           <option value="0.5">0.5x</option><option value="0.75">0.75x</option>
           <option value="1" selected>1x</option><option value="1.25">1.25x</option>
         </select>
       </span>
       <span class="grp" role="group" aria-label="重複">
-        <span class="glbl">重複</span>
+        <span class="glbl" title="重複"><svg class="ic" aria-hidden="true"><use href="#i-repeat"/></svg><span class="lb">重複</span></span>
         <span class="seg">
-          <button id="abA" title="從這裡開始重複">A</button><button id="abB" title="重複到這裡為止">B</button><button id="abLine" title="重複目前這一行歌詞">這一行</button><button id="loopOne" title="單首重播" aria-pressed="false">整首</button><button id="abOff" title="取消重複">取消</button>
+          <button id="abA" title="從這裡開始重複">A</button><button id="abB" title="重複到這裡為止">B</button><button id="abLine" title="重複目前這一行歌詞">這一行</button><button id="loopOne" title="單首重播" aria-pressed="false">整首</button><button id="abOff" class="io" title="取消重複"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="lb">取消</span></button>
         </span>
-        <b id="abState" class="abstate"></b>
       </span>
       <span class="grp">
-        <span class="glbl">跟唱</span>
+        <span class="glbl" title="跟唱"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg><span class="lb">跟唱</span></span>
         <select id="singMode" title="跟唱模式" aria-label="跟唱模式">
-          <option value="off">關</option>
+          <option value="off">歌詞全顯示</option>
           <option value="kana">只顯示讀音</option>
           <option value="hide">隱藏歌詞</option>
         </select>
       </span>
-      <span class="grp">
-        <button id="autoPause" title="每唱完一行自動暫停：空白鍵繼續、R 重聽" aria-pressed="false">每行暫停：關</button>
-        <b id="apState" class="abstate" aria-live="polite"></b>
-      </span>
-      <button id="transBtn" title="把整首歌詞翻成中文">中文翻譯：關</button>
+      <button id="autoPause" class="tog" title="每唱完一行自動暫停：空白鍵繼續、R 重聽" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg><span class="lb">每行暫停</span></button>
+      <button id="transBtn" class="tog" title="把整首歌詞翻成中文" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-trans"/></svg><span class="lb">中文翻譯</span></button>
+      <div id="ctlState"><span id="transState" class="abstate" aria-live="polite"></span><b id="abState" class="abstate"></b><b id="apState" class="abstate" aria-live="polite"></b></div>
     </div>
     <dl id="songInfo" hidden></dl>
   </section>
@@ -94,8 +127,13 @@
       <p id="trSrcView"></p>
       <p id="songLevel" hidden></p>
       <ol id="lyrics" aria-label="歌詞"></ol>
-      <button id="backToNow" hidden>↓ 回到目前唱到的這行</button>
-      <p id="emptyMsg" class="muted">還沒有歌詞。到「找歌詞」搜尋，或到「設定 → 編輯／貼上歌詞」貼上。</p>
+      <button id="backToNow" hidden><svg class="ic" aria-hidden="true"><use href="#i-godown"/></svg><span class="lb">回到目前唱到的這行</span></button>
+      <div id="emptyMsg" class="blank">
+        <svg class="ic" aria-hidden="true"><use href="#i-lyrics"/></svg>
+        <b id="emptyTitle"></b>
+        <span id="emptyText"></span>
+        <div class="row" id="emptyActs"><button data-goto="find" class="primary">找歌詞</button><button data-goto="edit">貼上歌詞</button></div>
+      </div>
     </div>
 
     <div id="find" class="panel" role="tabpanel">
@@ -118,7 +156,7 @@
         <button id="trLrc" hidden>用歌詞附的中文翻譯</button>
         <button id="trCc" hidden title="上傳者附的字幕，不是自動翻譯">用影片的中文字幕</button>
         <button id="trGoogle">改用 Google 翻譯</button>
-        <button id="trClear" hidden title="改回自動選的翻譯">✕ 取消套用</button>
+        <button id="trClear" hidden title="改回自動選的翻譯"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="lb">取消套用</span></button>
       </div>
       <p id="trStatus" class="muted"></p>
       <ol id="trResults"></ol>
@@ -150,7 +188,8 @@
         <span id="ytAcct" class="muted">讀取中…</span>
         <button id="ytLogin" class="primary" hidden>登入 YouTube</button>
         <button id="ytLogout" hidden>登出</button>
-        <span class="muted hint">用 <b>Premium</b> 帳號登入，播放就沒有廣告。會開一個獨立的 Chrome 或 Edge 視窗，在 Google 官方頁面登入；程式看不到也不會存你的密碼。登入狀態存在這台電腦，共用電腦用完請登出。</span>
+        <span class="muted hint">用 <b>Premium</b> 帳號登入，播放就沒有廣告。共用電腦用完請登出。</span>
+        <details class="more" id="ytHelp"><summary>怎麼登入？安全嗎？</summary><p class="muted">會開一個獨立的 Chrome 或 Edge 視窗，在 Google 官方頁面登入；程式看不到也不會存你的密碼。登入狀態存在這台電腦。</p></details>
       </div>
       </section>
 
@@ -189,7 +228,7 @@
           <span class="lbl">API 金鑰</span>
           <input type="password" id="aiKey" aria-label="API 金鑰" autocomplete="off" spellcheck="false">
           <button id="aiKeySave" class="primary">儲存</button>
-          <button id="aiKeyDel" title="刪除這個服務的金鑰">刪除</button>
+          <button id="aiKeyDel" class="danger" title="刪除這個服務的金鑰">刪除</button>
         </div>
         <p id="aiHow" class="muted hint"></p>
         <div class="setrow">
@@ -200,7 +239,7 @@
         </div>
         <div id="aiCost" class="cost"></div>
       </div>
-      <p class="muted gnote">沒填金鑰時用 Google 翻譯。金鑰只存在這台電腦。⚠ 機器翻譯可能不準確，僅供參考。</p>
+      <p class="muted gnote">沒填金鑰時用 Google 翻譯。金鑰只存在這台電腦。機器翻譯可能不準確，僅供參考。</p>
       </section>
 
       <section class="card">
@@ -213,54 +252,38 @@
           <option value="list">只看右邊歌詞串</option>
         </select>
       </div>
-      <div class="setrow">
-        <span class="lbl">字幕大小</span>
-        <input type="range" id="cSub" aria-label="字幕大小" min="0.6" max="2.5" step="0.05"><b class="val" id="cSubV"></b>
+      <div class="setrow slds">
+        <div class="sld"><span class="lbl">字幕大小</span><b class="val" id="cSubV"></b><input type="range" id="cSub" aria-label="字幕大小" min="0.6" max="2.5" step="0.05"></div>
+        <div class="sld"><span class="lbl">歌詞串大小</span><b class="val" id="cListV"></b><input type="range" id="cList" aria-label="歌詞串大小" min="0.7" max="2" step="0.05"></div>
+        <div class="sld"><span class="lbl">振假名大小</span><b class="val" id="cRtV"></b><input type="range" id="cRt" aria-label="振假名大小" min="0.6" max="1.6" step="0.05"></div>
+        <div class="sld"><span class="lbl">字幕底色深淺</span><b class="val" id="cBgV"></b><input type="range" id="cBg" aria-label="字幕底色深淺" min="0" max="1" step="0.05"></div>
+        <div class="sld"><span class="lbl">中文字幕大小</span><b class="val" id="cZhV"></b><input type="range" id="cZh" aria-label="中文字幕大小" min="0.6" max="2" step="0.05"></div>
+        <div class="sld"><span class="lbl">歌詞串中文大小</span><b class="val" id="cZhListV"></b><input type="range" id="cZhList" aria-label="歌詞串中文大小" min="0.6" max="1.6" step="0.05"></div>
       </div>
       <div class="setrow">
-        <span class="lbl">歌詞串大小</span>
-        <input type="range" id="cList" aria-label="歌詞串大小" min="0.7" max="2" step="0.05"><b class="val" id="cListV"></b>
-      </div>
-      <div class="setrow">
-        <span class="lbl">振假名大小</span>
-        <input type="range" id="cRt" aria-label="振假名大小" min="0.6" max="1.6" step="0.05"><b class="val" id="cRtV"></b>
-      </div>
-      <div class="setrow">
-        <span class="lbl">中文字幕大小</span>
-        <input type="range" id="cZh" aria-label="中文字幕大小" min="0.6" max="2" step="0.05"><b class="val" id="cZhV"></b>
-      </div>
-      <div class="setrow">
-        <span class="lbl">歌詞串中文大小</span>
-        <input type="range" id="cZhList" aria-label="歌詞串中文大小" min="0.6" max="1.6" step="0.05"><b class="val" id="cZhListV"></b>
-      </div>
-      <div class="setrow">
-        <span class="lbl">中文字幕顏色</span>
+        <span class="lbl">字幕顏色</span>
+        <input type="color" id="cColor" aria-label="字幕顏色">
+        <span class="lbl lbl2">中文字幕顏色</span>
         <input type="color" id="cZhColor" aria-label="中文字幕顏色">
-        <span class="lbl" style="min-width:0;margin-left:12px">中文顯示在</span>
+      </div>
+      <div class="setrow">
+        <span class="lbl">中文顯示在</span>
         <select id="zhWhere" aria-label="中文顯示在">
           <option value="both">字幕和歌詞串</option>
           <option value="sub">只在字幕</option>
           <option value="list">只在歌詞串</option>
         </select>
-        <span class="muted hint">要先打開「中文翻譯」才會顯示。</span>
-      </div>
-      <div class="setrow">
-        <span class="lbl">字幕顏色</span>
-        <input type="color" id="cColor" aria-label="字幕顏色">
-        <span class="lbl" style="min-width:0;margin-left:12px">底色深淺</span>
-        <input type="range" id="cBg" aria-label="底色深淺" min="0" max="1" step="0.05"><b class="val" id="cBgV"></b>
+        <span class="muted">要先打開「中文翻譯」</span>
       </div>
       <div class="setrow">
         <label class="sw"><input type="checkbox" id="progOn"> 演唱進度效果（測試功能）</label>
         <span class="muted hint">像卡拉 OK 一樣，唱到的字會變色。歌詞時間不準時也會跟著偏。</span>
       </div>
       <div class="setrow">
-        <span class="lbl">拖動字幕</span>
-        <span class="muted">字幕疊在影片上或全螢幕時，可以用滑鼠拖動</span>
-        <button id="subReset">字幕放回預設位置</button>
-      </div>
-      <div class="setrow">
-        <button id="resetLook">全部恢復預設</button>
+        <span class="lbl">恢復預設</span>
+        <button id="subReset">只有字幕位置</button>
+        <button id="resetLook" title="字幕的大小、顏色和位置">大小、顏色和位置</button>
+        <span class="muted hint">字幕疊在影片上或全螢幕時，可以用滑鼠拖動。</span>
       </div>
       <div class="setrow">
         <span class="lbl">振假名</span>
@@ -308,19 +331,19 @@
       <section class="card">
       <h3>匯出與備份</h3>
       <div class="setrow">
-        <button id="setAnki">⬇ 單字本匯出到 Anki</button>
+        <button id="setAnki"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="lb">單字本匯出到 Anki</span></button>
         <span id="setAnkiState" class="muted"></span>
         <span class="muted hint">在 Anki 選「檔案 → 匯入」，筆記類型選「基本型（Basic）」。重複匯入會更新原本的卡。</span>
       </div>
       <div class="setrow">
-        <button id="bkSave">⬇ 備份到檔案</button>
-        <button id="bkLoad">⬆ 從備份檔還原</button>
-        <button id="bkAuto" title="每天自動備份一次，保留最近 7 天">↺ 從自動備份還原</button>
+        <button id="bkSave"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="lb">備份到檔案</span></button>
+        <button id="bkLoad"><svg class="ic" aria-hidden="true"><use href="#i-load"/></svg><span class="lb">從備份檔還原</span></button>
+        <button id="bkAuto" title="每天自動備份一次，保留最近 7 天"><svg class="ic" aria-hidden="true"><use href="#i-history"/></svg><span class="lb">從自動備份還原</span></button>
         <input type="file" id="bkFile" accept=".json" hidden>
         <span id="bkState" class="muted"></span>
       </div>
-      <p class="muted hint">換電腦或重灌前請先備份。備份包含歌曲、單字本、學習紀錄和設定，<b>不含</b> AI 金鑰和 YouTube 登入。還原時會合併，兩邊都有的保留較新的。
-        程式每天也會自動備份一次，保留最近 7 天。</p>
+      <p class="muted hint">換電腦或重灌前請先備份。備份<b>不含</b> AI 金鑰和 YouTube 登入。</p>
+      <details class="more"><summary>備份了什麼？還原會蓋掉嗎？</summary><p class="muted">備份包含歌曲、單字本、學習紀錄和設定。還原時會合併，兩邊都有的保留較新的。程式每天也會自動備份一次，保留最近 7 天。</p></details>
       </section>
 
       <section class="card">
@@ -334,7 +357,7 @@
         <span class="muted">邊聽邊按空白鍵，替歌詞加上時間</span>
       </div>
       <div class="setrow">
-        <button data-goto="aialign">🤖 AI 對時</button>
+        <button data-goto="aialign"><svg class="ic" aria-hidden="true"><use href="#i-ai"/></svg><span class="lb">AI 對時</span></button>
         <span class="muted">請 Gemini 聽影片，自動加上時間（要 Gemini 金鑰）</span>
       </div>
       </section>
@@ -343,7 +366,7 @@
     </div>
 
     <div id="edit" class="panel" role="tabpanel">
-      <button class="back" data-goto="settings">← 回設定</button>
+      <button class="back" data-goto="settings"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg><span class="lb">回設定</span></button>
       <p class="muted">可以貼 LRC（<code>[00:12.34]歌詞</code>）、<b>Lyricsfile</b>，或沒有時間的純歌詞（之後用「打拍對時」加時間）。</p>
       <textarea id="lrcText" aria-label="歌詞" spellcheck="false"></textarea>
       <div class="row">
@@ -356,18 +379,18 @@
     </div>
 
     <div id="sync" class="panel" role="tabpanel">
-      <button class="back" data-goto="settings">← 回設定</button>
+      <button class="back" data-goto="settings"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg><span class="lb">回設定</span></button>
       <p class="muted">每一行<b>開始唱</b>時按 <kbd>空白鍵</kbd> 或 <kbd>↓</kbd>。<kbd>Backspace</kbd> 取消上一個，<kbd>←</kbd> 倒退 3 秒。</p>
       <div class="row">
         <button id="syncStart" class="primary">從頭開始對時</button>
         <button id="syncDone">完成並套用</button>
-        <button data-goto="aialign" title="請 Gemini 聽影片，自動加上時間">🤖 改用 AI 自動對時</button>
+        <button data-goto="aialign" title="請 Gemini 聽影片，自動加上時間"><svg class="ic" aria-hidden="true"><use href="#i-ai"/></svg><span class="lb">改用 AI 自動對時</span></button>
       </div>
       <ol id="syncList"></ol>
     </div>
 
     <div id="aialign" class="panel" role="tabpanel">
-      <button class="back" data-goto="settings">← 回設定</button>
+      <button class="back" data-goto="settings"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg><span class="lb">回設定</span></button>
       <p class="muted">請 <b>Gemini</b> 聽影片，找出每行<b>開始唱</b>的時間。只能用<b>公開</b>影片；時間可能差 1～3 秒，檢查後按「套用」才會改，也可以復原。</p>
       <p id="aaCost" class="muted"></p>
       <div class="row">
@@ -377,7 +400,7 @@
       </div>
       <div id="aaApplied" class="row" hidden>
         <span class="muted">已套用新的時間。</span>
-        <button id="aaUndo">↶ 復原成原本的時間</button>
+        <button id="aaUndo"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg><span class="lb">復原成原本的時間</span></button>
       </div>
       <div id="aaResult" hidden>
         <p id="aaSummary"></p>
@@ -406,26 +429,28 @@
         <button class="subtab" data-tab="plist" role="tab" aria-selected="false" aria-controls="plist" title="歌單與每首歌的學習進度">歌單</button>
       </div>
       <div id="dict" class="subpanel" role="tabpanel">
-        <div class="row dhead">
-          <b id="dLineNo">—</b>
-          <button id="dPrev" title="上一行（←）">◀ 上一行</button>
-          <button id="dNext" title="下一行（→）">下一行 ▶</button>
-          <select id="dMode" title="方塊怎麼切">
+        <div class="dhead">
+          <span class="seg dnav" role="group" aria-label="換行">
+            <button id="dPrev" class="io" title="上一行（←）"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg><span class="lb">上一行</span></button><b id="dLineNo">—</b><button id="dNext" class="io" title="下一行（→）"><svg class="ic" aria-hidden="true"><use href="#i-right"/></svg><span class="lb">下一行</span></button>
+          </span>
+          <label><input type="checkbox" id="dAuto" checked> 答對自動下一行</label>
+        </div>
+        <div class="dopts">
+          <label class="fld"><span>方塊</span><select id="dMode" title="方塊怎麼切">
             <option value="word">以「詞」切塊</option>
             <option value="char">一個字一塊</option>
-          </select>
-          <select id="dLevel" title="難度：每行要填多少空格" aria-label="聽寫難度">
+          </select></label>
+          <label class="fld"><span>難度</span><select id="dLevel" title="難度：每行要填多少空格" aria-label="聽寫難度">
             <option value="1">整行（專家）</option>
             <option value="0.5">挖空一半（進階）</option>
             <option value="0.25">挖空 25%（中級）</option>
             <option value="0.1">挖空 10%（初級）</option>
-          </select>
-          <select id="dInput" title="作答方式" aria-label="作答方式">
+          </select></label>
+          <label class="fld"><span>作答</span><select id="dInput" title="作答方式" aria-label="作答方式">
             <option value="blocks">點方塊</option>
             <option value="type">自己打字</option>
             <option value="choice">選擇題（四選一）</option>
-          </select>
-          <label><input type="checkbox" id="dAuto" checked> 答對自動下一行</label>
+          </select></label>
         </div>
         <div id="dProgress"></div>
         <p class="muted" id="dHelpBlocks">聽這段，把方塊照順序點進空格；再點一次放回去。<kbd>R</kbd>／<kbd>空白鍵</kbd> 重播，<kbd>Backspace</kbd> 退回，<kbd>Enter</kbd> 對答案，<kbd>←</kbd><kbd>→</kbd> 換行。</p>
@@ -435,7 +460,7 @@
         <div id="dPool" class="pool"></div>
         <div id="dChoices" class="choices" hidden></div>
         <div class="row">
-          <button id="dReplay">▶ 重播這段 (R)</button>
+          <button id="dReplay"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span class="lb">重播這段 (R)</span></button>
           <button id="dSlow" title="切換 0.75 倍速">慢速 0.75x</button>
           <button id="dCheck" class="primary">對答案 (Enter)</button>
           <button id="dReveal">看答案</button>
@@ -453,9 +478,9 @@
           <button id="vReview" class="primary">開始複習</button>
           <b id="vDue"></b>
           <input id="vFilter" placeholder="搜尋單字本" aria-label="搜尋單字本" spellcheck="false">
-          <button id="vAnki" title="有搜尋字時，只匯出搜尋到的">⬇ 匯出到 Anki</button>
+          <button id="vAnki" title="有搜尋字時，只匯出搜尋到的"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="lb">匯出到 Anki</span></button>
         </div>
-        <p class="muted">在歌詞上<b>按右鍵</b>查字典，就能加入單字。讀音或意思不對，按 ✎ 修改。</p>
+        <p class="muted">在歌詞上<b>按右鍵</b>查字典，就能加入單字。讀音或意思不對，按 <svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg> 修改。</p>
         <div id="vCard" hidden>
           <div class="vcount muted" id="vLeft"></div>
           <div class="vword" id="vWord"></div>
@@ -466,7 +491,7 @@
           </div>
           <div class="row" id="vShowRow">
             <button id="vShow" class="primary">看答案（空白鍵）</button>
-            <button id="vPlay" title="要先載入這首歌">▶ 聽例句</button>
+            <button id="vPlay" title="要先載入這首歌"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span class="lb">聽例句</span></button>
             <button id="vQuit">結束</button>
           </div>
           <div class="row" id="vGrade" hidden>
@@ -483,9 +508,9 @@
       <div id="plist" class="subpanel" role="tabpanel">
         <div class="row plhead">
           <select id="plSel" title="選擇歌單" aria-label="選擇歌單"></select>
-          <button id="plNew">＋ 新歌單</button>
+          <button id="plNew"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span class="lb">新歌單</span></button>
           <button id="plRename">改名</button>
-          <button id="plDel">刪除歌單</button>
+          <button id="plDel" class="danger">刪除歌單</button>
         </div>
         <div class="row" id="plNameBox" hidden>
           <input id="plName" placeholder="歌單名稱" spellcheck="false" maxlength="30">
@@ -493,9 +518,9 @@
           <button id="plNameCancel">取消</button>
         </div>
         <div class="row">
-          <button id="plAdd" class="primary" title="還沒儲存的歌會先存進歌曲清單">＋ 加入目前這首</button>
-          <button id="plPlay">▶ 從第一首連續播</button>
-          <button id="plStop" hidden>■ 停止連續播</button>
+          <button id="plAdd" class="primary" title="還沒儲存的歌會先存進歌曲清單"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span class="lb">加入目前這首</span></button>
+          <button id="plPlay"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span class="lb">從第一首連續播</span></button>
+          <button id="plStop" hidden><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg><span class="lb">停止連續播</span></button>
           <label title="一首播完自動播下一首"><input type="checkbox" id="plAuto"> 播完自動下一首</label>
           <label><input type="checkbox" id="plShuffle"> 隨機順序</label>
         </div>
@@ -513,7 +538,7 @@
         <div id="sDict" class="muted"></div>
         <h3>每首歌</h3>
         <table id="sSongs"><thead><tr><th>歌曲</th><th>進度</th><th>聽了</th><th>播放</th><th>聽寫</th><th>最後練習</th></tr></thead><tbody></tbody></table>
-        <div class="row"><button id="sReset">清除學習紀錄</button></div>
+        <div class="row"><button id="sReset" class="danger">清除學習紀錄</button></div>
       </div>
     </div>
   </section>
@@ -532,7 +557,7 @@
 </div>
 
 <div id="dictPop" role="dialog" aria-label="字典" hidden>
-  <div class="dphead"><b id="dpWord"></b><span id="dpRead"></span><button id="dpClose" title="關閉 (Esc)" aria-label="關閉字典">✕</button></div>
+  <div class="dphead"><b id="dpWord"></b><span id="dpRead"></span><button id="dpClose" title="關閉 (Esc)" aria-label="關閉字典"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div id="dpMorph" class="muted"></div>
   <div id="dpAi" hidden></div>
   <div id="dpBody"></div>
@@ -545,7 +570,7 @@
   </div>
   <input id="dpNote" placeholder="自己的筆記（可空白，會存進單字本）" spellcheck="false">
   <div class="row">
-    <button id="dpAdd" class="primary">＋ 加入單字本</button>
+    <button id="dpAdd" class="primary"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span class="lb">加入單字本</span></button>
     <button id="dpJisho">Jisho 網頁</button>
     <button id="dpWeblio">Weblio 日中辭典</button>
     <button id="dpGram" title="請 AI 講解整句文法">解釋整句文法</button>
@@ -553,12 +578,12 @@
 </div>
 
 <div id="gramPop" role="dialog" aria-label="文法解說" hidden>
-  <div class="dphead"><b>文法解說</b><span id="gpModel" class="muted"></span><button id="gpClose" title="關閉 (Esc)" aria-label="關閉文法解說">✕</button></div>
+  <div class="dphead"><b>文法解說</b><span id="gpModel" class="muted"></span><button id="gpClose" title="關閉 (Esc)" aria-label="關閉文法解說"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div id="gpLine" class="gpline"></div>
   <div id="gpBody"></div>
   <div class="row">
-    <button id="gpPlay" title="播放這句">▶ 聽這句</button>
-    <button id="gpRetry" title="請 AI 重新講解">↻ 重新解說</button>
+    <button id="gpPlay" title="播放這句"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span class="lb">聽這句</span></button>
+    <button id="gpRetry" title="請 AI 重新講解"><svg class="ic" aria-hidden="true"><use href="#i-redo"/></svg><span class="lb">重新解說</span></button>
     <button id="gpCopy" title="把解說複製到剪貼簿">複製</button>
   </div>
 </div>

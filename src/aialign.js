@@ -3,7 +3,7 @@
 // 跟其他檔案只透過 App 的事件和 app.js／study.js 匯出的函式溝通（見 scripts/check.js）。
 import {
   $, store, App, videoId, lines, offset, seek, play, now, showTab, setLines, setOffset,
-  remapDictKeys, markDirty, lyricSig, notify, info, videoDuration, showToast,
+  remapDictKeys, markDirty, lyricSig, notify, info, videoDuration, showToast, setIcon,
 } from './app.js';
 import { postAI, aiConfig, provCfg, logSpend, fmtTWD, aiCfg } from './study.js';
 
@@ -31,7 +31,7 @@ function paintButtons() {
   $('#aaCancel').hidden = !job;
   $('#aaStart').textContent = result ? '重新對時' : '開始 AI 對時';
   $('#aiAlignBtn').classList.toggle('on', !!job);
-  $('#aiAlignBtn').textContent = job ? '🤖 AI 對時中…' : '🤖 AI 對時';
+  setIcon($('#aiAlignBtn'), 'ai', job ? '對時中…' : 'AI 對時');
 }
 
 async function hasGemini() {
@@ -216,7 +216,7 @@ $('#aaApply').onclick = () => {
   result = null; stopCur();
   $('#aaResult').hidden = true;
   $('#aaApplied').hidden = false;
-  setStatus('已套用，記得按「儲存」。還不準的話，整首用「⏱ 點行對時」，幾行用「✎ 逐行調時間」。', 'ok');
+  setStatus('已套用，記得按「儲存」。還不準的話，整首用「點行對時」，幾行用「逐行調時間」。', 'ok');
   paintButtons();
   showTab('view');
   showToast('已套用 AI 對時，可以到「AI 對時」復原。');

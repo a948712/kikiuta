@@ -717,7 +717,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     const back = await p.evaluate(() => import('/app.js').then(m => ({ t: m.lines.map(l => l.time), off: m.offset })));
     if (JSON.stringify(back) !== JSON.stringify(st0)) throw new Error('undo ' + JSON.stringify(back));
     // 貼上沒時間軸的歌詞 → 自動開始 AI 對時（還要按「套用」才會改）
-    await p.click('[data-tab="settings"]'); await p.click('[data-goto="edit"]');
+    await p.click('[data-tab="settings"]'); await p.click('#settings [data-goto="edit"]');
     await p.fill('#lrcText', '一行目\n二行目\n三行目');
     await p.click('#applyBtn'); await p.waitForTimeout(800);
     for (const b of await p.$$('.askBtns button')) { await b.click(); await p.waitForTimeout(200); }
@@ -852,14 +852,14 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     await run(3);
     await p4.evaluate(() => import('/app.js').then(m => m.openSaved('hhhhhhhhhhh')));
     await run(240);
-    const state = () => p4.evaluate(() => ({ btn: document.querySelector('#transBtn').textContent, n: [...document.querySelectorAll('#lyrics .zh')].filter(x => x.textContent.startsWith('中君')).length }));
+    const state = () => p4.evaluate(() => ({ btn: document.querySelector('#transBtn').textContent, prog: document.querySelector('#transState').textContent, on: document.querySelector('#transBtn').getAttribute('aria-pressed'), n: [...document.querySelectorAll('#lyrics .zh')].filter(x => x.textContent.startsWith('中君')).length }));
     let s = await state();
-    if (calls > 6 || !s.btn.includes('部分沒翻成功')) throw new Error('一直限流 ' + calls + JSON.stringify(s));
+    if (calls > 6 || !s.prog.includes('部分沒翻成功')) throw new Error('一直限流 ' + calls + JSON.stringify(s));
     // 關掉再打開：前兩次還被限流，之後恢復 → 整首翻完，而且只有整批的請求
     const from = calls; limited = (c) => c <= from + 2;
     await p4.click('#transBtn'); await run(1); await p4.click('#transBtn'); await run(150);
     s = await state();
-    if (s.n !== N || calls - from > 10 || s.btn !== '中文翻譯：開') throw new Error('恢復後 ' + (calls - from) + JSON.stringify(s));
+    if (s.n !== N || calls - from > 10 || s.on !== 'true' || s.prog) throw new Error('恢復後 ' + (calls - from) + JSON.stringify(s));
     await c4.close();
   });
   await step('單字本很多字：畫面外的不排版；重畫、刪除一個字後不會捲到別的地方', async () => {

@@ -111,6 +111,27 @@ button.on { background: var(--tint-soft); color: var(--tint-text); box-shadow: i
 button.link { min-height: 0; background: none; box-shadow: none; padding: 0 4px; color: var(--tint-text); }
 button.link:hover { text-decoration: underline; }
 
+/* 會刪掉東西的按鈕：滑鼠移上去、鍵盤選到時變紅，平常跟一般按鈕一樣 */
+button.danger:not(:disabled):hover, button.danger:not(:disabled):focus-visible { background: var(--red-soft); color: var(--red-text); box-shadow: inset 0 0 0 1px var(--red-text); }
+button.danger:not(:disabled):active { filter: brightness(.94); }
+
+/* 圖示（index.html 最上面的 symbol）：細線，大小和顏色跟著旁邊的文字 */
+.ic {
+  width: 1.2em; height: 1.2em; flex: none; vertical-align: -.24em; pointer-events: none;
+  fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
+.ic + .lb { margin-left: 5px; }
+button > .lb { pointer-events: none; }   /* 按下後要拿掉焦點的是按鈕，不是裡面的文字 */
+/* 只放圖示的按鈕：文字留給螢幕報讀軟體（手機版的面板夠寬，照樣顯示文字） */
+html:not(.m) .io > .lb { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+html:not(.m) .io { position: relative; padding-left: 7px; padding-right: 7px; }
+
+/* 還沒有內容時的說明：圖示、一句標題、一句做法、按鈕 */
+.blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; color: var(--label-2); font-size: 13px; line-height: 1.6; }
+.blank > .ic { width: 40px; height: 40px; stroke-width: 1.2; margin-bottom: 4px; }
+.blank > b { font-size: 16px; font-weight: 600; color: var(--label); }
+.blank .row { margin: 8px 0 0; justify-content: center; }
+
 /* 輸入框 */
 input:not([type]), input[type=text], input[type=password], input[type=search], textarea {
   min-height: 28px; padding: 4px 10px; background: var(--field-bg);
@@ -188,7 +209,9 @@ main { display: flex; height: calc(100% - 52px); }
   box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.2), 0 4px 16px rgba(0, 0, 0, 0.12);
 }
 #playerWrap iframe, #player, #pageView { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-#playerHint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: rgba(235, 235, 245, 0.7); pointer-events: none; font-size: 15px; }
+#playerHint { --label: #f5f5f7; position: absolute; inset: 0; padding: 0 16px; color: rgba(235, 235, 245, 0.7); pointer-events: none; }
+#playerHint > button { pointer-events: auto; margin-top: 10px; color: #f5f5f7; background: rgba(255, 255, 255, 0.14); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2); }
+#playerHint > button:hover { background: rgba(255, 255, 255, 0.22); }
 #playerNotice { color: var(--label); background: var(--orange-soft); border-radius: var(--r-md); padding: 6px 12px; font-size: 13px; }
 #playerNotice[hidden] { display: none; }
 
@@ -207,13 +230,14 @@ body.sub-below #nowLine {
 }
 body.sub-below #playerWrap { border-radius: var(--r-lg) var(--r-lg) 0 0; }
 
-/* 控制列 */
-#controls, #controls2 { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; flex: none; }
+/* 控制列：兩排，預設視窗（1280 寬，左欄能放的約 705px）每排剛好一行。加按鈕前先量寬度，不要又折行 */
+#controls, #controls2 { display: flex; gap: 8px 10px; align-items: center; flex-wrap: wrap; flex: none; }
+#controls2 { margin-top: -4px; }
 .grp { display: inline-flex; align-items: center; gap: 8px; }
 .glbl { color: var(--label-2); font-size: 13px; }
 /* 連在一起的按鈕組（macOS 的 momentary segmented control） */
 .seg { display: inline-flex; align-items: stretch; border-radius: var(--r-sm); background: var(--btn-bg); box-shadow: var(--btn-shadow); }
-.seg > button { box-shadow: none; background: transparent; border-radius: 0; padding: 4px 10px; font-variant-numeric: tabular-nums; }
+.seg > button { box-shadow: none; background: transparent; border-radius: 0; padding: 4px 9px; font-variant-numeric: tabular-nums; }
 .seg > button:first-child { border-radius: var(--r-sm) 0 0 var(--r-sm); }
 .seg > button:last-child { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
 .seg > * + * { border-left: 0.5px solid var(--separator); }
@@ -221,36 +245,61 @@ body.sub-below #playerWrap { border-radius: var(--r-lg) var(--r-lg) 0 0; }
 .seg > button:active { background: var(--fill); }
 .seg > button.on { background: var(--tint-soft); color: var(--tint-text); box-shadow: none; font-weight: 600; }
 .seg > button:focus-visible { outline-offset: -2px; }
-.seg > b { display: flex; align-items: center; justify-content: center; min-width: 64px; padding: 0 8px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.seg > b { display: flex; align-items: center; justify-content: center; min-width: 62px; padding: 0 6px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #controls .fsbtn { margin-left: auto; }
-#controls2 .abstate { color: var(--tint-text); font-weight: 600; font-size: 12.5px; }
-#controls2 .abstate:empty { display: none; }
-#controls2 #transBtn { margin-left: auto; }
+html:not(.m) #controls2 #autoPause { margin-left: auto; }
+/* 狀態文字（重複中、已暫停、翻譯進度）自己一行，有字才出現：放在按鈕旁邊會把按鈕擠到下一行 */
+#ctlState { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0 16px; }
+#ctlState:not(:has(> :not(:empty))) { display: none; }
+.abstate { color: var(--tint-text); font-weight: 600; font-size: 12.5px; }
+.abstate:empty { display: none; }
+/* 視窗變窄：先收起群組名稱，再把對時工具收成只有圖示（滑鼠移上去有說明） */
+@media (max-width: 1439px) {
+  html:not(.m) .glbl .lb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  html:not(.m) .glbl { position: relative; }
+}
+@media (max-width: 1260px) {
+  html:not(.m) #controls > .seg .lb, html:not(.m) .tog .lb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  html:not(.m) #controls > .seg > button, html:not(.m) .tog { position: relative; }
+}
+@media (max-width: 1040px) {
+  html:not(.m) #controls, html:not(.m) #controls2 { gap: 8px 6px; }
+  html:not(.m) #controls .seg > button, html:not(.m) #controls2 .seg > button { padding-left: 6px; padding-right: 6px; }
+  html:not(.m) #controls2 #singMode { max-width: 88px; }
+  html:not(.m) #controls2 #speed { width: 66px; padding-right: 22px; background-position: right 6px center; }
+  html:not(.m) .tog { padding-left: 7px; padding-right: 7px; }
+  html:not(.m) #controls .seg > b { min-width: 54px; padding: 0 3px; }
+}
 
 /* 歌曲資訊 */
 #songInfo {
-  display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; padding: 12px 16px; flex: none;
+  display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; padding: 10px 16px; flex: none;
   background: var(--bg-cell); border-radius: var(--r-lg); box-shadow: 0 0 0 0.5px var(--separator); font-size: 13px;
 }
 #songInfo[hidden] { display: none; }
 #songInfo dt { color: var(--label-2); }
 #songInfo dd { margin: 0; overflow-wrap: anywhere; }
 
-/* ---------- 右邊：分頁（segmented control） ---------- */
-#tabs, #subtabs {
+/* ---------- 右邊：分頁。主分頁是分段控制，「學習」裡的子分頁是底線文字：兩層長得不一樣才分得出主次 ---------- */
+#tabs {
   display: flex; gap: 2px; position: relative; isolation: isolate; flex: none;
   padding: 12px 18px; background: var(--bg-content); border-bottom: 0.5px solid var(--separator);
 }
-#tabs::before, #subtabs::before {
+#tabs::before {
   content: ""; position: absolute; inset: 10px 16px; border-radius: var(--r-md); background: var(--seg-track); z-index: -1;
 }
-.tab, .subtab {
+.tab {
   flex: 1; min-height: 26px; padding: 3px 8px; line-height: 20px; border-radius: 6px;
   background: none; box-shadow: none; color: var(--label); font-size: 13px; font-weight: 500;
   overflow: hidden; text-overflow: ellipsis;
 }
-.tab:hover, .subtab:hover { background: var(--fill-2); }
-.tab.active, .subtab.active { background: var(--seg-sel); box-shadow: var(--seg-sel-shadow); font-weight: 600; }
+.tab:hover { background: var(--fill-2); }
+.tab.active { background: var(--seg-sel); box-shadow: var(--seg-sel-shadow); font-weight: 600; }
+#subtabs { display: flex; gap: 20px; flex: none; padding: 0 18px; background: var(--bg-content); border-bottom: 0.5px solid var(--separator); }
+.subtab { min-height: 36px; padding: 0 2px; border-radius: 0; background: none; box-shadow: none; color: var(--label-2); font-size: 13px; font-weight: 500; }
+.subtab:hover, .subtab:active { background: none; color: var(--label); }
+.subtab.active { color: var(--tint-text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--tint); }
+.subtab:focus-visible { outline-offset: -2px; border-radius: 4px; }
 .panel { display: none; flex: 1; overflow: auto; padding: 16px; }
 .panel.active { display: flex; flex-direction: column; }
 #settings.panel { background: var(--bg-grouped); }
@@ -259,17 +308,20 @@ body.sub-below #playerWrap { border-radius: var(--r-lg) var(--r-lg) 0 0; }
 #lyrics, #syncList { list-style: none; margin: 0; padding: 0 0 40vh; }
 #lyrics li {
   padding: 8px 12px; border-radius: var(--r-md); font-family: var(--font-ja);
-  font-size: calc(18px * var(--list, 1)); line-height: 1.5; color: var(--label-2);
+  font-size: calc(19px * var(--list, 1)); font-weight: 500; line-height: 1.5; color: var(--label-2);
   cursor: pointer; transition: color .2s, background-color .2s; overflow-wrap: anywhere;
 }
 #lyrics li:hover { background: var(--fill-2); }
 #lyrics li.past { color: var(--label-2); }
 #lyrics li.current {
-  color: var(--label); background: var(--tint-soft); font-weight: 600;
-  font-size: calc(21px * var(--list, 1)); box-shadow: inset 3px 0 0 var(--tint);
+  color: var(--label); background: var(--tint-soft); box-shadow: inset 3px 0 0 var(--tint);
 }
+/* 目前這行：字級和字重不變（變了會重新折行，整列歌詞跟著抖動），用描邊加粗，不影響排版 */
+#lyrics li.current .txt { -webkit-text-stroke: .025em currentColor; }
+#lyrics li.current :is(rt, .zh, .roline) { -webkit-text-stroke: 0; }
 #lyrics li .t { font-size: 12px; color: var(--label-2); margin-right: 10px; font-family: var(--font-mono); font-weight: 400; font-variant-numeric: tabular-nums; }
-#emptyMsg { margin-top: 8px; }
+html body #lyrics:empty { padding: 0; }
+#emptyMsg { flex: 1; padding: 24px 16px 12vh; }
 
 textarea { flex: 1; min-height: 300px; width: 100%; resize: none; padding: 10px 12px; font-family: var(--font-mono); font-size: 14px; line-height: 1.55; }
 #syncList li { padding: 6px 10px; border-radius: var(--r-md); display: flex; gap: 12px; font-family: var(--font-ja); }
@@ -331,7 +383,22 @@ body.furi #nowLine { line-height: 1.9; }
 #settings .card .setrow:last-child { border-bottom: 0; }
 .setrow .lbl { min-width: 96px; color: var(--label); }
 .setrow .muted { margin: 0; }
-.setrow .hint { flex-basis: 100%; }
+.setrow .hint, .setrow .more { flex-basis: 100%; }
+.setrow .lbl2 { min-width: 0; margin-left: 16px; }
+/* 可以點開的說明：前面的箭頭跟其他圖示一樣是細線 */
+summary { list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 8px 0 2px; vertical-align: .16em; border: solid currentColor; border-width: 1.3px 1.3px 0 0; transform: rotate(45deg); transition: transform .15s; }
+details[open] > summary::before { transform: rotate(135deg); }
+/* 比較長的說明收起來，要看再點開 */
+.more { font-size: 12.5px; } .more summary { width: fit-content; color: var(--tint-text); cursor: pointer; padding: 2px 0; border-radius: 4px; }
+.more p { font-size: 12.5px; margin: 4px 0 8px; }
+.card > .more { margin: 0 0 8px; }
+/* 滑桿：名稱和數值在上、滑桿在下，兩欄 */
+.setrow.slds { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 24px; padding: 12px 0; }
+.sld { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; min-width: 0; }
+.setrow .sld input[type=range] { grid-column: 1 / -1; width: 100%; min-width: 0; max-width: none; }
+.setrow .sld .val { text-align: right; }
 .hint { font-size: 12.5px; line-height: 1.6; }
 #settings h4 { margin: 16px 0 8px; font-size: 14px; color: var(--label); font-weight: 600; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 #settings h4 .muted { font-weight: 400; margin: 0; font-size: 12.5px; }
@@ -393,7 +460,6 @@ input[type=color]::-webkit-color-swatch { border: 0; border-radius: 4px; }
 .cost .muted { margin: 0; font-size: 12.5px; }
 @media (max-width: 1100px) {
   .provs { grid-template-columns: 1fr; }
-  #controls2 #transBtn { margin-left: 0; }
 }
 
 /* 字幕位置與拖動 */
@@ -459,11 +525,15 @@ body.sub-overlay #nowLine { cursor: move; }
 #dpAi .aiwarn { color: var(--orange-text); font-size: 12.5px; }
 #dpAi .wait { color: var(--label-2); font-style: italic; }
 .dpent li.best { background: var(--green-soft); border-radius: 4px; }
-.dpent li.best::after { content: ' ✓ AI：這裡是這個意思'; color: var(--green-text); font-size: 11.5px; }
+.dpent li.best::after { content: '（AI：這裡是這個意思）'; color: var(--green-text); font-size: 11.5px; }
 
 /* ---------- 聽寫 ---------- */
-.dhead { align-items: center; }
-.dhead b { min-width: 110px; }
+/* 第一排：換行＋自動下一行；第二排：三個選項平均分 */
+.dhead { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; }
+.dnav > b { min-width: 104px; }
+.dopts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.fld { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; color: var(--label-2); }
+.fld select { width: 100%; font-size: 13px; }
 #dProgress { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
 #dProgress .dot { position: relative; width: 12px; height: 12px; border-radius: 3px; background: var(--fill); cursor: pointer; }
 #dProgress .dot::before { content: ""; position: absolute; inset: -4px; }
@@ -521,7 +591,7 @@ body.zh-no-sub #nowLine .zhline, body.zh-no-list #lyrics li .zh { display: none;
 
 /* ---------- 單字本 ---------- */
 .vhead { align-items: center; }
-.vhead #vFilter { margin-left: auto; width: 160px; }
+.vhead #vFilter { margin-left: auto; width: 120px; }
 .vh { display: flex; align-items: baseline; gap: 10px; }
 .vh b { font-size: 18px; font-family: var(--font-ja); } .vr { color: var(--label-2); font-family: var(--font-ja); }
 .vdue { margin-left: auto; font-size: 12px; color: var(--label-2); } .vdue.now { color: var(--tint-text); font-weight: 600; }
@@ -604,7 +674,6 @@ body.line-adj #lyrics li .t { color: var(--tint-text); }
 /* ---------- 「學習」分頁 ---------- */
 #study.panel { padding: 0; }
 #subtabs { position: sticky; top: 0; z-index: 2; }
-.subtab { font-size: 12.5px; }
 .subpanel { display: none; flex: 1; padding: 16px; }
 .subpanel.active { display: flex; flex-direction: column; }
 
@@ -667,7 +736,10 @@ body.jlpt-no-list #lyrics .jl, body.jlpt-no-sub #nowLine .jl { background-image:
 #plSel { flex: 1; min-width: 160px; }
 #plList li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 14px; position: relative; overflow: hidden; }
 #plList li.playing { background: var(--tint-soft); }
-#plList li.playing .plname::before { content: '▶ '; color: var(--tint-text); }
+#plList li.playing .plname::before {
+  content: ""; display: inline-block; width: 1em; height: 1em; margin-right: 4px; vertical-align: -.12em; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7.5 5.3v13.4a.6.6 0 0 0 .9.5l10.7-6.7a.6.6 0 0 0 0-1L8.4 4.8a.6.6 0 0 0-.9.5Z' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 #plList li.gone { opacity: .55; }
 .plname { flex: 1; min-width: 120px; cursor: pointer; font-weight: 600; font-family: var(--font-ja); }
 .plname:hover { color: var(--tint-text); }
@@ -722,7 +794,7 @@ body:has(> #dataWarn) > main { flex: 1; height: auto; min-height: 0; }
 }
 
 /* ===== 2026-12-17：單字熟悉度、歌曲難度、聽寫打字與分數、羅馬拼音、每行暫停 ===== */
-:root { --fam-u: rgba(255, 59, 48, 0.16); --fam-l: rgba(255, 204, 0, 0.30); }
+:root { --fam-u: rgba(255, 59, 48, 0.11); --fam-l: rgba(255, 204, 0, 0.30); }
 .fam-u { background-color: var(--fam-u); border-radius: 3px; }
 .fam-l { background-color: var(--fam-l); border-radius: 3px; }
 #nowLine .fam-u { background-color: rgba(255, 105, 97, 0.34); }
@@ -757,7 +829,6 @@ input.slot.typ.bad { border-color: var(--red); color: var(--red-text); backgroun
 #dPool[hidden] { display: none; }
 .dpoints { font-size: 13px; font-weight: 600; color: var(--tint-text); margin: 4px 0 0; }
 .dpoints:empty { display: none; }
-#dict .dhead select { max-width: 11em; }
 
 /* 聽寫：四選一、AI 講解（2026-12-17） */
 .choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 4px 0 8px; }
@@ -783,6 +854,8 @@ input.slot.typ.bad { border-color: var(--red); color: var(--red-text); backgroun
 
 /* 網頁版沒有自動備份（資料在瀏覽器裡）：不顯示「從自動備份還原」 */
 html.web #bkAuto { display: none; }
+/* 網頁版不能登入 YouTube，登入的說明也不用顯示 */
+html.web #ytHelp { display: none; }
 
 /* 演唱進度（測試功能，卡拉 OK 效果）：app.js paintProgress 依時間給字加 k-done（唱過）、k-now（正在唱，--kp 是這個字唱了多少） */
 body.prog-on #nowLine .k-done { color: #b8adff; transition: color .12s; }

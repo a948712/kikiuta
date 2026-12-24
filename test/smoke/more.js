@@ -314,6 +314,31 @@ const steps = {
     must(/「歌曲清單」的資料檔壞了，已經改用 2026-12-22 的自動備份/.test(t) && /「單字本」的資料檔壞了，也沒有可以用的自動備份/.test(t) && !await p.$('#dataWarn'), t);
     await c.close();
   },
+
+  async '版面：1280 寬兩排控制列各一行、唱到下一行時歌詞不會跳動、深色模式的字看得清楚'(b, errs) {
+    const lrc = LS.map((x, i) => `[00:${String(i * 4 + 1).padStart(2, '0')}.00]${x}`).join('\n');
+    const { c, p } = await open(b, errs, { theme: '"dark"', famOn: 'true', progOn: 'true', wordStatus: JSON.stringify({ 声: 'learning', 君: 'unknown' }), library: JSON.stringify({ ppppppppppp: song(lrc) }) }, {}, { ctx: { viewport: { width: 1280, height: 800 } } });
+    must(await p.isVisible('#hintSearch') && /歌詞會顯示在這裡/.test(await p.textContent('#emptyMsg')), '沒有開始的說明');
+    await p.selectOption('#library', 'ppppppppppp'); await p.waitForSelector('#lyrics .fam-l', { timeout: 15000 });
+    const h = await p.$$eval('#controls, #controls2', l => l.map(x => x.offsetHeight)); must(h.every(x => x < 40), '控制列折行 ' + h);
+    const at = async (t) => { await p.evaluate((t) => { window.__yt.t = t; window.__yt._set(1); }, t); await p.waitForTimeout(250); return p.$$eval('#lyrics li', l => l.map(x => [x.offsetTop, x.offsetHeight].join())); };
+    const [x, y] = [await at(1.5), await at(9.5)]; must(x.join('|') === y.join('|') && await p.$('#lyrics li:nth-child(3).current'), { x, y });
+    // 對比：把底色一層層疊起來算（次要文字、變色字都要 4.5 以上）
+    const low = await p.evaluate(() => {
+      const rgb = (s) => { const m = s.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m[3] ?? 1]; }, mix = (a, b) => [0, 1, 2].map(i => a[i] * a[3] + b[i] * (1 - a[3]));
+      const lum = (c) => c.map(v => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const bad = [], test = (what) => document.querySelectorAll('#lyrics .txt, #lyrics .txt *, #lyrics .t').forEach(e => {
+        const chain = []; for (let n = e; n; n = n.parentElement) chain.unshift(rgb(getComputedStyle(n).backgroundColor));
+        const bg = chain.reduce((a, c) => mix(c, a), [255, 255, 255]), a = lum(mix(rgb(getComputedStyle(e).color), bg)), z = lum(bg), r = (Math.max(a, z) + 0.05) / (Math.min(a, z) + 0.05);
+        if (r < 4.5) bad.push(what + ' ' + e.textContent + ' ' + r.toFixed(2));
+      });
+      document.querySelectorAll('#lyrics, #lyrics *').forEach(e => { e.style.transition = 'none'; });
+      test('平常'); document.querySelectorAll('#lyrics li').forEach(l => l.classList.add('current')); test('目前這行');
+      document.querySelectorAll('#lyrics .txt *').forEach(e => e.classList.add('k-done')); test('變色字');
+      return bad;
+    });
+    must(!low.length, low.slice(0, 5)); await c.close();
+  },
 };
 
 module.exports = steps;

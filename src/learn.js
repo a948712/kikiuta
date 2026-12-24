@@ -2,6 +2,7 @@
 import {
   $, store, App, videoId, lines, offset, now, seek, pause, play, tokenizer, tkReady, tokenizeAsync,
   repaintLyrics, dictActive, syncing, confirmAsk, furiFixes, dict, dictReveal, info, keyTaken,
+  setIcon, icoHtml,
 } from './app.js';
 import {
   vocabAll, toast, ab, postAI, aiConfig, aiReady, aiCfg, AI_NAME, logSpend, aiCacheGet, aiCachePut,
@@ -290,13 +291,14 @@ let apLast = -2, apWait = null;   // apWait = 停在第幾行的結尾（等使�
 let apSkip = -1;                   // 剛按繼續：這個邊界不要再停一次
 let apFrom = -1;                   // 按 R 重聽會從那行前面一點開始播：那行開頭（秒）以前的換行不要停
 function paintAp() {
-  $('#autoPause').textContent = `每行暫停：${apOn ? '開' : '關'}`;
+  setIcon($('#autoPause'), apOn ? 'check' : 'pause', '每行暫停');
   $('#autoPause').classList.toggle('on', apOn);
   $('#autoPause').setAttribute('aria-pressed', String(apOn));
-  $('#apState').textContent = apOn && apWait !== null ? '已暫停：空白鍵繼續、R 重聽這行' : '';
+  // 開著時這一行一直有字：不然每次暫停、繼續，下面的內容會跟著上下跳
+  $('#apState').textContent = !apOn ? '' : apWait !== null ? '已暫停：空白鍵繼續、R 重聽這行' : '唱完一行會自動暫停';
 }
 $('#autoPause').onclick = (e) => {
-  apOn = !apOn; store.set('autoPause', apOn); apWait = null; apLast = -2; paintAp(); e.target.blur();
+  apOn = !apOn; store.set('autoPause', apOn); apWait = null; apLast = -2; paintAp(); e.currentTarget.blur();
   if (apOn) toast('每唱完一行自動暫停：空白鍵繼續、R 重聽。');
 };
 const hasTimes = () => lines.length && lines[0].time !== null;
@@ -437,7 +439,7 @@ async function runExplain(force) {
   if (explainFor !== i || r.cancelled) return;
   explainAbort = null;
   if (!r.error && !r.e) r.error = 'AI 回傳的內容看不懂';
-  if (r.error) { box.innerHTML = `<p class="aiwarn">沒有成功：${escH(r.error)}</p><p><button class="link" id="dExRetry">↻ 再試一次</button></p>`; $('#dExRetry').onclick = () => runExplain(true); return; }
+  if (r.error) { box.innerHTML = `<p class="aiwarn">沒有成功：${escH(r.error)}</p><p><button class="link" id="dExRetry">${icoHtml('redo')}再試一次</button></p>`; $('#dExRetry').onclick = () => runExplain(true); return; }
   logSpend(r, 'call');
   aiCachePut('aiExplain', key, { e: r.e, model: r.model }, AI_EXPLAIN_MAX);
   renderExplain(r.e, r.model);
@@ -445,12 +447,12 @@ async function runExplain(force) {
 const jlBadge = (v) => { const m = String(v == null ? '' : v).match(/N?([1-5])/i); return m ? ` <span class="jlbadge jl${m[1]}">N${m[1]}</span>` : ''; };
 function renderExplain(e, model) {
   const h = [`<div class="exhead"><b>AI 講解</b><span class="muted">${escH(model || '')}</span>` +
-    '<button class="link" id="dExRedo" title="請 AI 重新講解">↻ 重新講解</button><button class="link" id="dExClose" aria-label="關閉講解">✕</button></div>'];
+    `<button class="link" id="dExRedo" title="請 AI 重新講解">${icoHtml('redo')}重新講解</button><button class="link" id="dExClose" aria-label="關閉講解">${icoHtml('x')}</button></div>`];
   if (e.words && e.words.length) {
     h.push('<ol class="exwords">' + e.words.map(w => `<li><div><b class="exw">${escH(w.word)}</b>` +
       `${w.kana && w.kana !== w.word ? `<span class="muted">（${escH(w.kana)}）</span>` : ''}　${escH(w.meaning)}</div>` +
       `${w.explain ? `<div>${escH(w.explain)}</div>` : ''}` +
-      `${w.mistake ? `<div class="exmiss">✗ ${escH(w.mistake)}</div>` : ''}</li>`).join('') + '</ol>');
+      `${w.mistake ? `<div class="exmiss">${escH(w.mistake)}</div>` : ''}</li>`).join('') + '</ol>');
   }
   if (e.zh) h.push(`<div class="gph">整句</div><div class="gpzh">${escH(e.zh)}</div>`);
   if (e.parts && e.parts.length) {

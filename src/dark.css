@@ -17,7 +17,7 @@
   --bg-backdrop: rgba(0, 0, 0, 0.5);
 
   --label: #f5f5f7;
-  --label-2: #aeaeb2;
+  --label-2: #b9b9be;
   --label-3: #6c6c70;
   --separator: rgba(255, 255, 255, 0.12);
   --fill: rgba(120, 120, 128, 0.24);
@@ -37,12 +37,12 @@
   --tint: #8a7cff;
   --tint-fill: #6555e6;
   --tint-fill-hover: #5a4adb;
-  --tint-text: #a196ff;
+  --tint-text: #bab2ff;   /* 要看得清楚的最壞情況：卡拉 OK 變色字疊在「目前這行＋學習中黃底」上 */
   --tint-soft: rgba(138, 124, 255, 0.18);
   --focus: rgba(161, 150, 255, 0.6);
 
   --green: #30d158;  --green-text: #30d158;  --green-soft: rgba(48, 209, 88, 0.16);
-  --red: #ff453a;    --red-text: #ff6961;    --red-soft: rgba(255, 69, 58, 0.16);   --red-fill: #c4000f;
+  --red: #ff453a;    --red-text: #ff9891;    --red-soft: rgba(255, 69, 58, 0.16);   --red-fill: #c4000f;
   --orange: #ff9f0a; --orange-text: #ff9f0a; --orange-soft: rgba(255, 159, 10, 0.16);
   --yellow: #ffd60a;
 
@@ -57,4 +57,4 @@
 }
 
 /* 單字熟悉度底色（深色背景要淡一點才不刺眼） */
-:root { --fam-u: rgba(255, 69, 58, 0.28); --fam-l: rgba(255, 214, 10, 0.24); }
+:root { --fam-u: rgba(255, 69, 58, 0.24); --fam-l: rgba(255, 214, 10, 0.165); }
