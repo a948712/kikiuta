@@ -16,7 +16,7 @@ let curTimer = 0;
 let starting = false;    // 開始到真的送出之間（等設定）不要再開第二個
 const isWeb = () => document.documentElement.classList.contains('web');
 // 手機切到別的 App 或關螢幕，瀏覽器會把連線斷掉，結果就收不到（但一樣會花錢）
-const KEEP = () => (isWeb() ? '請讓這個畫面開著，先不要切到別的 App 或關螢幕。' : '');
+const KEEP = () => (isWeb() ? '請讓這個畫面開著，不要切到別的 App。' : '');
 
 const autoOn = () => store.get('aiAlignAuto', true);
 $('#setAiAlign').checked = autoOn();
@@ -52,13 +52,13 @@ const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart
 const usdText = (usd) => `${fmtTWD(usd)}（US$${usd < 0.0001 ? usd.toFixed(6) : usd.toFixed(4)}）`;
 async function paintCost() {
   const box = $('#aaCost');
-  if (!await hasGemini() || !aiCfg) { box.textContent = '要先到「設定 → AI 翻譯服務」選 Gemini 並填金鑰，才能用 AI 對時。'; return; }
+  if (!await hasGemini() || !aiCfg) { box.textContent = '要先到「設定 → AI 翻譯服務」選 Gemini 並填金鑰。'; return; }
   const model = alignModel(), price = (aiCfg.prices || {})[model] || null;
   const sec = Math.round(videoDuration() || info.lyricDur || 0);
   const texts = AiAlign.request(lines).filter(Boolean);
   const e = AiAlign.estimate({ sec, n: texts.length, chars: texts.join('').length, model, price, last: store.get('aiAlignLast', null) });
   box.textContent = `預估消耗：${sec ? `這部影片（${mmss(sec)}）` : '一首一般長度的歌（約 4 分鐘）'}約 ${(e.inTok + e.outTok).toLocaleString()} tokens（模型 ${model || '自動'}）` +
-    (e.usd != null ? `，每次 ${usdText(e.usd)}` : '，這個模型的價格不在內建表裡，請看官網') +
+    (e.usd != null ? `，每次 ${usdText(e.usd)}` : '，價格請看官網') +
     (price && price.free ? '；在 Gemini 免費額度內不收費' : '') + (e.tuned ? '。已依上次實際用量校正。' : '。');
 }
 function spentText(r) {
@@ -67,7 +67,7 @@ function spentText(r) {
   const parts = [`模型 ${r.model}`];
   if (tok) parts.push(`用了約 ${tok.toLocaleString()} tokens`);
   if (u.usd != null) parts.push(`大約花了 ${usdText(u.usd)}${u.free ? '，在 Gemini 免費額度內的話不收費' : ''}`);
-  else parts.push('這個模型的價格不在內建表裡，花費請看官網');
+  else parts.push('花費請看官網');
   return parts.join('，');
 }
 
@@ -78,11 +78,11 @@ export async function startAlign(opt) {
 }
 async function startAlign0({ auto = false } = {}) {
   if (!videoId) return notify('請先載入影片。');
-  if (!lines.some(l => (l.text || '').trim())) return notify('這首還沒有歌詞。請先在「找歌詞」選一筆，或到「設定 → 編輯／貼上歌詞」貼上歌詞。');
+  if (!lines.some(l => (l.text || '').trim())) return notify('還沒有歌詞。請先到「找歌詞」選一筆，或到「設定 → 編輯／貼上歌詞」貼上。');
   if (!await hasGemini()) {
     paintCost();
     if (auto) return;
-    return notify('AI 對時要用 Gemini（只有 Gemini 的 API 聽得到影片的聲音；DeepSeek、Claude 只收文字，給的時間只能用猜的）。請先到「設定 → AI 翻譯服務」選 Gemini 並填金鑰（有免費額度）。');
+    return notify('只有 Gemini 聽得到影片的聲音。請先到「設定 → AI 翻譯服務」選 Gemini 並填金鑰（有免費額度）。');
   }
   paintCost();
   const id = videoId, sig = lyricSig();
@@ -91,7 +91,7 @@ async function startAlign0({ auto = false } = {}) {
   job = { ac, id, sig, t0: Date.now(), timer: 0 };
   const tick = () => {
     const s = Math.round((Date.now() - job.t0) / 1000);
-    setStatus(`Gemini 正在聽這部影片、找每一行開始唱的時間…（已 ${s} 秒，一首歌通常要 1～3 分鐘）${KEEP()}`);
+    setStatus(`Gemini 正在聽影片…（已 ${s} 秒，通常要 1～3 分鐘）${KEEP()}`);
   };
   tick(); job.timer = setInterval(tick, 1000);
   paintButtons();
@@ -108,8 +108,8 @@ async function startAlign0({ auto = false } = {}) {
   if (r.usage && r.usage.inTok) store.set('aiAlignLast', { model: r.model, sec: body.duration || 0, lines: body.lines.filter(Boolean).length, inTok: r.usage.inTok, outTok: r.usage.outTok || 0 });
   paintCost();
   if (id !== videoId) return;
-  if (sig !== lyricSig()) { setStatus('對時期間歌詞換過了，這次的結果不能用。請再按一次「開始 AI 對時」。', 'warn'); return; }
-  showAlignResult({ id, sig, res: r, msg: `完成（${spentText(r)}）。請先看下面的結果，點一行可以跳到那裡試聽；沒問題再按「套用」。` });
+  if (sig !== lyricSig()) { setStatus('歌詞換過了，這次的結果不能用，請重新對時。', 'warn'); return; }
+  showAlignResult({ id, sig, res: r, msg: `完成（${spentText(r)}）。請檢查結果，沒問題再按「套用」。` });
 }
 
 // 把一份對時結果（res = { times, sure }，時間是影片的秒數）放進預覽。歌詞或影片換過就不用（回傳 false）
@@ -119,7 +119,7 @@ function showAlignResult({ id, sig, res, msg = '' }) {
   if (msg) setStatus(msg, 'ok');
   renderResult();
   paintButtons();
-  if (App.currentTab !== 'aialign') showToast('對時完成了，請到「設定 → AI 對時」檢查結果再套用。');
+  if (App.currentTab !== 'aialign') showToast('AI 對時完成，請到「設定 → AI 對時」檢查後套用。');
   return true;
 }
 
@@ -204,7 +204,7 @@ document.querySelectorAll('[data-aash]').forEach(b => b.onclick = () => {
 $('#aaDiscard').onclick = () => { clearAlignResult(); setStatus('已放棄這次的結果，原本的時間沒有改。'); };
 $('#aaApply').onclick = () => {
   if (!result || !result.built) return;
-  if (result.id !== videoId || result.sig !== lyricSig()) { notify('歌詞或影片換過了，這次的結果不能用，請重新對時。'); return; }
+  if (result.id !== videoId || result.sig !== lyricSig()) { notify('歌詞或影片換過了，請重新對時。'); return; }
   const before = lines.map(l => (l.words ? { ...l, words: l.words.map(w => ({ ...w })) } : { ...l }));
   const beforeOffset = offset;
   setLines(result.built.lines);
@@ -216,10 +216,10 @@ $('#aaApply').onclick = () => {
   result = null; stopCur();
   $('#aaResult').hidden = true;
   $('#aaApplied').hidden = false;
-  setStatus('已套用新的時間。整首太早／太晚可以用「⏱ 點行對時」，個別幾行用「✎ 逐行調時間」。記得按「儲存」。', 'ok');
+  setStatus('已套用，記得按「儲存」。還不準的話，整首用「⏱ 點行對時」，幾行用「✎ 逐行調時間」。', 'ok');
   paintButtons();
   showTab('view');
-  showToast('已套用 AI 對時。不滿意可以到「AI 對時」按「復原」。');
+  showToast('已套用 AI 對時，可以到「AI 對時」復原。');
 };
 $('#aaUndo').onclick = () => {
   if (!lastApply || lastApply.id !== videoId) { $('#aaApplied').hidden = true; return; }
@@ -253,7 +253,7 @@ App.on('videoChange', () => {
 // 預覽還開著就換了歌詞：那份結果是照舊歌詞排的，收起來（不然改「整體調整」會對不上行數而出錯）
 App.on('linesChange', () => {
   if (!result || result.sig === lyricSig()) return;
-  clearAlignResult(); setStatus('歌詞換過了，上次的對時結果不能用，請重新對時。', 'warn');
+  clearAlignResult(); setStatus('歌詞換過了，請重新對時。', 'warn');
 });
 App.on('tabChange', (n) => { if (n !== 'aialign') { stopCur(); return; } paintCost(); if (result) startCur(); });
 

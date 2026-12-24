@@ -14,7 +14,23 @@
     return d.getTime();
   }
 
-  function schedule(card, g, at) {
+  // 同一天加的單字，之後每次都會排在同一天。load(幾天後) ＝ 那天已經排了幾張：
+  // 在原本的日子前後找張數最少的一天（3 天以上才動，間隔越長能動的範圍越大，跟 Anki 一樣）
+  function spread(ivl, min, max, load) {
+    const mid = clamp(ivl, min, max);
+    if (!load || ivl < 3) return mid;
+    const r = Math.floor(1 + 0.15 * (Math.min(ivl, 7) - 2.5) + 0.1 * Math.max(0, Math.min(ivl, 20) - 7) + 0.05 * Math.max(0, ivl - 20));
+    let best = mid, least = load(mid);
+    for (let d = 1; d <= r && least > 0; d++) {
+      for (const x of [ivl - d, ivl + d]) {
+        const n = x >= min && x <= max ? load(x) : Infinity;
+        if (n < least) { best = x; least = n; }
+      }
+    }
+    return best;
+  }
+
+  function schedule(card, g, at, load) {
     const now = at == null ? Date.now() : at;
     const c = { ...card };
     const reps = Math.max(0, Math.floor(num(c.reps, 0)));
@@ -29,10 +45,10 @@
       return c;
     }
     // 先算「記得」的間隔，「很簡單」一定比它長、「有點難」不會比原本短
-    const good = reps === 0 ? 1 : reps === 1 ? Math.max(ivl + 1, 3) : Math.max(ivl + 1, Math.round(ivl * ease));
+    const good = spread(reps === 0 ? 1 : reps === 1 ? Math.max(ivl + 1, 3) : Math.max(ivl + 1, Math.round(ivl * ease)), ivl + 1, MAX_IVL, load);
     let next, e = ease;
-    if (g === 2) { next = reps ? Math.max(ivl, 1, Math.round(ivl * 1.2)) : 1; e = ease - 0.15; }
-    else if (g === 4) { next = reps === 0 ? 4 : Math.max(good + 1, Math.round(ivl * ease * 1.3)); e = ease + 0.15; }
+    if (g === 2) { next = reps ? spread(Math.max(ivl, 1, Math.round(ivl * 1.2)), Math.max(ivl, 1), good, load) : 1; e = ease - 0.15; }
+    else if (g === 4) { next = spread(reps === 0 ? 4 : Math.max(good + 1, Math.round(ivl * ease * 1.3)), good + 1, MAX_IVL, load); e = ease + 0.15; }
     else next = good;
     c.ivl = clamp(next, 1, MAX_IVL);
     c.ease = Math.round(clamp(e, MIN_EASE, MAX_EASE) * 100) / 100;

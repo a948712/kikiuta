@@ -945,6 +945,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     const lib = JSON.parse((await dataAll()).library);
     if (!lib.aaaaaaaaaaa) throw new Error('library lost');
   });
+  for (const [name, fn] of Object.entries(require('./more'))) await step(name, () => fn(b, errs));   // 後半：每一步各自開新的視窗
   const real = errs.filter(e => !/Failed to load resource/.test(e));
   console.log(real.length ? 'ERRORS:\n' + real.join('\n') : '✓ 沒有程式錯誤');
   await b.close();

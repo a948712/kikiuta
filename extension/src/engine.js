@@ -32,7 +32,7 @@
   function lineHtml(tokenizer, text) {
     if (!tokenizer || !text) return esc(text);
     let out = '';
-    for (const t of tokenizer.tokenize(text)) {
+    for (const t of Furigana.tokenize(tokenizer, text)) {
       const reading = t.reading && t.reading !== '*' ? t.reading : '';
       const inner = Furigana.align(t.surface_form, reading)
         .map(s => s.ruby ? `<ruby>${esc(s.text)}<rt>${esc(s.ruby)}</rt></ruby>` : esc(s.text)).join('');

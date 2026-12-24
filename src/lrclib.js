@@ -465,6 +465,6 @@
     return best;
   }
 
-  const api = { romaKey, norm, aiPlan, parseTitle, candidates, strip, find, rank, pick, basePick, jaRatio, isLong };
+  const api = { romaKey, norm, aiPlan, parseTitle, candidates, strip, find, rank, pick, basePick, artistOk, jaRatio, isLong };
   if (typeof module !== 'undefined') module.exports = api; else root.LRCLIB = api;
 })(this);

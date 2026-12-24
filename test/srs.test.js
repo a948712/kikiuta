@@ -67,3 +67,29 @@ test('upd 用傳入的時間；不改到原本的物件', () => {
   for (const g of [1, 2, 3, 4]) assert.strictEqual(schedule(orig, g, 1000).upd, 1000);
   assert.deepStrictEqual(orig, base);
 });
+
+test('同一天加的單字：之後分散到不同天，間隔的先後順序不變', () => {
+  // 30 張同一天加入，每次到期都按「記得」；load ＝ 那天已經排了幾張別的卡
+  const cards = Array.from({ length: 30 }, () => ({ ...base, due: NOW }));
+  const loadOf = (me, at) => (days) => cards.filter(c => c !== me && dayStart(c.due, 0) === dayStart(at, days)).length;
+  const maxDay = () => { const n = {}; for (const c of cards) n[dayStart(c.due, 0)] = (n[dayStart(c.due, 0)] || 0) + 1; return Math.max(...Object.values(n)); };
+  const step = () => cards.forEach((c, i) => {
+    const at = Math.max(c.due, NOW), load = loadOf(c, at), next = [2, 3, 4].map(g => schedule(c, g, at, load).ivl);
+    assert.ok(next[0] >= c.ivl && next[0] <= next[1] && next[1] < next[2], JSON.stringify([c.ivl, next]));
+    if (c.ivl) assert.ok(next[1] > c.ivl);
+    cards[i] = schedule(c, 3, at, load);
+  });
+  step(); assert.strictEqual(maxDay(), 30);   // 第一次都是隔天
+  step(); assert.ok(maxDay() <= 10, String(maxDay()));
+  step(); step(); assert.ok(maxDay() <= 6, String(maxDay()));
+});
+
+test('分散：只在附近幾天裡挑最空的，一樣空就用原本的日子', () => {
+  const c = { ivl: 8, reps: 3, ease: 2.5 };   // 記得＝20 天後
+  assert.strictEqual(schedule(c, 3, NOW, () => 0).ivl, 20);
+  assert.strictEqual(schedule(c, 3, NOW, () => 5).ivl, 20);
+  assert.strictEqual(schedule(c, 3, NOW, (d) => (d === 21 ? 0 : 5)).ivl, 21);
+  assert.strictEqual(schedule(c, 3, NOW, (d) => (d === 30 ? 0 : 5)).ivl, 20);
+  assert.strictEqual(schedule(c, 3, NOW, (d) => (d === 18 ? 0 : 5)).due, dayStart(NOW, 18));   // 存的是分散後的間隔
+  assert.strictEqual(schedule({ ivl: 1, reps: 1, ease: 2.5 }, 1, NOW, () => 0).ivl, 0);
+});

@@ -135,3 +135,25 @@ test('很長的怪字串不會卡住（括號、tsutsutsu…）', () => {
   assert.ok(Date.now() - t0 < 1000);
   assert.equal(LyricClean.isRomaji('tsuki ga kirei desu ne'), true);
 });
+
+test('只有一兩行的【間奏】【合唱】是標記，不是中文翻譯；真的中文句子照樣認得', () => {
+  const base = ['君の声が聞こえる', '走り出す明日へ', '夢を見ていた', 'あの日の空は青くて', '涙がこぼれた', '手を伸ばして', 'もう一度だけ', 'さよならは言わない'];
+  const run = (add) => LyricClean.clean(base.map((text, i) => ({ time: i * 4, text: text + (add[i] ? ` 【${add[i]}】` : '') })));
+  let r = run({ 2: '間奏' });
+  assert.deepEqual(r.zh, {});
+  assert.equal(r.lines[2].text, '夢を見ていた 【間奏】');
+  assert.deepEqual(run({ 1: '合唱', 5: '全員合唱' }).zh, {});
+  r = run({ 2: '你說過的夢', 4: '眼淚' });
+  assert.deepEqual(r.zh, { '夢を見ていた': '你說過的夢' });
+  assert.equal(r.lines[2].text, '夢を見ていた');
+  // 大部分的行都有【】：短的也是翻譯
+  assert.equal(run({ 0: '你的聲音', 1: '奔向明天', 2: '夢', 3: '藍天', 4: '眼淚' }).zh['涙がこぼれた'], '眼淚');
+});
+
+test('附的翻譯要蓋到一半以上的日文行，才能當成整首的翻譯（英文行不算缺）', () => {
+  const ja = ['君の声', '夢を見た', '走り出す', '手を伸ばす'];
+  assert.equal(LyricClean.enough(ja, { '君の声': '你的聲音' }), false);
+  assert.equal(LyricClean.enough(ja, { '君の声': '你的聲音', '夢を見た': '做了夢' }), true);
+  assert.equal(LyricClean.enough([...ja, 'I love you', 'Forever', 'Oh yeah', ''], { '君の声': 'a', '夢を見た': 'b', '走り出す': 'c' }), true);
+  assert.equal(LyricClean.enough(['', 'La la la'], {}), true);
+});

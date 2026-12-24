@@ -9,7 +9,7 @@
     'library', 'vocab', 'stats', 'playlists', 'progress', 'aiSpend', 'aiDict', 'aiGram', 'aiExplain', 'lastAnki', 'lastBackup',
     'speed', 'sing', 'furi', 'look', 'big', 'subPos', 'subXY', 'trans', 'dictZh', 'dictAi', 'jlptOn', 'jlptSub', 'jlpt',
     'studySub', 'plAuto', 'plShuffle', 'theme', 'plMeta', 'titleAi',
-    'dLevel', 'dInput', 'dMode', 'dAuto', 'dictBest', 'wordStatus', 'songLevel', 'famOn', 'famSub', 'famAuto', 'romaji', 'roWhere', 'autoPause', 'progOn',
+    'dLevel', 'dInput', 'dMode', 'dAuto', 'dictBest', 'wordStatus', 'songLevel', 'famOn', 'famSub', 'famAuto', 'romaji', 'roWhere', 'autoPause', 'loopOne', 'progOn',
     'aiAlignAuto',
   ]);
   const BK_PREFIX = ['zh:', 'zhsrc:', 'zhlrc:', 'zhai:', 'furiFix:', 'dict:'];
@@ -118,9 +118,12 @@
   }
 
   // 一整筆：檢查格式再合併。回傳 { value, bad }，value 為 undefined 代表不還原
-  function restoreValue(key, cur, bak, now) {
+  // def：這個設定的預設值。舊版一開程式就把預設值存起來，所以跟預設值一樣的當成沒選過，用備份的
+  function restoreValue(key, cur, bak, now, def) {
     const r = validate(key, bak, now);
     if (r.value === undefined) return r;
+    if (isObj(def) && isObj(cur)) cur = Object.fromEntries(Object.entries(cur).filter(([k, v]) => v !== def[k]));
+    else if (def !== undefined && cur === def) cur = null;
     return { value: cur == null ? r.value : mergeVal(key, cur, r.value), bad: r.bad };
   }
 

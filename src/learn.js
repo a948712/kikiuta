@@ -1,7 +1,7 @@
 /* global LRC, Romaji, Furigana */
 import {
   $, store, App, videoId, lines, offset, now, seek, pause, play, tokenizer, tkReady, tokenizeAsync,
-  repaintLyrics, dictActive, syncing, confirmAsk, furiFixes, dict, dictReveal, info,
+  repaintLyrics, dictActive, syncing, confirmAsk, furiFixes, dict, dictReveal, info, keyTaken,
 } from './app.js';
 import {
   vocabAll, toast, ab, postAI, aiConfig, aiReady, aiCfg, AI_NAME, logSpend, aiCacheGet, aiCachePut,
@@ -181,13 +181,13 @@ function paintSongLevel(r) {
   el.hidden = false; el.innerHTML = '';
   const b = document.createElement('b'); b.className = 'lvbadge' + (r.lv ? ' jlbadge jl' + r.lv : '');
   b.textContent = r.lv ? `難度約 N${r.lv}` : '難度：等級資料不足';
-  b.title = `表裡有 JLPT 等級的詞，九成在 ${lvName(r)} 以下（數字越小越難；N5 最簡單）`;
+  b.title = `有等級的詞，九成在 ${lvName(r)} 以下（N5 最簡單）`;
   const t = document.createElement('span');
   t.textContent = `生字 ${r.unk} 個・學習中 ${r.learning} 個・已懂 ${pct(r)}%（共 ${r.total} 個詞）`;
   el.append(b, ' ', t);
   if (r.unk) {
     const btn = document.createElement('button'); btn.className = 'link'; btn.textContent = '其他字都標為已會';
-    btn.title = '把這首歌裡還是「不會」的字全部標成已會（學習中的字不變），之後可在設定清除';
+    btn.title = '「不會」的字全部標成已會，學習中的不變';
     btn.onclick = markRestKnown;
     el.append(' ', btn);
   }
@@ -225,7 +225,7 @@ async function markRestKnown() {
   }
   if (!words.size) return;
   const sample = [...words].slice(0, 12).join('、');
-  if (!await confirmAsk(`把這首歌裡 ${words.size} 個「不會」的字標成已會？\n${sample}${words.size > 12 ? '…' : ''}\n\n（之後可以在字典視窗個別改回來，或到「設定 → 字幕顯示」清除）`, '標為已會')) return;
+  if (!await confirmAsk(`把這首歌裡 ${words.size} 個「不會」的字標成已會？\n${sample}${words.size > 12 ? '…' : ''}\n\n（之後可以在字典視窗改回來）`, '標為已會')) return;
   const m = store.get('wordStatus', {});
   for (const w of words) m[w] = 'known';
   store.set('wordStatus', m);
@@ -297,7 +297,7 @@ function paintAp() {
 }
 $('#autoPause').onclick = (e) => {
   apOn = !apOn; store.set('autoPause', apOn); apWait = null; apLast = -2; paintAp(); e.target.blur();
-  if (apOn) toast('每唱完一行會自動暫停：按空白鍵繼續，按 R 重聽這一行。');
+  if (apOn) toast('每唱完一行自動暫停：空白鍵繼續、R 重聽。');
 };
 const hasTimes = () => lines.length && lines[0].time !== null;
 // 下一行（時間比這行晚的第一行）的開始時間
@@ -333,7 +333,7 @@ function apReplay() {
 document.addEventListener('keydown', (e) => {
   if (!apOn || apWait === null || dictActive()) return;
   if (!$('#view').classList.contains('active')) return;   // 只在歌詞分頁：單字本複習時按空白鍵不要順便讓影片繼續
-  if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(e.target.tagName) || e.target.isContentEditable || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (keyTaken(e) || e.ctrlKey || e.altKey || e.metaKey) return;
   if (!$('#dictPop').hidden || !$('#gramPop').hidden) return;
   if (e.key === ' ') { e.preventDefault(); apContinue(); }
   else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); apReplay(); }
@@ -356,20 +356,14 @@ App.romajiOf = (text) => {
   try {
     const toks = tokenizer.tokenize(text);
     if (!toks || !toks.length) return '';
-    const fix = (surf, t) => fixes[surf] || ROMA_FIXED[surf] || partFix(surf, t && t.reading, fixes);
+    const fix = (surf, t) => fixes[surf] || Furigana.withFixes(surf, t && t.reading, fixes);
     r = Romaji.fromTokens(mergeFixed(toks, fix), fix);
   } catch { return ''; }
   App.trimCache(roCache, 3000);
   roCache.set(text, r);
   return r;
 };
-// 改讀音是改漢字那一段（抱く 改的是「抱」）：詞裡有改過的段，就用改過的讀音接起來；沒有就回傳 ''
-function partFix(surf, reading, fixes) {
-  if (!reading || reading === '*') return '';
-  const segs = Furigana.align(surf, reading);
-  return segs.some(s => s.ruby && fixes[s.text]) ? segs.map(s => (s.ruby && fixes[s.text]) || s.ruby || s.text).join('') : '';
-}
-// 「二|人」這種被切開、合起來才是熟字訓（或使用者改過讀音）的詞：先併成一個詞再轉羅馬字
+// 被切開、合起來才是使用者改過讀音的詞：先併成一個詞再轉羅馬字
 function mergeFixed(toks, fix) {
   const out = [];
   for (let i = 0; i < toks.length; i++) {
@@ -385,11 +379,6 @@ function mergeFixed(toks, fix) {
   }
   return out;
 }
-// 斷詞常唸錯的熟字訓（跟振假名用的同一份）
-const ROMA_FIXED = {
-  一人: 'ひとり', 二人: 'ふたり', 大人: 'おとな', 今朝: 'けさ', 昨日: 'きのう',
-  明後日: 'あさって', 一昨日: 'おととい', 今年: 'ことし', 眼鏡: 'めがね', 景色: 'けしき',
-};
 function paintRo() {
   $('#roOn').checked = roOn; $('#roWhere').value = roWhere; $('#roWhere').disabled = !roOn;
   document.body.classList.toggle('ro-no-sub', roWhere === 'list');
@@ -435,7 +424,7 @@ async function runExplain(force) {
   await aiConfig();
   if (explainFor !== i) return;
   if (!aiReady()) {
-    box.innerHTML = '<p class="aiwarn">AI 講解要用 AI，請先到「設定 → 中文翻譯 → AI 翻譯服務」填入金鑰。</p>';
+    box.innerHTML = '<p class="aiwarn">請先到「設定 → AI 翻譯服務」填金鑰。</p>';
     return;
   }
   box.innerHTML = `<p class="muted wait">${escH(AI_NAME[aiCfg.provider])} 正在講解${words.some(w => w.wrong.length) ? '答錯的字' : '這句'}…（約 5～20 秒）</p>`;
@@ -456,7 +445,7 @@ async function runExplain(force) {
 const jlBadge = (v) => { const m = String(v == null ? '' : v).match(/N?([1-5])/i); return m ? ` <span class="jlbadge jl${m[1]}">N${m[1]}</span>` : ''; };
 function renderExplain(e, model) {
   const h = [`<div class="exhead"><b>AI 講解</b><span class="muted">${escH(model || '')}</span>` +
-    '<button class="link" id="dExRedo" title="不要用之前存的講解，請 AI 重新講">↻ 重新講解</button><button class="link" id="dExClose" aria-label="關閉講解">✕</button></div>'];
+    '<button class="link" id="dExRedo" title="請 AI 重新講解">↻ 重新講解</button><button class="link" id="dExClose" aria-label="關閉講解">✕</button></div>'];
   if (e.words && e.words.length) {
     h.push('<ol class="exwords">' + e.words.map(w => `<li><div><b class="exw">${escH(w.word)}</b>` +
       `${w.kana && w.kana !== w.word ? `<span class="muted">（${escH(w.kana)}）</span>` : ''}　${escH(w.meaning)}</div>` +

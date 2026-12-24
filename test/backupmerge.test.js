@@ -92,3 +92,14 @@ test('plMeta：衝突時保留目前的', () => {
   assert.strictEqual(m.a.title, 'cur');
   assert.strictEqual(m.b.title, 'b');
 });
+
+test('外觀、字幕位置：目前的跟預設值一樣（舊版一開程式就會存）就用備份的，自己改過的留著', () => {
+  const def = { sub: 1, list: 1, color: '#ffffff' }, bak = { sub: 1.4, list: 1.2, color: '#ff0000' };
+  assert.deepStrictEqual(restoreValue('look', { ...def }, bak, NOW, def).value, bak);
+  assert.deepStrictEqual(restoreValue('look', { ...def, sub: 2 }, bak, NOW, def).value, { sub: 2, list: 1.2, color: '#ff0000' });
+  assert.deepStrictEqual(restoreValue('look', null, bak, NOW, def).value, bak);
+  assert.strictEqual(restoreValue('subPos', 'below', 'overlay', NOW, 'below').value, 'overlay');
+  assert.strictEqual(restoreValue('subPos', 'list', 'overlay', NOW, 'below').value, 'list');
+  assert.deepStrictEqual(restoreValue('subXY', null, { x: 30, y: 20 }, NOW).value, { x: 30, y: 20 });
+  assert.strictEqual(restoreValue('theme', 'dark', 'light', NOW).value, 'dark');   // 其他設定照舊：目前的優先
+});

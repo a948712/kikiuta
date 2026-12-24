@@ -525,8 +525,15 @@ body.zh-no-sub #nowLine .zhline, body.zh-no-list #lyrics li .zh { display: none;
 .vh { display: flex; align-items: baseline; gap: 10px; }
 .vh b { font-size: 18px; font-family: var(--font-ja); } .vr { color: var(--label-2); font-family: var(--font-ja); }
 .vdue { margin-left: auto; font-size: 12px; color: var(--label-2); } .vdue.now { color: var(--tint-text); font-weight: 600; }
-.vdel { min-height: 22px; padding: 0 7px; background: none; box-shadow: none; color: var(--label-2); border-radius: 50%; }
+.vdel, .vpen { min-height: 22px; padding: 0 7px; background: none; box-shadow: none; color: var(--label-2); border-radius: 50%; }
 .vdel:hover { background: var(--red-soft); color: var(--red-text); }
+.vpen { margin-right: -8px; } .vpen:hover { background: var(--fill-2); color: var(--label); }
+#vList li.editing { cursor: default; } #vList li.editing .vm, #vList li.editing .vpen { display: none; }
+.vedit { display: grid; gap: 6px; margin-top: 8px; }
+.vedit label { display: grid; grid-template-columns: 2.6em 1fr; align-items: baseline; font-size: 13px; color: var(--label-2); }
+#vList .vedit textarea { min-height: 0; padding: 5px 8px; font: inherit; line-height: 1.5; }
+.vedit .row { justify-content: flex-end; margin: 2px 0 0; }
+.verr { margin: 0; color: var(--red-text); font-size: 12.5px; } .verr:empty { display: none; }
 .vm { font-size: 13px; margin-top: 2px; } .vl { font-size: 12.5px; color: var(--label-2); margin-top: 2px; font-family: var(--font-ja); }
 #vCard {
   background: var(--bg-cell); border-radius: var(--r-xl); padding: 20px; margin: 6px 0 14px; text-align: center;

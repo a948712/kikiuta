@@ -237,6 +237,11 @@ function priceOf(model, d = new Date()) {
   const { until, next, offpeak, ...base } = p;
   return offpeak && !deepseekPeak(d) ? { ...base, in: offpeak.in, out: offpeak.out, now: '離峰' } : base;
 }
+// 「自動」模式的順序（跟桌面版 lib/ai.js 一樣）：不放 Opus，只有使用者自己選才用
+const AUTO_ORDER = {
+  claude: { full: ['claude-sonnet-5-5', 'claude-haiku-5-5'], quick: ['claude-haiku-5-5', 'claude-sonnet-5-5'] },
+  deepseek: { full: ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-chat'], quick: ['deepseek-flash', 'deepseek-chat'] },
+};
 const costOf = (model, inTok, outTok, d) => { const p = priceOf(model, d); return p ? (inTok * p.in + outTok * p.out) / 1e6 : null; };
 
 const keyHint = (k) => (k ? '…' + k.slice(-4) : '');
@@ -245,7 +250,8 @@ async function aiPublic(c) {
   const provider = PROVIDERS.includes(c.provider) ? c.provider : (PROVIDERS.find(p => keyOf(c, p)) || 'gemini');
   const models = { ...KNOWN_MODELS };
   if (c.geminiKey) { try { models.gemini = await geminiModels(c.geminiKey); } catch { /* 用內建清單 */ } }
-  const out = { provider, models, prices: {}, peak: deepseekPeak(), last: c.last || {} };
+  const auto = { claude: AUTO_ORDER.claude.full[0], deepseek: AUTO_ORDER.deepseek.full[0], gemini: models.gemini[0] || '' };
+  const out = { provider, models, prices: {}, peak: deepseekPeak(), last: c.last || {}, auto };
   for (const p of PROVIDERS) {
     out[p] = { has: !!keyOf(c, p), hint: keyHint(keyOf(c, p)), model: c[p + 'Model'] || 'auto' };
     for (const m of models[p]) out.prices[m] = priceOf(m);
@@ -305,10 +311,24 @@ function aiParse(text, n) {
   return out;
 }
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
-// 錯誤分類：busy＝伺服器忙/暫時錯誤（等一下或換模型），skip＝額度用完/沒有這個模型（換模型），其他＝直接停
 function aiError(msg, kind) { const e = new Error(msg); e.kind = kind; return e; }
+// 等太久沒回應、送到之後才斷線：對方可能已經算完、照樣收錢，不要重送或換模型，要不要再試由使用者決定（跟桌面版一樣）
+const slowError = (name) => aiError(`${name} 太久沒有回應，請稍後再試或換別的模型`, 'fatal');
+const cutError = (name) => aiError(`和 ${name} 的連線中斷了，請再試一次`, 'fatal');
+// fetch 失敗：馬上失敗是沒連上（可以再試一次），等了幾秒才斷是已經送到了
+const fetchError = (name, err, t0) => (err.name === 'TimeoutError' ? slowError(name)
+  : Date.now() - t0 > 3000 ? cutError(name) : aiError(`連不到 ${name}：${err.message}`, 'net'));
+// 讀回應；讀到一半斷線的話，成功的回應不能當成「沒有內容」，錯誤的回應看狀態碼就好
+async function readJson(name, r) {
+  try { return await r.json(); } catch (err) {
+    if (err.name === 'TimeoutError') throw slowError(name);
+    if (r.ok) throw cutError(name);
+    return {};
+  }
+}
 
-// 依序試每個模型；忙碌先等一下重試一次，還是不行就換下一個
+// 依序試每個模型。busy＝伺服器忙：等一下再試一次，還是不行就換下一個；net＝沒連上：只再試一次（換模型也是同一台伺服器）；
+// skip＝這個模型不能用（額度用完、沒有這個模型）：直接換下一個；其他＝停下來
 async function tryModels(list, run) {
   let lastErr;
   const tried = [];
@@ -317,7 +337,7 @@ async function tryModels(list, run) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try { return await run(model); } catch (err) {
         lastErr = err;
-        if (err.kind === 'busy' && attempt === 0) { await wait(2500); continue; }
+        if ((err.kind === 'busy' || err.kind === 'net') && attempt === 0) { await wait(2500); continue; }
         if (err.kind === 'busy' || err.kind === 'skip') break;
         throw err;
       }
@@ -332,8 +352,9 @@ async function tryModels(list, run) {
 // ---- Claude（直接呼叫 API；Worker 裡不用 SDK） ----
 async function claudeChat(c, system, user, opt = {}) {
   const pick = c.claudeModel || 'auto';
-  const list = pick === 'auto' ? KNOWN_MODELS.claude : [pick];
+  const list = pick === 'auto' ? AUTO_ORDER.claude[opt.quick ? 'quick' : 'full'] : [pick];
   return tryModels(list, async (model) => {
+    const t0 = Date.now();
     const params = {
       model, max_tokens: 16000,
       system,
@@ -348,8 +369,8 @@ async function claudeChat(c, system, user, opt = {}) {
         body: JSON.stringify(params),
         signal: AbortSignal.timeout(5 * 60 * 1000),
       });
-    } catch (err) { throw aiError('連不到 Claude：' + err.message, 'busy'); }
-    const j = await r.json().catch(() => ({}));
+    } catch (err) { throw fetchError('Claude', err, t0); }
+    const j = await readJson('Claude', r);
     if (!r.ok) {
       const msg = (j.error && j.error.message) || `HTTP ${r.status}`;
       if (r.status === 401) throw aiError('Claude 金鑰不正確', 'fatal');
@@ -368,9 +389,10 @@ async function claudeChat(c, system, user, opt = {}) {
 }
 
 // ---- Gemini（REST，有免費額度） ----
-// 等太久沒回應：對方可能已經在算、照樣收錢，不要重送或換模型（跟桌面版一樣）
-const slowError = (name) => aiError(`${name} 太久沒有回應，請稍後再試或換別的模型`, 'fatal');
 async function geminiCall(key, url, body, signal, ms = 5 * 60 * 1000) {
+  const t0 = Date.now();
+  // 沒有 body 是抓模型清單，不用錢：怎麼斷都當成沒連上，geminiModels 會改用內建的清單
+  const lost = (err, e) => (body ? e : aiError('連不到 Gemini：' + err.message, 'net'));
   let r;
   try {
     r = await fetch(url, {
@@ -381,15 +403,12 @@ async function geminiCall(key, url, body, signal, ms = 5 * 60 * 1000) {
     });
   } catch (err) {
     if (signal && signal.aborted) throw aiError('已取消', 'fatal');
-    if (body && err.name === 'TimeoutError') throw slowError('Gemini');
-    throw aiError('連不到 Gemini：' + err.message, 'busy');
+    throw lost(err, fetchError('Gemini', err, t0));
   }
   let j;
-  try { j = await r.json(); } catch (err) {
+  try { j = await readJson('Gemini', r); } catch (err) {
     if (signal && signal.aborted) throw aiError('已取消', 'fatal');
-    if (body && err.name === 'TimeoutError') throw slowError('Gemini');
-    if (r.ok) throw aiError('和 Gemini 的連線中斷了，請稍後再試', 'busy');
-    j = {};
+    throw lost(err, err);
   }
   if (!r.ok) {
     const msg = (j.error && j.error.message) || `HTTP ${r.status}`;
@@ -466,7 +485,7 @@ async function geminiChat(c, system, user, opt = {}) {
 // ---- DeepSeek（OpenAI 相容格式，很便宜） ----
 async function deepseekChat(c, system, user, opt = {}) {
   const pick = c.deepseekModel || 'auto';
-  const list = pick === 'auto' ? ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-chat'] : [pick];
+  const list = pick === 'auto' ? AUTO_ORDER.deepseek[opt.quick ? 'quick' : 'full'] : [pick];
   return tryModels(list, async (model) => {
     // DeepSeek 預設會先「深度思考」很久（整首歌要好幾分鐘），翻譯、查字典、文法解說都用不到，關掉
     const body = {
@@ -476,6 +495,7 @@ async function deepseekChat(c, system, user, opt = {}) {
     body.thinking = { type: 'disabled' };
     if (opt.json) body.response_format = { type: 'json_object' };
     const send = async (b) => {
+      const t0 = Date.now();
       try {
         return await fetch('https://api.deepseek.com/chat/completions', {
           method: 'POST',
@@ -483,17 +503,14 @@ async function deepseekChat(c, system, user, opt = {}) {
           body: JSON.stringify(b),
           signal: AbortSignal.timeout(3 * 60 * 1000),
         });
-      } catch (err) {
-        if (err.name === 'TimeoutError') throw aiError('DeepSeek 超過 3 分鐘沒有回應，請稍後再試', 'fatal');
-        throw aiError('連不到 DeepSeek：' + err.message, 'busy');
-      }
+      } catch (err) { throw fetchError('DeepSeek', err, t0); }
     };
     let r = await send(body);
-    let j = await r.json().catch(() => ({}));
+    let j = await readJson('DeepSeek', r);
     if (r.status === 400 && /thinking|response_format/i.test((j.error && j.error.message) || '')) {
       // 舊模型不認得這些選項：拿掉再送一次
       const { thinking, response_format, ...plain } = body;
-      r = await send(plain); j = await r.json().catch(() => ({}));
+      r = await send(plain); j = await readJson('DeepSeek', r);
     }
     if (!r.ok) {
       const msg = (j.error && j.error.message) || `HTTP ${r.status}`;

@@ -1,7 +1,7 @@
 /* Kikiuta 擴充功能的背景程式。
  * Edge／Chrome：Manifest V3 service worker（用 importScripts 載入其他檔）。
  * Firefox：背景頁，其他檔由 manifest 的 background.scripts 先載入。 */
-/* global Romaji, KikiutaAPI, KikiutaAI, KikiutaEngine, kuromoji */
+/* global Romaji, Furigana, KikiutaAPI, KikiutaAI, KikiutaEngine, kuromoji */
 'use strict';
 // Service worker 沒有 XMLHttpRequest，振假名字典（kuromoji）用它讀檔：用 fetch 補一個最小的
 if (typeof XMLHttpRequest === 'undefined') {
@@ -227,7 +227,7 @@ function tokenizer() {
   return tkPromise;
 }
 // 歌名 → 羅馬拼音（找不到歌詞時多用拼音找一輪）
-async function romaOf(text) { return Romaji.fromTokens((await tokenizer()).tokenize(String(text || ''))); }
+async function romaOf(text) { return Romaji.fromTokens(Furigana.tokenize(await tokenizer(), String(text || ''))); }
 async function writeOv(id, song) {
   const tk = await tokenizer();
   await B.storage.local.set({ ['ov:' + id]: KikiutaEngine.buildOv(song, tk, new Map()) });

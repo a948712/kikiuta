@@ -124,7 +124,9 @@
         if (pairOf[i] < 0 && pairOf[i - 1] < 0 && langOf(lines[i].text) === 'zh' && isForeign(lines[i - 1].text) && sameT(lines[i - 1], lines[i])) pairOf[i] = i - 1;
       }
     }
-    if (!useTail && !usePair && !tails.some(t => t && t.strong)) return out;
+    // 只有少數幾行用【】包起來的：中文要像句子才算翻譯，「夢を見ていた 【間奏】」「【合唱】」這種標記照原樣留著
+    const strong = (t) => !!t && t.strong && (langOf(t.tail) !== 'zh' || zhLike(t.tail));
+    if (!useTail && !usePair && !tails.some(strong)) return out;
 
     const zh = {};
     const addZh = (ja, z) => {
@@ -141,7 +143,7 @@
         return;
       }
       const t = tails[i];
-      if (t && ((useTail && t.kind === mainKind) || t.strong)) {
+      if (t && ((useTail && t.kind === mainKind) || strong(t))) {
         res.push({ time: l.time, text: t.head });
         addZh(t.head, t.tail);
         out.removed++;
@@ -154,6 +156,12 @@
     return out;
   }
 
-  const api = { langOf, jaRatio, splitTail, clean, isRomaji };
+  // 附的翻譯有沒有蓋到一半以上的日文行（整行英文沒有翻譯不算缺）。不到一半就不能當成整首的翻譯
+  function enough(texts, zh) {
+    const ja = [...new Set(texts.map(t => String(t || '').trim()))].filter(t => KANA.test(t));
+    return ja.filter(t => zh[t]).length * 2 >= ja.length;
+  }
+
+  const api = { langOf, jaRatio, splitTail, clean, isRomaji, zhLike, enough };
   if (typeof module !== 'undefined') module.exports = api; else root.LyricClean = api;
 })(this);

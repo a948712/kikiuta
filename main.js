@@ -16,6 +16,8 @@ const SRC = path.join(__dirname, 'src');
 const PORT = 47615, PORT_TRIES = 10;
 // 資料夾固定叫 jp-lyrics-player（舊名，保留相容性）
 app.setPath('userData', path.join(app.getPath('appData'), 'jp-lyrics-player'));
+// 全新安裝：沒有舊版的 localStorage 要搬。要在 Electron 開始動作之前看，它自己等一下就會建立這個資料夾
+const FRESH = !fs.existsSync(path.join(app.getPath('userData'), 'Local Storage'));
 
 const firstInstance = app.requestSingleInstanceLock();
 if (!firstInstance) {
@@ -220,13 +222,15 @@ if (!firstInstance) {
       if (!OK_HOSTS.has(host)) return cb({});
       cb({ requestHeaders: { ...d.requestHeaders, 'X-KK-Token': API_TOKEN } });
     });
+    if (FRESH && !dataSvc.isMigrated()) { try { dataSvc.markMigrated(); } catch (err) { console.error('[datastore] 不能寫入資料夾', err); } }
     dataSvc.dailyBackup();   // 每天第一次開：先備份學習資料（保留 7 天）
     let port;
     try { port = await startServer(); } catch (err) {
-      const range = dataSvc.isMigrated() ? `${PORT}～${PORT + PORT_TRIES - 1}` : `${PORT}`;
-      dialog.showErrorBox('Kikiuta 聴き歌', err && err.code === 'EADDRINUSE'
-        ? `程式需要的連接埠（${range}）都被占用了，可能另一個「聴き歌」（例如用 start.bat 開的舊版）還開著。請先關掉它再開一次。`
-        : '程式啟動失敗：' + (err && err.message || err));
+      const range = dataSvc.isMigrated() ? `${PORT}～${PORT + PORT_TRIES - 1}` : `${PORT}`, code = err && err.code;
+      dialog.showErrorBox('Kikiuta 聴き歌', code === 'EADDRINUSE'
+        ? `連接埠（${range}）被占用了，可能另一個「聴き歌」還開著。請先關掉它再開一次。`
+        : code === 'EACCES' ? `連接埠（${range}）被 Windows 保留了，通常是 Hyper-V、WSL 或 Docker 造成的。請重新開機；還是不行就先關掉那些程式。`
+          : '程式啟動失敗：' + (err && err.message || err));
       app.quit();
       return;
     }
@@ -267,7 +271,7 @@ if (!firstInstance) {
       if (r === 'ask') {
         const { response } = await dialog.showMessageBox(win, {
           type: 'question', buttons: ['儲存', '不儲存', '取消'], defaultId: 0, cancelId: 2, noLink: true,
-          title: 'Kikiuta 聴き歌', message: '這首的歌詞或時間改過還沒儲存，要存進歌曲清單嗎？',
+          title: 'Kikiuta 聴き歌', message: '這首的歌詞或時間改過，要存進歌曲清單嗎？',
         });
         if (response === 2) { closing = false; return; }
         r = await runInPage(`window.__kkBeforeClose(${response === 0 ? '"save"' : '"discard"'})`, 15000);
@@ -277,7 +281,7 @@ if (!firstInstance) {
         const { response } = await dialog.showMessageBox(win, {
           type: 'warning', buttons: ['仍要關閉', '取消'], defaultId: 1, cancelId: 1, noLink: true,
           title: 'Kikiuta 聴き歌', message: '有些資料還沒寫進檔案（可能是硬碟被鎖住或空間不足）。',
-          detail: '按「取消」會繼續重試；仍要關閉的話，最後的修改可能會不見。',
+          detail: '按「取消」會繼續重試；現在關閉，最後的修改可能會不見。',
         });
         if (response === 1) { closing = false; return; }
       }
@@ -296,7 +300,7 @@ if (!firstInstance) {
       const { response } = await dialog.showMessageBox(win, {
         type: 'error', buttons: ['重新載入', '關閉程式'], defaultId: 0, cancelId: 1, noLink: true,
         title: 'Kikiuta 聴き歌', message: `畫面的程式停止了（${d.reason}）。`,
-        detail: '已經存好的資料不受影響；當掉前最後幾秒的修改可能沒有存到。',
+        detail: '存好的資料不受影響，但最後幾秒的修改可能沒存到。',
       });
       if (win.isDestroyed()) return;
       if (response === 0) win.reload();

@@ -26,49 +26,145 @@
     return parts.map(p => (p.kanji ? { text: p.text, ruby: hit[g++] } : { text: p.text }));
   }
 
-  // 斷詞常把熟字訓讀成音讀的詞，在斷詞後依完整 token 修正，避免誤切複合詞（例如「大人数」「一人前」）
-  const FIXED = {
-    '一人': 'ひとり', '二人': 'ふたり', '大人': 'おとな', '今朝': 'けさ', '昨日': 'きのう',
-    '明後日': 'あさって', '一昨日': 'おととい', '今年': 'ことし', '眼鏡': 'めがね', '景色': 'けしき',
+  // 字典常唸錯的詞（熟字訓、數量詞的音便、歌詞的習慣讀法）：斷詞後整個詞（最多 3 段）完全一樣才改，
+  // 避免誤切複合詞（例如「大人数」「一人前」）。有「|」的照原本的分段各標各的，沒有的合成一個詞；「:」後面是原形
+  const FIXED = new Map(`
+    一人=ひとり 二人=ふたり 大人=おとな 今朝=けさ 昨日=きのう 明後日=あさって 一昨日=おととい 今年=ことし 眼鏡=めがね 景色=けしき
+    二日=ふつか 三日=みっか 四日=よっか 五日=いつか 六日=むいか 七日=なのか 八日=ようか 九日=ここのか 十日=とおか 二十日=はつか
+    二日間=ふつかかん 三日間=みっかかん 日中=にっ|ちゅう 二十歳=はたち 四人=よ|にん 四年=よ|ねん 四時=よ|じ 七時=しち|じ 九時=く|じ
+    一歩=いっ|ぽ 一回=いっ|かい 一本=いっ|ぽん 一匹=いっ|ぴき 一杯=いっ|ぱい 一個=いっ|こ 一曲=いっ|きょく 一通=いっ|つう
+    一分=いっ|ぷん 一発=いっ|ぱつ 一週間=いっ|しゅうかん 何百=なん|びゃく 何千=なん|ぜん 三百=さん|びゃく 三千=さん|ぜん
+    一晩=ひと|ばん 一晩中=ひと|ばん|じゅう 一日中=いち|にち|じゅう 一粒=ひと|つぶ 一雫=ひと|しずく 一目=ひとめ
+    一切れ=ひと|きれ 一握り=ひと|にぎり 一通り=ひと|とおり 一途=いちず 一番星=いちばん|ぼし 四つ葉=よつば
+    身体中=からだ|じゅう 体中=からだ|じゅう 部屋中=へや|じゅう 街中=まち|じゅう 国中=くにじゅう 瞬く間=またたく|ま
+    貴女=あなた 大勢=おおぜい 台詞=せりふ 正義=せいぎ 所為=せい 其処=そこ 道標=みちしるべ 何時でも=いつでも 何時だって=いつだって
+    百合=ゆり 蒲公英=たんぽぽ 十六夜=いざよい 黄昏時=たそがれ|どき 茜空=あかね|ぞら 粉雪=こなゆき 白雪=しらゆき 極夜=きょくや 露=つゆ
+    春風=はるかぜ 夏風=なつ|かぜ 冬風=ふゆ|かぜ 夜風=よ|かぜ 西風=にしかぜ 雨音=あま|おと 風音=かざ|おと 大海原=おお|うなばら
+    紅色=べにいろ 薄紅=うすべに 薄紅色=うす|べにいろ 夜更かし=よふかし 彷徨い=さまよい:彷徨う 揺蕩=たゆた:揺蕩う
+    千切=ちぎ:千切る 千切る=ちぎる:千切る 千切っ=ちぎっ:千切る 千切ら=ちぎら:千切る 千切れ=ちぎれ:千切れる 千切れる=ちぎれる:千切れる
+    愛おしい=いとおしい:愛おしい 愛おしく=いとおしく:愛おしい 愛おしき=いとおしき:愛おしい 愛おしかっ=いとおしかっ:愛おしい 愛おしむ=いとおしむ:愛おしむ
+  `.trim().split(/\s+/).map(x => x.split('=')));
+
+  // 要看前後文才知道怎麼唸的字。回傳平假名（跟上面一樣可以附「:原形」）；'' ＝ 照字典
+  const surf = (t) => (t && t.surface_form) || '';
+  const base = (t) => (t && t.basic_form) || '';
+  const isIn = (...words) => { const set = new Set(words); return (w) => set.has(w); };
+  const SAY = isIn('言う', '言える', '云う', 'いう', '呼ぶ', '読む', '書く', '申す');
+  const LOOK = isIn('見る', '観る', 'みる', '見える', '眺める', '聞く', '聞こえる');
+  const SIDE = isIn(...'右左上下内外表裏東西南北前後逆敵', '反対', '向こう', '左右', '両方', '片方');   // 右の側、反対の側＝がわ
+  const MONO = isIn('人気', '卑怯', '邪魔', '小心', '半端', '馬鹿', '乱暴', '正直', '調子', '厄介', '不届き');   // ～者＝もの
+  const OPENS = isIn('ドア', '窓', '戸', '穴', '幕', '店', '口', '目', '鍵', '蓋');   // ～が開く＝あく
+  const RULES = {
+    // なんて、なんでも、なんだろう、なんの、なんなの、なんです、なんと言えば；なにを、なにが、なにも、なにか、なにに、なにと戦う 照字典
+    何: ({ t, next, next2 }) => {
+      if (toHira(t.reading) !== 'なに' || !next || !/^助(詞|動詞)$/.test(next.pos)) return '';
+      const n = toHira(surf(next));
+      return (n === 'と' ? SAY(base(next2)) : /^(て|で|だ|の|な|という|といった)/.test(n)) ? 'なん' : '';
+    },
+    傍: ({ prev, next, next2 }) => (surf(next) === 'から' && surf(prev) !== 'の' && LOOK(base(next2)) ? 'はた' : 'そば'),   // 傍から見れば
+    // 側にいて、君の側で、ずっと側に、今側に（そば）；向こう側、見る側、右の側（がわ）
+    側: ({ prev, prev2, next }) => {
+      if (next && !/^(助詞|助動詞|記号)$/.test(next.pos)) return '';
+      if (!prev || /^(副詞|感動詞|接続詞|連体詞|記号|フィラー)$/.test(prev.pos) || prev.pos_detail_1 === '副詞可能') return 'そば';
+      return prev.pos === '助詞' && !(surf(prev) === 'の' && SIDE(surf(prev2))) ? 'そば' : '';
+    },
+    // 二人の間、眠っている間（あいだ）；瞬く間、間に合う（ま）
+    間: ({ prev, prev2 }) => ((surf(prev) === 'の' && !/^(つか|束|いつ)$/.test(surf(prev2))) || /^(いる|てる|でる|おる|ある)$/.test(base(prev)) ? 'あいだ' : ''),
+    身体: ({ next }) => (next && next.pos === '名詞' ? '' : 'からだ'),   // 身体検査
+    他: ({ next }) => (next && next.pos === '名詞' ? '' : 'ほか'),
+    罰: ({ next, next2 }) => (next && /^(が|も|は)$/.test(surf(next)) && /^[当あ]た/.test(surf(next2)) ? 'ばち' : 'ばつ'),   // 罰が当たる
+    日: ({ t, prev, next }) => (toHira(t.reading) === 'にち' && t.pos_detail_1 !== '接尾' && (!prev || prev.pos !== '名詞') && (!next || next.pos !== '名詞') ? 'ひ' : ''),   // 日の光
+    愛: ({ next }) => (/^おし/.test(surf(next)) ? 'いと:愛おしい' : ''),   // 愛おしさ
+    彷徨: ({ next }) => (/^[うっいわえお]/.test(surf(next)) ? 'さまよ:彷徨う' : ''),
+    碧: ({ next }) => (/^[いくき]/.test(surf(next)) ? 'あお:碧い' : ''),
+    朱: ({ next }) => (/^[いくき]/.test(surf(next)) ? 'あか:朱い' : ''),
+    // 詞尾：虹色、夢色（いろ）、波音（おと）、嫌われ者、人気者（もの）；三色（さんしょく）照字典
+    色: ({ t, prev }) => (t.pos_detail_1 === '接尾' && prev && prev.pos_detail_1 !== '数' ? 'いろ' : ''),
+    音: ({ t, prev }) => (t.pos_detail_1 === '接尾' && prev && prev.pos_detail_1 !== '数' ? 'おと' : ''),
+    者: ({ t, prev }) => (t.pos_detail_1 === '接尾' && prev && (prev.pos === '動詞' || MONO(surf(prev))) ? 'もの' : ''),
   };
+  function byContext(toks, i) {
+    const t = toks[i], s = surf(t);
+    const c = { t, prev: toks[i - 1], prev2: toks[i - 2], next: toks[i + 1], next2: toks[i + 2] };
+    if (Object.hasOwn(RULES, s)) return RULES[s](c);
+    // ドアが開いた（あいた）、お腹が空いた（すいた）
+    if (t.pos === '動詞' && surf(c.prev) === 'が') {
+      if (base(t) === '開く' && OPENS(surf(c.prev2))) return toHira(t.reading).replace(/^ひら/, 'あ');
+      if (base(t) === '空く' && /(腹|おなか)$/.test(surf(c.prev2))) return toHira(t.reading).replace(/^あ/, 'す');
+    }
+    return '';
+  }
+
+  // 斷詞結果 → 讀音修正過的斷詞結果（tokenize 已經做好；修正過的再修一次結果一樣）
+  // 前面是數字就不套用修正表：「二十一人」唸「にじゅういちにん」，不是「ひとり」
+  function fixTokens(toks) {
+    const out = [];
+    const say = (t, r) => {
+      if (!r) return t;
+      const [reading, basic] = r.split(':');
+      const o = { ...t, reading: toKata(reading), pronunciation: undefined };
+      return basic ? { ...o, basic_form: basic, pos: basic.endsWith('い') ? '形容詞' : '動詞', pos_detail_1: '自立', conjugated_form: '*' } : o;
+    };
+    for (let i = 0; i < toks.length; i++) {
+      let n = i > 0 && toks[i - 1].pos_detail_1 === '数' ? 0 : Math.min(3, toks.length - i), text = '';
+      for (; n > 0; n--) { text = toks.slice(i, i + n).map(surf).join(''); if (FIXED.has(text)) break; }
+      if (!n) { out.push(say(toks[i], byContext(toks, i))); continue; }
+      const r = FIXED.get(text), parts = r.split('|'), t = toks[i];
+      if (n > 1 && parts.length === n) parts.forEach((x, k) => out.push(say(toks[i + k], x)));
+      else if (n > 1) out.push(say({ ...t, surface_form: text, basic_form: text, pos: '名詞', pos_detail_1: '一般', conjugated_form: '*' }, parts.join('')));
+      else out.push(say(t.pos_detail_1 === '固有名詞' ? { ...t, pos_detail_1: '一般' } : t, parts.join('')));   // 正義（人名 まさよし）→ せいぎ
+      i += n - 1;
+    }
+    return out;
+  }
 
   // 整行 → 片段陣列；tokenizer 可以是 kuromoji tokenizer 或已分好詞的 token 陣列
   function annotate(tokenizer, text) {
     text = text || '';
     if (!text) return [];
-    const rawTokens = Array.isArray(tokenizer) ? tokenizer : tokenizer.tokenize(text);
     const out = [];
     const push = (seg) => {
       const prev = out[out.length - 1];
       if (!seg.ruby && prev && !prev.ruby) prev.text += seg.text; else out.push(seg);
     };
-
-    for (let i = 0; i < rawTokens.length; i++) {
-      // 嘗試合併相鄰 2~3 個剛好構成 FIXED 熟字訓的 token（例如「一」+「昨日」）
-      // 前面是數字就不合併：「二十一人」唸「にじゅういちにん」，不是「ひとり」
-      let matched = null, skip = 0;
-      const afterNum = i > 0 && rawTokens[i - 1].pos_detail_1 === '数';
-      for (let len = 3; len >= 2 && !afterNum; len--) {
-        if (i + len > rawTokens.length) continue;
-        const combined = rawTokens.slice(i, i + len).map(t => t.surface_form).join('');
-        if (FIXED[combined]) { matched = { surface: combined, reading: FIXED[combined] }; skip = len - 1; break; }
-      }
-      if (matched) {
-        for (const seg of align(matched.surface, matched.reading)) push(seg);
-        i += skip;
-        continue;
-      }
-      const t = rawTokens[i];
-      const fixed = FIXED[t.surface_form];
-      const reading = fixed || (t.reading && t.reading !== '*' ? t.reading : null);
-      for (const seg of align(t.surface_form, reading)) push(seg);
+    for (const t of fixTokens(Array.isArray(tokenizer) ? tokenizer : tokenizer.tokenize(text))) {
+      for (const seg of align(t.surface_form, t.reading && t.reading !== '*' ? t.reading : null)) push(seg);
     }
     return out;
+  }
+
+  // 一個詞裡有使用者改過讀音的段（抱く 改的是「抱」）：用改過的讀音接起來；沒改過回傳 ''
+  function withFixes(surface, reading, fixes) {
+    if (!reading || reading === '*') return '';
+    const segs = align(surface, reading), hit = (s) => s.ruby && Object.hasOwn(fixes, s.text) && fixes[s.text];
+    return segs.some(hit) ? segs.map(s => hit(s) || s.ruby || s.text).join('') : '';
+  }
+
+  // 兩個寫法的讀音是不是同一個詞的：辛い／つらい 和 辛かっ／つらかっ 比漢字那一段（つら）
+  function sameWord(a, ra, b, rb) {
+    if (a === b) return toHira(ra) === toHira(rb);
+    const x = align(a, ra).filter(s => s.ruby), y = align(b, rb).filter(s => s.ruby), n = Math.min(x.length, y.length);
+    return n > 0 && x.slice(0, n).every((s, k) => s.text === y[k].text && s.ruby === y[k].ruby);
+  }
+  // 同一個寫法有好幾種讀音（辛い＝つらい／からい，空＝そら／から）：照歌詞裡的讀音挑字典的哪一筆。
+  // data＝Jisho 的結果，word＝查的原形，cands＝[{ s: 寫法, r: 讀音 }]（前面的優先）。都對不上就是第一筆。
+  // 回傳 { i: 第幾筆, reading: 那一筆的讀音（字典沒有這個寫法就是 ''） }
+  function pickEntry(data, word, cands) {
+    const pairs = [];
+    (Array.isArray(data) ? data : []).forEach((e, i) => ((e && e.japanese) || []).forEach((j) => {
+      if (j && j.word === word && j.reading) pairs.push({ i, reading: j.reading });
+    }));
+    for (const c of cands || []) {
+      const hit = c && c.s && c.r && pairs.find(p => sameWord(word, p.reading, c.s, c.r));
+      if (hit) return hit;
+    }
+    return pairs.find(p => p.i === 0) || { i: 0, reading: '' };
   }
 
   // kuromoji 遇到連續的表情符號（🎵🎵夢を…）會吃掉後面的字，位置也少算一格（它把一個表情符號當 1 個字，
   // JS 字串算 2 個）：先把這些字切出來自己當一個詞，其他部分再交給它斷，最後重算位置。
   // 斷詞出錯（例如奇怪的控制字元）時那一段原樣當一個詞，歌詞才不會整行變空白。
+  // 讀音在這裡就修正好：振假名、查字典、羅馬拼音、熟悉度用的都是同一份。
   function tokenize(tk, text) {
     const out = [];
     let at = 1;
@@ -81,9 +177,9 @@
       try { toks = tk.tokenize(part); } catch { /* 下面原樣當一個詞 */ }
       if (toks && toks.length) toks.forEach(add); else plain(part, '記号');
     }
-    return out;
+    return fixTokens(out);
   }
 
-  const api = { align, annotate, tokenize, toHira, toKata };
+  const api = { align, annotate, tokenize, fixTokens, withFixes, pickEntry, toHira, toKata };
   if (typeof module !== 'undefined') module.exports = api; else root.Furigana = api;
 })(this);
