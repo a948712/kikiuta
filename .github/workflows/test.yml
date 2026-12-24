@@ -11,6 +11,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.12'
+      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund   # 桌面版 Claude 的測試要用 @anthropic-ai/sdk（不裝 Electron）
       - run: npm ci --prefix web --ignore-scripts --no-audit --no-fund
       - run: npm test   # 斷詞的測試要用 web/ 裡的 kuromoji
       - run: npm run check
