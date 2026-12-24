@@ -197,6 +197,24 @@ const steps = {
     await x.c.close();
   },
 
+  async '影片上的字幕：唱的時候寬度不變，拖過位置也不會提早折行或超出影片'(b, errs) {
+    const lrc = '[00:01.00]消えない悲しみも綻びもあなたといれば\n[00:09.00]終わり';
+    for (const subXY of [null, '{"x":52,"y":85}', '{"x":80,"y":85}']) {
+      const { c, p } = await open(b, errs, { subPos: '"overlay"', progOn: 'true', ...(subXY ? { subXY } : {}), library: JSON.stringify({ ppppppppppp: song(lrc) }) }, {}, { ctx: { viewport: { width: 1913, height: 1000 } } });
+      await p.selectOption('#library', 'ppppppppppp'); await p.waitForSelector('#lyrics ruby', { timeout: 20000 });
+      await p.evaluate(() => { window.__yt._set(1); window.__yt.t = 1.05; }); await p.waitForSelector('#nowLine ruby'); await p.waitForTimeout(300);
+      const r = await p.evaluate(async () => {
+        const m = await import('/app.js'), nl = document.querySelector('#nowLine'), out = new Set(), seen = new Set();
+        window.__yt._set(2);
+        for (let t = 1; t < 9; t += 0.05) { m.paintProgress(0, t); out.add(nl.offsetWidth + 'x' + nl.offsetHeight); const k = nl.querySelector('.k-now'); if (k) seen.add(k.textContent); }
+        const a = nl.getBoundingClientRect(), w = document.querySelector('#playerWrap').getBoundingClientRect();
+        return { sizes: [...out], seen: seen.size, h: nl.offsetHeight / parseFloat(getComputedStyle(nl).fontSize), inside: a.left >= w.left && a.right <= w.right };
+      });
+      must(r.sizes.length === 1 && r.seen > 10 && r.h < 3 && r.inside, [subXY, r]);
+      await c.close();
+    }
+  },
+
   async '歌曲清單照畫面上的歌名排序，跟歌單頁一樣'(b, errs) {
     const lib = {};
     [['紅蓮華', 'LiSA', '【MV】LiSA 紅蓮華'], ['夜に駆ける', 'YOASOBI', 'YOASOBI「夜に駆ける」'], ['Lemon', '米津玄師', '米津玄師 MV「Lemon」'], ['アイドル', 'YOASOBI', 'YOASOBI「アイドル」'], ['', '', 'Bling 影片標題']]

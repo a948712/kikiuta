@@ -65,10 +65,10 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
       const r = document.querySelector('#nowLine ruby'); const m = () => r.getBoundingClientRect().width;
       const on = r.classList.contains('k-now'); r.classList.remove('k-now'); const w0 = m();
       r.classList.add('k-now'); r.style.setProperty('--kp', '.5'); const w1 = m();
-      const bar = getComputedStyle(r.querySelector('.kb'), '::after').width;
+      const bar = getComputedStyle(r.querySelector('.kb')).backgroundImage;
       r.classList.toggle('k-now', on); return { w0, w1, bar };
     });
-    if (Math.abs(wide.w1 - wide.w0) > 0.5 || wide.bar === 'auto') throw new Error('振假名的字變寬或沒有小線 ' + JSON.stringify(wide));
+    if (Math.abs(wide.w1 - wide.w0) > 0.5 || !wide.bar.includes('gradient')) throw new Error('振假名的字變寬或沒有小線 ' + JSON.stringify(wide));
     // 這行畫好之後字幕又多了一行（真的程式裡是中文翻譯 .zhline 下一格才加上）：重新整理後，已經包過的字還是要跟著亮
     await p.evaluate(() => { const z = document.createElement('div'); z.className = 'roline'; z.textContent = 'yume wo'; document.querySelector('#nowLine').appendChild(z); });
     await p.evaluate(() => { window.__yt.t = 4.4; });

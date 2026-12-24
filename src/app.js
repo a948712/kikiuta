@@ -1236,6 +1236,21 @@ export function setSubXY(xy, save = true) {
     nl.classList.remove('moved');
   }
   if (save) store.set('subXY', xy);   // 拖曳中只改畫面，放開時才存
+  keepSubInside();
+}
+// 拖到旁邊的字幕遇到長歌詞：往影片裡面推回來，不要被切掉（只改畫面，存的位置不變）
+function keepSubInside() {
+  const nl = $('#nowLine'), wrap = $('#playerWrap');
+  let dx = 0;
+  if (nl.parentElement === wrap && nl.classList.contains('moved')) {
+    const W = wrap.clientWidth, half = nl.offsetWidth / 2, x = parseFloat(nl.style.left) / 100 * W;
+    dx = Math.min(Math.max(x, half + 4), W - half - 4) - x;
+  }
+  nl.style.setProperty('--dx', dx.toFixed(1) + 'px');
+}
+if (typeof ResizeObserver !== 'undefined') {
+  const ro = new ResizeObserver(keepSubInside);
+  ro.observe($('#nowLine')); ro.observe($('#playerWrap'));
 }
 setSubXY(store.get('subXY', null), false);
 $('#subReset').onclick = () => setSubXY(null);

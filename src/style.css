@@ -470,7 +470,9 @@ body.sub-overlay #nowLine {
   font-size: calc(clamp(16px, 3.4cqw, 44px) * var(--sub, 1)); text-shadow: 0 2px 4px #000;
   cursor: move; user-select: none; touch-action: none;
 }
-body.sub-overlay #nowLine.moved { right: auto; bottom: auto; transform: translate(-50%, -50%); max-width: 94%; }
+/* 寬度要用 max-content：fit-content 只會用到 left 右邊剩下的空間（大約一半），長的歌詞會被提早折行。
+   --dx 是 app.js 算的：長歌詞會超出影片邊邊時，往裡面推回來 */
+body.sub-overlay #nowLine.moved { right: auto; bottom: auto; width: max-content; max-width: 94%; transform: translate(calc(-50% + var(--dx, 0px)), -50%); }
 body.sub-overlay #nowLine.dragging { outline: 2px dashed var(--tint); }
 body.sub-overlay #nowLine:hover { outline: 1px dashed rgba(255, 255, 255, .45); }
 body.sub-overlay #nowLine:empty { display: none; }
@@ -864,13 +866,19 @@ body.prog-on #nowLine .k-done rt, body.prog-on #nowLine .k-now rt { color: #b8ad
 body.prog-on #lyrics li.current .k-done { color: var(--tint-text); transition: color .12s; }
 body.prog-on #lyrics li.current .k-done rt, body.prog-on #lyrics li.current .k-now rt { color: var(--tint-text); }
 body.prog-on #lyrics li.current .k-now { color: var(--tint-text); text-shadow: 0 0 .4em var(--tint-soft); }
-/* 正在唱的字底下的小線：用 ::after 畫在等級顏色底線的下面，不用 background（那會蓋掉等級顏色和熟悉度底色） */
-body.prog-on #nowLine .k-now:not(ruby), body.prog-on #lyrics li.current .k-now:not(ruby), body.prog-on ruby.k-now > .kb { position: relative; }
-body.prog-on #nowLine .k-now:not(ruby)::after, body.prog-on #lyrics li.current .k-now:not(ruby)::after,
-body.prog-on #nowLine ruby.k-now > .kb::after, body.prog-on #lyrics li.current ruby.k-now > .kb::after {
-  content: ''; position: absolute; left: 0; bottom: -5px; height: 3px; width: calc(var(--kp, 0) * 100%);
-  border-radius: 2px; pointer-events: none; background: #b8adff;
+/* 正在唱的字底下的小線：畫在字自己的背景最下面（.jl 的等級底線在外層，不會被蓋掉）。
+   不能用 ::after：字後面多一個元素，Chrome 就不讓下一個漢字的振假名超出去，字距變寬、句尾被擠到下一行。
+   padding-bottom 一直都在，行內元素的上下 padding 不影響排版 */
+body.prog-on :is(#nowLine, #lyrics li.current) :is(.kc, .kb) { padding-bottom: 5px; }
+body.prog-on :is(#nowLine, #lyrics li.current) :is(.kc.k-now, ruby.k-now > .kb) {
+  background: linear-gradient(var(--kline, #b8adff) 0 0) no-repeat left bottom / calc(var(--kp, 0) * 100%) 3px;
 }
-body.prog-on #lyrics li.current .k-now:not(ruby)::after, body.prog-on #lyrics li.current ruby.k-now > .kb::after { background: var(--tint); }
+body.prog-on #lyrics li.current { --kline: var(--tint); }
+/* 只顯示讀音的假名（.kana）自己就帶等級底線，背景不能蓋；那個模式沒有振假名，用 ::after 不影響字距 */
+body.prog-on :is(#nowLine, #lyrics li.current) .kana.k-now { position: relative; }
+body.prog-on :is(#nowLine, #lyrics li.current) .kana.k-now::after {
+  content: ''; position: absolute; left: 0; bottom: -5px; height: 3px; width: calc(var(--kp, 0) * 100%);
+  border-radius: 2px; pointer-events: none; background: var(--kline, #b8adff);
+}
 /* 自己改過的讀音維持橘色 */
 body.prog-on #nowLine ruby.furi-fixed rt, body.prog-on #lyrics li.current ruby.furi-fixed rt { color: var(--orange-text); }
