@@ -12,7 +12,8 @@ import { createDataStore } from './datastore.ts';
 import { createDictPack } from './dictpack.ts';
 import { createNetCache } from './netcache.ts';
 
-const SRC = path.join(__dirname, 'app')   // scripts/build.js 建出來的畫面;
+const SRC = path.join(__dirname, 'app');   // scripts/build.js 建出來的畫面
+declare const __KM_VERSION__: string;       // kuromoji 的版本，建置時填入
 // 固定先用 47615：舊版的學習資料在這個網址的 localStorage 裡，第一次開新版時要從這裡搬到檔案。
 // 搬完之後資料就跟連接埠無關，47615 被別的程式占用時可以改用後面幾個。
 const PORT = 47615, PORT_TRIES = 10;
@@ -41,7 +42,7 @@ if (!firstInstance) {
 
   const KUROMOJI = path.join(__dirname, 'kuromoji');
 
-  // 整理好的字典（lib/dictpack.js）；DICT 只是 serveFile 用的代號
+  // 整理好的字典（dictpack.ts）；DICT 只是 serveFile 用的代號
   const DICT = 'dict:', dictPack = createDictPack({
     getUserDataDir: () => app.getPath('userData'), kuromojiDir: KUROMOJI, version: __KM_VERSION__,
   });
@@ -235,7 +236,7 @@ if (!firstInstance) {
     for (const ses of [session.defaultSession, session.fromPartition('persist:youtube')]) guardSession(ses);
     // 本機 API 的通行碼只加在主視窗自己的請求上（同步 XHR、keepalive fetch 也會經過這裡）；
     // 其他程式、瀏覽器分頁不經過這個 session，拿不到通行碼。
-    // 一個 session 只能有一個 onBeforeSendHeaders，登入視窗改成用自己的暫時 session（見 lib/yt-auth.js），不會互相蓋掉。
+    // 一個 session 只能有一個 onBeforeSendHeaders，登入視窗改成用自己的暫時 session（見 yt-auth.ts），不會互相蓋掉。
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['http://127.0.0.1:*/*', 'http://localhost:*/*'] }, (d, cb) => {
       const id = mainWin && !mainWin.isDestroyed() ? mainWin.webContents.id : mainWcId;
       if (id < 0 || d.webContentsId !== id) return cb({});

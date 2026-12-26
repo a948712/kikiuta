@@ -1,26 +1,14 @@
-/* Kikiuta 擴充功能的背景程式。
- * Edge／Chrome：Manifest V3 service worker（用 importScripts 載入其他檔）。
- * Firefox：背景頁，其他檔由 manifest 的 background.scripts 先載入。 */
-/* global Romaji, Furigana, KikiutaAPI, KikiutaAI, KikiutaEngine, kuromoji */
-'use strict';
-// Service worker 沒有 XMLHttpRequest，振假名字典（kuromoji）用它讀檔：用 fetch 補一個最小的
-if (typeof XMLHttpRequest === 'undefined') {
-  self.XMLHttpRequest = class KikiutaXhr {
-    open(_m, url) { this.url = url; }
-    send() {
-      fetch(this.url).then(async (r) => {
-        this.status = r.status; this.statusText = r.statusText;
-        this.response = await r.arrayBuffer();
-        if (this.onload) this.onload.call(this);
-      }).catch((err) => { if (this.onerror) this.onerror(err); });
-    }
-  };
-}
-if (typeof importScripts === 'function' && typeof KikiutaAPI === 'undefined') {
-  importScripts('lib/lrc.js', 'lib/lyricclean.js', 'lib/zhtw.js', 'lib/furigana.js', 'lib/romaji.js', 'lib/jlpt.js', 'lib/kuromoji/build/kuromoji.js',
-    'lib/lrclib.js', 'lib/ytparse.js', 'lib/ai.js', 'api.js', 'engine.js');
-}
-const B = typeof browser !== 'undefined' ? browser : chrome;
+// Kikiuta 擴充功能的背景程式（Edge／Chrome 是 service worker，Firefox 是背景頁）：所有連網、AI、找歌詞、振假名都在這裡
+import { claudeFetch } from '../ai/claude-fetch.ts';
+import { PROVIDERS, isProvider } from '../ai/models.ts';
+import { describeAi, runAi } from '../ai/service.ts';
+import * as Furigana from '../core/furigana.ts';
+import * as Romaji from '../core/romaji.ts';
+import * as ZhTw from '../core/zhtw.ts';
+import * as Api from './api.ts';
+import { B, DEF_CFG, OV_VER } from './config.ts';
+import * as Engine from './engine.ts';
+import { loadTokenizer } from './tokenizer.ts';
 
 // ---- 按工具列圖示打開側邊欄 ----
 if (B.sidePanel && B.sidePanel.setPanelBehavior) {
@@ -80,10 +68,10 @@ B.runtime.onMessage.addListener((msg, sender, reply) => {
     'eng:apply': () => applyFound(String(msg.id || ''), msg.index | 0),
     'eng:zh': () => ensureZh(String(msg.id || ''), !!msg.forceAi),
     'eng:offset': () => setOffset(String(msg.id || ''), +msg.delta || 0, msg.abs),
-    'api:find': () => KikiutaAPI.findLyrics(msg.args || {}, { songFn: msg.aiSong ? aiSongFor : null, roma: romaOf }),
+    'api:find': () => Api.findLyrics(msg.args || {}, { songFn: msg.aiSong ? aiSongFor : null, roma: romaOf }),
     'api:ai': () => ai(String(msg.path || ''), msg.body || {}),
-    'api:lookup': () => KikiutaAPI.lookup(msg.word || {}, msg.zh !== false),
-    'api:zhLines': () => KikiutaAPI.zhLines((msg.lines || []).map(String).slice(0, 400)),
+    'api:lookup': () => Api.lookup(msg.word || {}, msg.zh !== false),
+    'api:zhLines': () => Api.zhLines((msg.lines || []).map(String).slice(0, 400)),
   }[msg.type];
   if (!run) return;
   Promise.resolve().then(run).then(
@@ -93,11 +81,10 @@ B.runtime.onMessage.addListener((msg, sender, reply) => {
   return true;   // 非同步回覆
 });
 
-// ---- AI（Gemini／DeepSeek／Claude）：金鑰存在背景程式自己的 IndexedDB（'aiCfg'），每次請求時交給 ai.js（沿用網頁版） ----
+// ---- AI（Gemini／DeepSeek／Claude）：金鑰存在背景程式自己的 IndexedDB（'aiCfg'），每次請求時交給 src/ai（跟電腦版、手機版同一份） ----
 // 不放 storage.local：影片頁上的 content.js 也能讀 storage.local（存取權限只能整個開或整個關），放那裡金鑰等於攤在 YouTube 網頁旁邊。
 // content.js 和面板只看 storage.local 的 'aiOn'（能不能用 AI）；要改設定或用 AI 都要透過背景程式。
-const PROVIDERS = ['gemini', 'deepseek', 'claude'];
-let aiDb = null;
+let aiDb: Promise<IDBDatabase> | null = null;
 function secretDb() {
   if (!aiDb) {
     aiDb = new Promise((res, rej) => {
@@ -110,7 +97,7 @@ function secretDb() {
   }
   return aiDb;
 }
-async function secretGet(k) {
+async function secretGet(k): Promise<any> {
   const db = await secretDb();
   return new Promise((res, rej) => {
     const r = db.transaction('kv').objectStore('kv').get(k);
@@ -119,7 +106,7 @@ async function secretGet(k) {
 }
 async function secretSet(k, v) {
   const db = await secretDb();
-  return new Promise((res, rej) => {
+  return new Promise<void>((res, rej) => {
     const t = db.transaction('kv', 'readwrite');
     t.objectStore('kv').put(v, k);
     t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
@@ -141,7 +128,7 @@ function migrateAi() {
 migrateAi();
 const loadAi = async () => { await migrateAi(); return (await secretGet('aiCfg')) || {}; };
 async function saveAi(c) {
-  const provider = PROVIDERS.includes(c.provider) ? c.provider : (PROVIDERS.find(p => c[p + 'Key']) || 'gemini');
+  const provider = isProvider(c.provider) ? c.provider : (PROVIDERS.find(p => c[p + 'Key']) || 'gemini');
   await secretSet('aiCfg', c);
   await B.storage.local.set({ aiOn: !!c[provider + 'Key'] });
 }
@@ -149,7 +136,7 @@ async function ai(path, body) {
   if (!/^\/ai\/(config|translate|dict|grammar|title)$/.test(path)) throw new Error('bad path');
   const cfg = await loadAi();
   if (path === '/ai/config' && Object.keys(body).length) {
-    if (PROVIDERS.includes(body.provider)) cfg.provider = body.provider;
+    if (isProvider(body.provider)) cfg.provider = body.provider;
     for (const pv of PROVIDERS) {
       const k = body[pv + 'Key'];
       if (typeof k === 'string') { if (k.trim()) cfg[pv + 'Key'] = k.trim(); else delete cfg[pv + 'Key']; }
@@ -158,7 +145,9 @@ async function ai(path, body) {
     }
     await saveAi(cfg);
   }
-  const r = await KikiutaAI.aiRoute(path, { ...body, _cfg: cfg });
+  const job = { config: cfg, claude: claudeFetch };
+  if (path === '/ai/config') return describeAi(job);
+  const r: any = await runAi(path, body, job);
   if (r && r._last) { const c = await loadAi(); c.last = { ...(c.last || {}), ...r._last }; await saveAi(c); delete r._last; }
   if (path === '/ai/dict' || path === '/ai/grammar') return ZhTw.answer(r);   // 中文說明偶爾會夾簡體
   return r;
@@ -190,7 +179,7 @@ async function songIndex() {
   if (saved && typeof saved === 'object') return (songIdx = saved);
   const all = await B.storage.local.get(null);
   const idx = {};
-  for (const [k, v] of Object.entries(all)) if (k.startsWith('song:')) idx[k.slice(5)] = (v && v.saved) || 0;
+  for (const [k, v] of Object.entries<any>(all)) if (k.startsWith('song:')) idx[k.slice(5)] = (v && v.saved) || 0;
   return (songIdx = idx);
 }
 B.storage.onChanged.addListener((ch, area) => {
@@ -214,39 +203,28 @@ B.storage.onChanged.addListener((ch, area) => {
 
 // ============ 歌詞引擎：不用開側邊欄也會自己找歌詞、加振假名（影片上的「聴」按鈕叫這裡） ============
 const VID_RE = /^[\w-]{11}$/;
-const getK = async (k, d) => { const r = await B.storage.local.get(k); return r[k] === undefined ? d : r[k]; };
-const loadCfg = async () => ({ ...KikiutaEngine.DEF_CFG, ...(await getK('cfg', {})) });
-let tkPromise = null;
-function tokenizer() {
-  if (!tkPromise) {
-    tkPromise = new Promise((res) => {
-      kuromoji.builder({ dicPath: 'lib/kuromoji/dict/' }).build((err, tk) => {
-        if (err) { console.warn('Kikiuta: 振假名字典載入失敗', err); tkPromise = null; res(null); } else res(tk);
-      });
-    });
-  }
-  return tkPromise;
-}
+const getK = async (k: string, d?: any) => { const r = await B.storage.local.get(k); return r[k] === undefined ? d : r[k]; };
+const loadCfg = async () => ({ ...DEF_CFG, ...(await getK('cfg', {})) });
 // 歌名 → 羅馬拼音（找不到歌詞時多用拼音找一輪）
-async function romaOf(text) { return Romaji.fromTokens(Furigana.tokenize(await tokenizer(), String(text || ''))); }
+async function romaOf(text) { return Romaji.fromTokens(Furigana.tokenize(await loadTokenizer(), String(text || ''))); }
 async function writeOv(id, song) {
-  const tk = await tokenizer();
-  await B.storage.local.set({ ['ov:' + id]: KikiutaEngine.buildOv(song, tk, new Map()) });
+  const tk = await loadTokenizer();
+  await B.storage.local.set({ ['ov:' + id]: Engine.buildOv(song, tk, new Map()) });
 }
 async function findFor(video, args) {
   if (!VID_RE.test(video.id || '')) throw new Error('不是影片頁');
   const cfg = await loadCfg(), aiOn = !!(await getK('aiOn', false));
   const useAi = !!(cfg.aiSong && aiOn && !(args && args.track));
-  const r = await KikiutaAPI.findLyrics(args ? { id: video.id, duration: video.duration, ...args }
+  const r = await Api.findLyrics(args ? { id: video.id, duration: video.duration, ...args }
     : { id: video.id, title: video.title, author: video.author, duration: video.duration }, { songFn: useAi ? aiSongFor : null, roma: romaOf });
   const found = { id: video.id, title: video.title || '', want: r.want, note: r.note || '', error: r.error || '', pick: r.pick, results: r.results, at: Date.now() };
   await B.storage.local.set({ lastFound: found });
-  return { want: r.want, note: found.note, error: found.error, pick: r.pick, results: r.results.map(KikiutaEngine.brief) };
+  return { want: r.want, note: found.note, error: found.error, pick: r.pick, results: r.results.map(Engine.brief) };
 }
 async function applyFound(id, index) {
   const lf = await getK('lastFound', null);
   if (!lf || lf.id !== id || !lf.results[index]) throw new Error('找不到這筆結果，請重新搜尋');
-  const song = KikiutaEngine.prepare(KikiutaEngine.songFromResult(lf.results[index]));
+  const song = Engine.prepare(Engine.songFromResult(lf.results[index]));
   await B.storage.local.set({ ['song:' + id]: { ...song, title: lf.title, saved: Date.now() }, lastFound: { ...lf, applied: index } });
   await writeOv(id, song);
   const cfg = await loadCfg();
@@ -261,13 +239,13 @@ async function ensure(video) {
   const song = await getK('song:' + id, null);
   if (song && Array.isArray(song.lines)) {
     const ov = await getK('ov:' + id, null);
-    if (!ov || ov.v !== KikiutaEngine.OV_VER) await writeOv(id, song);
+    if (!ov || ov.v !== OV_VER) await writeOv(id, song);
     const cfg = await loadCfg();
     if (cfg.ovZh && song.lines.some(l => l.text.trim() && !(song.zh || {})[l.text.trim()])) ensureZh(id).catch(() => {});
     return { state: 'ok', track: song.track, artist: song.artist, src: song.src };
   }
   if (song) {                                   // 舊格式（還沒整理過）
-    KikiutaEngine.prepare(song);
+    Engine.prepare(song);
     await B.storage.local.set({ ['song:' + id]: { ...song, saved: Date.now() } });
     await writeOv(id, song);
     return { state: 'ok', track: song.track, artist: song.artist, src: song.src };
@@ -288,17 +266,17 @@ async function ensure(video) {
 }
 // 中文翻譯：歌詞附帶的 → AI（有金鑰、設定優先 AI）→ Google 翻譯。結果存回歌曲，字幕資料只改中文（不用重新斷詞）
 const zhBusy = new Map();
-function ensureZh(id, forceAi) {
+function ensureZh(id, forceAi = false) {
   const key = id + (forceAi ? '!' : '');
   if (!zhBusy.has(key)) zhBusy.set(key, doZh(id, forceAi).finally(() => zhBusy.delete(key)));
   return zhBusy.get(key);
 }
-async function doZh(id, forceAi) {
+async function doZh(id: string, forceAi: boolean) {
   const song = await getK('song:' + id, null);
   if (!song || !Array.isArray(song.lines)) throw new Error('這首還沒有歌詞');
   const cfg = await loadCfg(), aiOn = !!(await getK('aiOn', false));
   const zh = forceAi ? {} : { ...(song.zh || {}) };
-  const need = [...new Set(song.lines.map(l => l.text.trim()).filter(t => t && !(t in zh)))];
+  const need: string[] = [...new Set<string>(song.lines.map(l => l.text.trim()).filter(t => t && !(t in zh)))];
   if (!need.length) return { note: '', done: true };
   let note = '', src = song.zhSrc || '', aiUsed = false;
   if (aiOn && (cfg.zhAi || forceAi)) {
@@ -312,7 +290,7 @@ async function doZh(id, forceAi) {
   }
   const rest = need.filter(t => !(t in zh));
   if (rest.length) {
-    const out = await KikiutaAPI.zhLines(rest);
+    const out = await Api.zhLines(rest);
     rest.forEach((t, i) => { if (out[i]) zh[t] = out[i]; });
     if (!aiUsed && (!src || forceAi)) src = 'Google';
     if (!note) note = '中文翻譯：Google 翻譯（僅供參考）。';

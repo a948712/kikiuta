@@ -9,7 +9,7 @@ function sendJson(res, code, obj) {
   res.end(JSON.stringify(obj));
 }
 
-// cache（lib/netcache.js）：有存過就直接回，不用連網路；keep(j)＝這個回應值不值得存
+// cache（netcache.ts）：有存過就直接回，不用連網路；keep(j)＝這個回應值不值得存
 async function proxyCached(cache, keep, url, headers, fallbackBody, res) {
   const hit = cache && await cache.get(url);
   if (res.destroyed || res.writableEnded) return;

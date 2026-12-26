@@ -4,17 +4,18 @@
  * - 有開「完整面板」（側邊欄）時回報播放時間給它
  * 不改動、不擋 YouTube 的廣告；廣告播放時字幕先藏起來。
  * YouTube 開了 Trusted Types，所以這裡不用 innerHTML，全部用 DOM 建。 */
-/* global KikiutaDict, KikiutaEngine */
-(() => {
-  'use strict';
-  if (window.__kikiuta) return;          // 補注入時避免重複
-  window.__kikiuta = true;
-  const B = typeof browser !== 'undefined' ? browser : chrome;
+import { B, DEF_CFG } from './config.ts';
+import * as Dict from './dictview.ts';
+import { brief } from './engine.ts';
+
+declare const window: any;
+if (!window.__kikiuta) { window.__kikiuta = true; start(); }   // 補注入時避免重複
+
+function start() {
   const MUSIC = location.hostname === 'music.youtube.com';
-  const DEF = KikiutaEngine.DEF_CFG;
 
   // ---------- 小工具 ----------
-  function h(tag, props, ...kids) {
+  function h(tag: string, props?: Record<string, any>, ...kids: any[]): any {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(props || {})) {
       if (v === undefined || v === null || v === false) continue;
@@ -62,7 +63,7 @@
     }
     return root;
   }
-  async function send(type, extra) {
+  async function send(type: string, extra?: object) {
     const r = await B.runtime.sendMessage({ type, ...extra });
     if (!r) throw new Error('背景程式沒有回應');
     if (!r.ok) throw new Error(r.error);
@@ -72,9 +73,9 @@
   const mmss = (s) => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
   // ---------- 影片資訊 ----------
-  const videoEl = () => document.querySelector('#movie_player video.html5-main-video, #movie_player video, video.html5-main-video');
-  const playerEl = () => document.querySelector('#movie_player');
-  const hostEl = () => (MUSIC ? document.querySelector('ytmusic-player#player') : null) || playerEl();
+  const videoEl = () => document.querySelector<HTMLVideoElement>('#movie_player video.html5-main-video, #movie_player video, video.html5-main-video');
+  const playerEl = () => document.querySelector<HTMLElement>('#movie_player');
+  const hostEl = () => (MUSIC ? document.querySelector<HTMLElement>('ytmusic-player#player') : null) || playerEl();
   // 每 100ms 會叫很多次：網址沒變就不重新解析
   let idHref = null, idVal = '';
   function currentId() {
@@ -101,7 +102,7 @@
   const isAd = () => { const p = playerEl(); return !!(p && p.classList.contains('ad-showing')); };
 
   // ---------- 狀態 ----------
-  let cfg = { ...DEF };
+  let cfg = { ...DEF_CFG };
   let aiOn = false;           // 有填 AI 金鑰（金鑰本身這裡看不到）
   let ov = null;              // { title, artist, src, offset, lines:[{t, p, z, h}] }
   let vid = '';
@@ -332,8 +333,8 @@
     popWd.textContent = word.basic;
     popRd.textContent = word.reading && word.basic === word.surface ? word.reading : '';
     popMorph.textContent = word.surface !== word.basic ? `字幕裡是「${word.surface}」` : '';
-    KikiutaDict.render(popBody, null);
-    KikiutaDict.renderAi(aiBox, null);
+    Dict.render(popBody, null);
+    Dict.renderAi(aiBox, null);
     const lineOf = (k) => (my && my.lines[k] && my.lines[k].p) || '';
     const { vocab = {} } = await B.storage.local.get('vocab');
     setAdd(!!vocab[word.basic]);
@@ -347,26 +348,26 @@
     try { res = await send('api:lookup', { word, zh: cfg.dictZh }); } catch (err) { res = { error: err.message }; }
     if (popWord !== word) return;
     popWord.res = res;
-    KikiutaDict.render(popBody, res);
+    Dict.render(popBody, res);
     // AI 依照這句字幕校驗（設定裡打開、有金鑰時）
     if (!cfg.dictAi || !aiOn || res.error) return;
     const line = lineOf(li);
     const key = word.surface + '|' + line;
-    const cached = await KikiutaDict.cacheGet(B, 'aiDict', key);
+    const cached = await Dict.cacheGet('aiDict', key);
     if (popWord !== word) return;
-    if (cached) { res.ai = cached.ai; KikiutaDict.renderAi(aiBox, { ...cached, cached: true }, word); return; }
-    KikiutaDict.renderAi(aiBox, { wait: true }, word);
+    if (cached) { res.ai = cached.ai; Dict.renderAi(aiBox, { ...cached, cached: true }, word); return; }
+    Dict.renderAi(aiBox, { wait: true }, word);
     const near = (d) => { for (let k = li + d; li >= 0 && k >= 0 && my && k < my.lines.length; k += d) if (lineOf(k)) return lineOf(k); return ''; };
     let st;
     try {
-      const r = await send('api:ai', { path: '/ai/dict', body: KikiutaDict.aiDictBody(word, res, line, near(-1), near(1)) });
+      const r = await send('api:ai', { path: '/ai/dict', body: Dict.aiDictBody(word, res, line, near(-1), near(1)) });
       if (r && r.error) throw new Error(r.error);
       st = { ai: r.ai, model: r.model };
-      await KikiutaDict.cacheSet(B, 'aiDict', key, st);
+      await Dict.cacheSet('aiDict', key, st);
     } catch (err) { st = { error: err.message }; }
     if (popWord !== word) return;
     if (st.ai) res.ai = st.ai;
-    KikiutaDict.renderAi(aiBox, st, word);
+    Dict.renderAi(aiBox, st, word);
   }
   function closePop() {
     if (pop.hidden) return;
@@ -385,7 +386,7 @@
     else {
       const f = w.from;
       vocab[w.basic] = {
-        word: w.basic, reading: w.reading || '', meaning: KikiutaDict.summary(w.res),
+        word: w.basic, reading: w.reading || '', meaning: Dict.summary(w.res),
         line: f ? f.l.p || '' : '', vid: f ? f.vid : vid, title: f ? f.title : meta().title, t: f ? Math.max(0, f.l.t + f.offset) : 0, added: Date.now(),
       };
     }
@@ -448,7 +449,7 @@
   const menu = h('div', { class: 'card menu', hidden: true, role: 'dialog', 'aria-label': 'Kikiuta 聴き歌' });
   MH.root.append(menu);
   let menuOpen = false, view = 'main';
-  function toggleMenu(force) {
+  function toggleMenu(force?: boolean) {
     menuOpen = force === undefined ? !menuOpen : force;
     if (menuOpen) {
       view = 'main';
@@ -479,14 +480,14 @@
   document.addEventListener('fullscreenchange', () => setTimeout(placeMenu, 200));
 
   const icBox = (ic) => h('span', { class: 'ic' }, typeof ic === 'string' ? ic : ic);
-  const lbBox = (label, sub) => h('span', { class: 'lb' }, label, sub ? h('small', {}, sub) : null);
+  const lbBox = (label, sub?) => h('span', { class: 'lb' }, label, sub ? h('small', {}, sub) : null);
   const onKey = (fn) => (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
-  function toggleRow(ic, label, sub, key, after) {
+  function toggleRow(ic, label, sub, key, after?: (on: boolean) => void) {
     const fn = () => { setCfg(key, !cfg[key]); if (after) after(cfg[key]); };
     return h('div', { class: 'row', tabindex: '0', role: 'switch', 'aria-checked': String(!!cfg[key]), onclick: fn, onkeydown: onKey(fn) },
       icBox(ic), lbBox(label, sub), h('span', { class: 'sw' + (cfg[key] ? ' on' : '') }));
   }
-  function stepRow(ic, label, val, dec, inc, tips, disabled) {
+  function stepRow(ic, label, val, dec, inc, tips, disabled = false) {
     return h('div', { class: 'row st' + (disabled ? ' dis' : '') }, icBox(ic), lbBox(label),
       h('div', { class: 'step' },
         h('button', { class: 'ibtn', title: tips[0], 'aria-label': tips[0], onclick: dec }, icon('minus')),
@@ -558,7 +559,7 @@
     offT = setTimeout(() => { send('eng:offset', { id, abs }).catch(() => {}); }, 250);
   }
   let msgT = null;
-  function setMsg(s, ms) {
+  function setMsg(s: string, ms = 0) {
     menuMsg = s; renderMenu();
     clearTimeout(msgT);
     if (ms) msgT = setTimeout(() => { menuMsg = ''; renderMenu(); }, ms);
@@ -572,7 +573,7 @@
   }
 
   // ---- 換一份歌詞 ----
-  const pick = { results: null, want: { track: '', artist: '' }, applied: -1, msg: '', busy: false, id: '' };
+  const pick = { results: null, want: { track: '', artist: '', artistGuess: false }, applied: -1, msg: '', busy: false, id: '' };
   let pickEls = null;
   function openPick() {
     view = 'pick';
@@ -590,7 +591,7 @@
     menu.replaceChildren(header(back), form, msgEl, listEl,
       h('div', { class: 'sep' }),
       linkRow(icon('panel'), '在完整面板找', '自己貼上歌詞、純文字歌詞對時', '', () => openPanel('find')));
-    if (pick.id !== vid) { pick.results = null; pick.applied = -1; pick.msg = ''; pick.want = { track: '', artist: '' }; }
+    if (pick.id !== vid) { pick.results = null; pick.applied = -1; pick.msg = ''; pick.want = { track: '', artist: '', artistGuess: false }; }
     updatePick();
     placeMenu();
     if (!pick.results) loadPick(false, null);
@@ -618,7 +619,7 @@
     if (!force) {
       const { lastFound: lf } = await B.storage.local.get('lastFound');
       if (lf && lf.id === id && Array.isArray(lf.results)) {
-        pick.results = lf.results.map(KikiutaEngine.brief);
+        pick.results = lf.results.map(brief);
         pick.want = lf.want || pick.want;
         pick.applied = lf.applied ?? -1;
         pick.msg = pick.results.length ? `找到 ${pick.results.length} 份，點一份套用。綠色「同步」有時間軸。` : '沒找到。改一下歌名（日文原名）再搜尋。';
@@ -702,14 +703,14 @@
   }
 
   // ---------- 讀取設定 ----------
-  B.storage.local.get(['cfg', 'aiOn']).then(({ cfg: c, aiOn: a }) => { cfg = { ...DEF, ...(c || {}) }; aiOn = !!a; paintBtn(); });
+  B.storage.local.get(['cfg', 'aiOn']).then(({ cfg: c, aiOn: a }) => { cfg = { ...DEF_CFG, ...(c || {}) }; aiOn = !!a; paintBtn(); });
   B.storage.onChanged.addListener((ch, area) => {
     if (area !== 'local') return;
     if (ch.cfg) {
       if (pendingCfg > 0) pendingCfg--;               // 自己剛存的：畫面已經是新的，不要被中間值蓋回去
       if (!pendingCfg) {
         const was = cfg.autoFind;
-        cfg = { ...DEF, ...(ch.cfg.newValue || {}) }; shownIdx = -2; paintBtn(); if (view === 'main') renderMenu();
+        cfg = { ...DEF_CFG, ...(ch.cfg.newValue || {}) }; shownIdx = -2; paintBtn(); if (view === 'main') renderMenu();
         if (cfg.autoFind && !was && vid && !ov && state !== 'busy') runEnsure(meta(), true);   // 在完整面板打開「自動找歌詞」
       }
     }
@@ -723,7 +724,7 @@
   });
 
   // ---------- 完整面板（側邊欄）連線 ----------
-  const ports = new Set();
+  const ports = new Set<any>();
   const post = (m) => { for (const p of ports) { try { p.postMessage(m); } catch { ports.delete(p); } } };
   B.runtime.onConnect.addListener((port) => {
     if (port.name !== 'kikiuta') return;
@@ -771,4 +772,4 @@
   setInterval(tick, 100);
   document.addEventListener('yt-navigate-finish', () => { lastMetaKey = ''; tick(); });
   paintBtn();
-})();
+}

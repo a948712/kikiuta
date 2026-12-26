@@ -1,23 +1,14 @@
 import * as Furigana from '../core/furigana.ts';
 import * as FastTok from '../core/fasttok.ts';
+import { readDict } from '../shared/dictfile.ts';
+
 // 背景執行緒載入字典並斷詞，避免阻塞主畫面操作。
-// 平常用 fasttok.js（結果跟 kuromoji 一樣，載入快很多）；瀏覽器太舊或字典讀不到時改用原本的 kuromoji
+// 平常用 fasttok（結果跟 kuromoji 一樣，載入快很多）；瀏覽器太舊或字典讀不到時改用原本的 kuromoji
 self.window = self;
 const ERR = (err, what) => self.postMessage({ type: 'error', error: err && err.message ? err.message : what });
 let tk = null;
 
-// 讀一個字典檔並解壓縮（邊讀邊解）。有的網站主機會自己先解好（Content-Encoding: gzip），所以看內容開頭決定要不要解
-async function dictFile(name) {
-  const r = await fetch('/kuromoji/dict/' + name);
-  if (!r.ok) throw new Error('字典讀不到：' + r.status);
-  const rd = r.body.getReader(), first = await rd.read();
-  const body = new ReadableStream({
-    start(c) { if (first.value) c.enqueue(first.value); if (first.done) c.close(); },
-    async pull(c) { const { done, value } = await rd.read(); if (done) c.close(); else c.enqueue(value); },
-  });
-  const gz = first.value && first.value[0] === 0x1f && first.value[1] === 0x8b;
-  return new Response(gz ? body.pipeThrough(new DecompressionStream('gzip')) : body).arrayBuffer();
-}
+const dictFile = (name) => readDict('/kuromoji/dict/' + name);
 
 function loadKuromoji() {
   try { importScripts('/kuromoji/build/kuromoji.js'); } catch (err) { return ERR(err, 'kuromoji load error'); }
@@ -44,7 +35,7 @@ function helper(names) {
   Promise.all(names.map(n => shared.get(n))).finally(() => w.terminate()).catch(() => {});
 }
 
-// 電腦版用過一次之後，主程式會準備好整理過的字典（lib/dictpack.js），不用解壓縮
+// 電腦版用過一次之後，主程式會準備好整理過的字典（src/desktop/dictpack.ts），不用解壓縮
 async function packed() {
   if (!/^(127\.0\.0\.1|localhost)$/.test(self.location.hostname)) return null;
   try {
@@ -52,7 +43,7 @@ async function packed() {
     return r.ok ? FastTok.fromPack(await r.arrayBuffer()) : null;
   } catch (err) { console.warn('[字典快取]', err); return null; }
 }
-// 解壓縮很吃 CPU：boot.js 提早開的話，等畫面出來（app.js 說 go）再開始，不要拖慢開啟
+// 解壓縮很吃 CPU：boot.ts 提早開的話，等畫面出來（app.ts 說 go）再開始，不要拖慢開啟
 let go;
 const pageUp = new Promise((r) => { go = r; if (self.location.search !== '?early') r(); else setTimeout(r, 2000); });
 function fromFiles() {

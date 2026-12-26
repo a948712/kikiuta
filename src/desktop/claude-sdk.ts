@@ -1,4 +1,3 @@
-import Anthropic from '@anthropic-ai/sdk';
 import { claudeStatus } from '../ai/claude.ts';
 import { AiError, abortError, cutError, fetchError, isAbort, slowError } from '../ai/request.ts';
 import type { ClaudeTransport } from '../ai/types.ts';
@@ -8,6 +7,7 @@ export const claudeSdk: ClaudeTransport = {
   maxTokens: 32000,
   async send(key, request, { fallback, signal }) {
     // maxRetries: 0：套件自己也會重試，跟 tryModels 相乘會變成十幾次；要不要重送只由 tryModels 決定
+    const { Anthropic } = await import('@anthropic-ai/sdk');   // 很大，用到才讀
     const client = new Anthropic({ apiKey: key, timeout: 5 * 60 * 1000, maxRetries: 0 });
     const opt = signal ? { signal } : undefined, t0 = Date.now();
     let started = false;   // 已經開始收到回應

@@ -2,6 +2,7 @@ import { JLPT, loadJlpt } from './jlpt-data.ts';
 import * as BackupMerge from '../core/backupmerge.ts';
 import * as LRC from '../core/lrc.ts';
 import * as Furigana from '../core/furigana.ts';
+import { levelOfToken, levelOfWord } from '../core/jlptlevel.ts';
 import {
   now, seek, repaintLyrics, showTab, openSaved, pickVideo, $, store, App,
   player, playerReady, videoId, lines, offset, mode, pageState, tokenizer,
@@ -31,23 +32,9 @@ let jlptSub = store.get('jlptSub', false);     // 影片字幕（#nowLine，含�
 let jlptMode = store.get('jlpt', 'all');      // 標哪些：all／n4（不標 N5）／n3（只標 N3～N1）
 if (!['all', 'n4', 'n3'].includes(jlptMode)) jlptMode = 'all';
 const jlptCache = new Map();
-const JL_SKIP_POS = new Set(['助詞', '助動詞', '記号', '接頭詞', 'フィラー', 'その他', '感動詞']);
-const JL_SKIP_DETAIL = new Set(['非自立', '接尾', '数', '代名詞', '固有名詞']);
-const isKana = (s) => /^[ぁ-ゖァ-ヺー]+$/.test(s);
-// 一個詞的等級（5 = N5 … 1 = N1，0 = 表裡沒有）
-function jlptOfWord(base, surface) {
-  if (!JLPT) return 0;
-  let n = JLPT.W[base] || (surface && JLPT.W[surface]) || 0;
-  if (!n && isKana(base)) n = JLPT.K[Furigana.toHira(base)] || 0;
-  return n;
-}
-function jlptOfToken(t) {
-  if (JL_SKIP_POS.has(t.pos) || JL_SKIP_DETAIL.has(t.pos_detail_1)) return 0;
-  const base = t.basic_form && t.basic_form !== '*' ? t.basic_form : t.surface_form;
-  if (base.length < 2 && isKana(base)) return 0;        // 一個假名的詞太容易認錯
-  return jlptOfWord(base, t.surface_form);
-}
-// jlpt.js（約 210KB）不在啟動時載入：有開 JLPT 顏色才馬上載，否則等程式閒下來再載（字典等級徽章、Anki 標籤要用）
+const jlptOfWord = (base, surface) => (JLPT ? levelOfWord(JLPT, base, surface) : 0);
+const jlptOfToken = (t) => (JLPT ? levelOfToken(JLPT, t) : 0);
+// 單字表（約 210KB）不在啟動時載入：有開 JLPT 顏色才馬上載，否則等程式閒下來再載（字典等級徽章、Anki 標籤要用）
 let jlptJob = null;
 function ensureJlpt() {
   if (JLPT) return Promise.resolve(true);

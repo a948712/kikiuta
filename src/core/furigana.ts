@@ -2,7 +2,7 @@
 import type { Dict, Ruby, Token, Tokenizer } from './types.ts';
 
 /** Jisho 回傳的一筆（只寫用得到的欄位） */
-export interface JishoEntry { japanese?: ({ word?: string; reading?: string } | null)[]; [extra: string]: unknown }
+interface Entry { japanese?: readonly ({ word?: string; reading?: string } | null)[] }
 interface Around { t: Token; prev?: Token; prev2?: Token; next?: Token; next2?: Token }
 
 const KANJI = /[㐀-䶿一-鿿豈-﫿々〆ヶ\u{20000}-\u{2FA1F}]/u;
@@ -154,7 +154,7 @@ function sameWord(a: string, ra: string, b: string, rb: string) {
 // 同一個寫法有好幾種讀音（辛い＝つらい／からい，空＝そら／から）：照歌詞裡的讀音挑字典的哪一筆。
 // data＝Jisho 的結果，word＝查的原形，cands＝[{ s: 寫法, r: 讀音 }]（前面的優先）。都對不上就是第一筆。
 // 回傳 { i: 第幾筆, reading: 那一筆的讀音（字典沒有這個寫法就是 ''） }
-function pickEntry(data: JishoEntry[] | null | undefined, word: string, cands: ({ s?: string; r?: string } | null | undefined)[] | null | undefined) {
+function pickEntry(data: readonly Entry[] | null | undefined, word: string, cands: ({ s?: string; r?: string } | null | undefined)[] | null | undefined) {
   const pairs: { i: number; reading: string }[] = [];
   (Array.isArray(data) ? data : []).forEach((e, i) => ((e && e.japanese) || []).forEach((j: { word?: string; reading?: string } | null) => {
     if (j && j.word === word && j.reading) pairs.push({ i, reading: j.reading });

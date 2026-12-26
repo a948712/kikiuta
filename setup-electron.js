@@ -6,11 +6,11 @@ const path = require('path');
 const cp = require('child_process');
 const { pathToFileURL } = require('url');
 
-// Electron 和它的下載工具需要 Node.js 22.12 以上；太舊時給看得懂的說明，不要丟出一大串錯誤
+// 建置和測試的程式需要 Node.js 22.18 以上（直接讀 TypeScript）；太舊時給看得懂的說明，不要丟出一大串錯誤
 const [major, minor] = process.versions.node.split('.').map(Number);
-if (major < 22 || (major === 22 && minor < 12)) {
-  console.error(`[ERROR] Node.js ${process.versions.node} is too old. Please install the latest LTS from https://nodejs.org (22.12 or newer).`);
-  console.error(`[錯誤] 你的 Node.js 版本是 ${process.versions.node}，太舊了。請到 https://nodejs.org 下載安裝最新的 LTS 版（需要 22.12 以上），再重新執行。`);
+if (major < 22 || (major === 22 && minor < 18)) {
+  console.error(`[ERROR] Node.js ${process.versions.node} is too old. Please install the latest LTS from https://nodejs.org (22.18 or newer).`);
+  console.error(`[錯誤] 你的 Node.js 版本是 ${process.versions.node}，太舊了。請到 https://nodejs.org 下載安裝最新的 LTS 版（需要 22.18 以上），再重新執行。`);
   process.exit(1);
 }
 

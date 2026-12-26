@@ -13,6 +13,7 @@ import {
   tokenCache, info, ccZh, videoDuration, remapDictKeys, furiFixes,
   setIcon, icoHtml, CN_NOTE, fillList,
 } from './app.ts';
+import { aiDictResult, lookupWord, parseGoogleZh, posZh } from '../shared/dictionary.ts';
 // 學習功能：查字典、單字本（間隔重複）、段落重複與速度、跟唱模式、學習紀錄。
 // 這個檔案在 app.js 之後載入，直接使用 app.js 裡的變數和函式。
 
@@ -283,17 +284,6 @@ $('#feLookup').onclick = async () => {
   openDict(w, ctx, b.left + b.width / 2, b.bottom);
 };
 
-export const POS_ZH = [
-  ['Noun', '名詞'], ['Godan verb', '五段動詞'], ['Ichidan verb', '一段動詞'], ['Suru verb', 'する動詞'],
-  ['Kuru verb', 'くる動詞'], ['Transitive verb', '他動詞'], ['Intransitive verb', '自動詞'],
-  ['I-adjective', 'い形容詞'], ['Na-adjective', 'な形容詞'], ['No-adjective', '可接「の」'],
-  ['Pre-noun adjectival', '連體詞'], ['Adverb', '副詞'], ['Particle', '助詞'], ['Auxiliary verb', '助動詞'],
-  ['Auxiliary adjective', '補助形容詞'], ['Expressions', '慣用語'], ['Pronoun', '代名詞'], ['Conjunction', '連接詞'],
-  ['Interjection', '感嘆詞'], ['Suffix', '接尾詞'], ['Prefix', '接頭詞'], ['Counter', '量詞'], ['Numeric', '數詞'],
-  ['Place', '地名'], ['Wikipedia definition', '維基百科'], ['Auxiliary', '補助'],
-];
-export const posZh = (p) => { const m = POS_ZH.find(([en]) => p.startsWith(en)); return m ? m[1] : p; };
-
 export function openDict(w, ctx, x, y) {
   const pop = $('#dictPop');
   if (popCtx && popCtx.aiAbort) popCtx.aiAbort.abort();   // 換查別的字：上一個字的 AI 校驗停掉
@@ -375,12 +365,7 @@ export async function fetchZh(text, sl = 'ja') {
     const res = await fetch(`/zh?sl=${sl}&q=${encodeURIComponent(text)}`, { headers: API_HEADERS });
     if (res.status === 429) { zhPauseUntil = Date.now() + 60 * 1000; App.toast('Google 翻譯暫時限制使用次數，1 分鐘後再繼續。'); throw new Error('429'); }
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    const d = await res.json();
-    const out = {
-      text: Array.isArray(d && d[0]) ? d[0].map(x => (x && x[0]) || '').join('') : '',
-      dict: Array.isArray(d && d[1]) ? d[1].filter(e => Array.isArray(e) && Array.isArray(e[1]))
-        .map(e => ({ pos: String(e[0] || ''), terms: e[1].slice(0, 6) })) : [],
-    };
+    const out = parseGoogleZh(await res.json());
     if (zhCache.size > 500) zhCache.delete(zhCache.keys().next().value);
     zhCache.set(key, out);
     return out;
@@ -390,57 +375,8 @@ export async function fetchZh(text, sl = 'ja') {
 }
 
 export const hira = (s) => Furigana.toHira(s || '');
-// Jisho 的結果裡，字形或讀音完全相同的排前面（避免「踊れる」跑出「踊らされる」）
-export function exactFirst(data, word) {
-  if (!Array.isArray(data)) return data;
-  const hit = (e) => (e.japanese || []).some(j => j.word === word || (!j.word && hira(j.reading) === hira(word)) || (j.reading && hira(j.reading) === hira(word) && !/[一-鿿]/.test(word)));
-  return [...data.filter(hit), ...data.filter(e => !hit(e))];
-}
-export const hasExact = (data, word) => Array.isArray(data) && data.length && exactFirst(data, word)[0] !== undefined
-  && (exactFirst(data, word)[0].japanese || []).some(j => j.word === word || hira(j.reading) === hira(word));
-
-// 可能形（踊れる、書ける）→ 原本的五段動詞（踊る、書く）
-export const E2U = { え: 'う', け: 'く', げ: 'ぐ', せ: 'す', て: 'つ', ね: 'ぬ', べ: 'ぶ', め: 'む', れ: 'る' };
-export function potentialBase(w) {
-  if (w.pos !== '動詞' || !/[えけげせてねべめれ]る$/.test(w.basic)) return null;
-  const b = w.basic;
-  return b.slice(0, -2) + E2U[b.slice(-2, -1)];
-}
-
 export let dictZh = store.get('dictZh', true);   // 設定：字典顯示中文（Google 翻譯）
-export async function lookupAll(w, onBase) {
-  let word = w.basic, note = '';
-  const useZh = dictZh;
-  let [jisho, zh] = await Promise.all([fetchJisho(word), useZh ? fetchZh(word) : null]);
-  if (!hasExact(jisho, word)) {
-    const pb = potentialBase(w);
-    if (pb) {
-      const j2 = await fetchJisho(pb);
-      if (hasExact(j2, pb)) { jisho = j2; note = `「${word}」是「${pb}」的可能形（會～、能～）`; word = pb; if (useZh) zh = (await fetchZh(pb)) || zh; }
-    }
-  }
-  jisho = exactFirst(jisho, word);
-  // 同一個寫法有好幾種讀音（辛い＝からい／つらい）：跟歌詞唸法一樣的那一筆排到最前面。
-  // Google 只看得到寫法，翻的是最常見的那個意思，所以不用它的，中文意思改用這一筆自己的解釋
-  const moved = pickSense({ word: w, lookWord: word, jisho }).i;
-  if (moved) { jisho = [jisho[moved], ...jisho.filter((e, k) => k !== moved)]; zh = null; }
-  const hasDefs = Array.isArray(jisho) && jisho.length;
-  if (onBase) onBase({ jisho, zh, zhSenses: null, lookWord: word, note, moved, pending: useZh && hasDefs });
-  if (!useZh) return { jisho, zh: null, zhSenses: null, lookWord: word, note, moved, pending: false };
-  // 英文解釋翻成中文（前 3 筆、每筆前 4 個意思，一次送出）
-  let zhSenses = null;
-  if (Array.isArray(jisho) && jisho.length) {
-    const defs = [];
-    jisho.slice(0, 3).forEach((e, i) => (e.senses || []).slice(0, 4).forEach((s, k) => defs.push({ i, k, en: (s.english_definitions || []).join('; ') })));
-    const tr = defs.length ? await fetchZh(defs.map(d => d.en.replace(/\n/g, ' ')).join('\n'), 'en') : null;
-    const outLines = tr && tr.text ? tr.text.split('\n') : [];
-    if (outLines.length === defs.length) {
-      zhSenses = {};
-      defs.forEach((d, n) => { zhSenses[d.i + ':' + d.k] = outLines[n].trim(); });
-    }
-  }
-  return { jisho, zh, zhSenses, lookWord: word, note, moved, pending: false };
-}
+export const lookupAll = (w, onBase) => lookupWord(w, { jisho: fetchJisho, zh: dictZh ? fetchZh : null }, onBase);
 // 這個詞在這句唸什麼 → 是字典的哪一筆。前面的優先：自己改過的讀音 → AI 看整句判斷的 → 斷詞的讀音
 function pickSense(ctx) {
   const w = ctx.word, ai = ctx.ai || {}, base = ctx.lookWord || w.basic;
@@ -1906,16 +1842,11 @@ export async function aiCheckDict(w) {
   box.innerHTML = '';
   box.appendChild(aiHead('AI 依照歌詞校驗'));
   box.appendChild(el('div', 'wait', `${AI_NAME[aiCfg.provider]} 正在看這句歌詞確認意思…`));
-  const jisho = Array.isArray(ctx.jisho) ? ctx.jisho.slice(0, 3).map(e => {
-    const jp = (e.japanese || [])[0] || {};
-    return { word: jp.word || jp.reading || e.slug, reading: jp.reading || '', senses: (e.senses || []).slice(0, 4).map(s => (s.english_definitions || []).join('; ')) };
-  }) : [];
   ctx.aiAbort = new AbortController();
   const r = await postAI('/ai/dict', {
     word: { surface: w.surface, basic: w.basic, reading: w.reading, pos: w.pos, detail: w.detail, form: w.form },
     line: ctx.line || '', ...nearLines(ctx),
-    lookWord: ctx.lookWord, jisho,
-    zh: ctx.zh && ctx.zh.dict ? ctx.zh.dict.slice(0, 3).map(d => d.terms.slice(0, 4).join('、')).join('；') : (ctx.zh && ctx.zh.text) || '',
+    ...aiDictResult(ctx),
   }, ctx.aiAbort.signal);
   if (popCtx !== ctx || r.cancelled) return;
   if (!r.error && !r.ai) r.error = 'AI 回傳的內容看不懂';

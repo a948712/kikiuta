@@ -7,6 +7,7 @@
     "build": "node build.js"
   },
   "dependencies": {
-    "kuromoji": "^0.1.2"
+    "esbuild": "0.28.2",
+    "kuromoji": "0.1.2"
   }
 }
