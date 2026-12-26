@@ -1239,7 +1239,7 @@ export let finding = false;
 export function showSrc() {
   const s = transSrc();
   const cov = s && s.total ? `（對到 ${s.hit}/${s.total} 行）` : '';
-  $('#trSrc').textContent = s ? `目前使用：${s.label}${cov}` : (videoId ? '這首歌還沒有中文翻譯。' : '');
+  $('#trSrc').textContent = s ? `目前使用：${srcText(s.label)}${cov}` : (videoId ? '這首歌還沒有中文翻譯。' : '');
   const z = lrcZh();
   $('#trLrc').hidden = !z || (s && s.type === 'lrclib');
   const cz = ccZhNow();
@@ -1400,6 +1400,14 @@ export const MODEL_NAME = {
   'claude-opus-5-5': 'Opus 5.5（最準）', 'claude-sonnet-5-5': 'Sonnet 5.5（準、便宜一半）', 'claude-haiku-5-5': 'Haiku 5.5（最便宜、最快）',
   'deepseek-flash': 'DeepSeek Flash（快、便宜）', 'deepseek-v4-pro': 'DeepSeek V4 Pro（較準、較貴）',
 };
+// 畫面上的模型名稱：claude-opus-5-5 → Claude Opus 5.5、gemini-3.8-flash → Gemini 3.8 Flash（設定的選單另外用 MODEL_NAME，有寫哪個比較準）
+export function modelText(id) {
+  return String(id || '').replace(/-\d{8}$/, '').replace(/(\d)-(?=\d)/g, '$1.').split('-')
+    .map(w => (w === 'deepseek' ? 'DeepSeek' : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+}
+const aiLabel = (prov, model) => `AI 翻譯（${model ? modelText(model) : prov}，僅供參考）`;
+// 以前存的來源寫的是模型代號（AI 翻譯（Claude claude-opus-5-5，僅供參考）），顯示時換成名稱
+const srcText = (label) => String(label || '').replace(/(?:Claude|Gemini|DeepSeek) ((?:claude|gemini|deepseek)-[\w.-]+)/, (_, m) => modelText(m));
 export const AUTO_NOTE = {
   claude: '自動（翻譯用 Sonnet 5.5，查字典用 Haiku 5.5）',
   gemini: '自動（最新的 Flash，忙碌時換別的）',
@@ -1574,7 +1582,7 @@ async function runAI(job, manual) {
     if (r.error || !Array.isArray(r.lines)) return null;
     const map = {};
     texts.forEach((t, i) => { if (r.lines[i]) map[t] = r.lines[i]; });
-    const aiSrc = { type: 'ai', label: `AI 翻譯（${AI_NAME[r.provider] || prov}${r.model ? ' ' + r.model : ''}，僅供參考）`, hit: Object.keys(map).length, total: texts.length };
+    const aiSrc = { type: 'ai', label: aiLabel(AI_NAME[r.provider] || prov, r.model), hit: Object.keys(map).length, total: texts.length };
     store.set('zhai:' + vid, { map, src: aiSrc });
     logSpend(r);
     return { map, aiSrc };
@@ -1622,7 +1630,7 @@ async function runAI(job, manual) {
   const map = { ...old };
   texts.forEach((t, i) => { if (r.lines[i]) map[t] = r.lines[i]; });
   const total = texts.length, hit = texts.filter(t => map[t]).length;
-  const aiSrc = { type: 'ai', label: `AI 翻譯（${AI_NAME[r.provider] || prov}${r.model ? ' ' + r.model : ''}，僅供參考）`, hit, total };
+  const aiSrc = { type: 'ai', label: aiLabel(AI_NAME[r.provider] || prov, r.model), hit, total };
   setTranslation(map, aiSrc);
   store.set('zhai:' + vid, { map, src: aiSrc });     // 另存一份：取消網路翻譯後改回 AI 時不用再花錢翻
   setTransBtn();
@@ -1695,7 +1703,7 @@ $('#aiTest').onclick = async (e) => {
     }));
     const out = Array.isArray(r.lines) && r.lines[0];
     if (!r.error && !out) r.error = 'AI 沒有回傳翻譯，請換個模型再試';
-    setIcon(st, r.error ? 'x' : 'check', r.error ? r.error : `可以用（${r.model || ''}）：「夜空に光る星を見ていた」→「${out}」`);
+    setIcon(st, r.error ? 'x' : 'check', r.error ? r.error : `可以用（${modelText(r.model)}）：「夜空に光る星を見ていた」→「${out}」`);
     st.className = r.error ? 'bad' : 'ok';
     // 模型被 Google 停用時，主程式會把它從清單拿掉、改回「自動」：重新讀設定，選單跟著更新
     if (r.error && /已經停用/.test(r.error)) { aiCfg = null; await aiConfig(); }
@@ -1865,7 +1873,7 @@ export function renderAi(ai, model, cached) {
   box.innerHTML = '';
   box.hidden = false;
   const t = aiHead('AI 依照這句歌詞校驗');
-  t.appendChild(el('span', 'muted', (model || '') + (cached ? '（之前查過）' : '')));
+  t.appendChild(el('span', 'muted', modelText(model) + (cached ? '（之前查過）' : '')));
   box.appendChild(t);
   const m = el('div', 'aim', ai.meaning);
   const rd = ai.surfaceReading || ai.reading;

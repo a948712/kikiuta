@@ -5,7 +5,7 @@ import {
   setIcon, icoHtml,
 } from './app.js';
 import {
-  vocabAll, toast, ab, postAI, aiConfig, aiReady, aiCfg, AI_NAME, logSpend, aiCacheGet, aiCachePut,
+  vocabAll, toast, ab, postAI, aiConfig, aiReady, aiCfg, AI_NAME, modelText, logSpend, aiCacheGet, aiCachePut,
 } from './study.js';
 // 2026-12-17 加的學習功能（在 extra.js 之後載入，跟其他檔案只透過 App 事件／掛鉤溝通）：
 //  1. 單字熟悉度（不會／學習中／已會）標示＋歌曲難度   2. 每行自動暫停   3. 羅馬拼音   4. 聽寫的 AI 講解
@@ -421,7 +421,7 @@ async function runExplain(force) {
   explainFor = i;
   const key = line.trim() + '|' + words.map(w => w.word + ':' + w.wrong.join('/')).join(',');
   const cached = !force && aiCacheGet('aiExplain', key, AI_EXPLAIN_MAX);
-  if (cached) { renderExplain(cached.e, cached.model + '（之前問過）'); return; }
+  if (cached) { renderExplain(cached.e, modelText(cached.model) + '（之前問過）'); return; }
   box.innerHTML = '<p class="muted">讀取 AI 設定…</p>';
   await aiConfig();
   if (explainFor !== i) return;
@@ -442,7 +442,7 @@ async function runExplain(force) {
   if (r.error) { box.innerHTML = `<p class="aiwarn">沒有成功：${escH(r.error)}</p><p><button class="link" id="dExRetry">${icoHtml('redo')}再試一次</button></p>`; $('#dExRetry').onclick = () => runExplain(true); return; }
   logSpend(r, 'call');
   aiCachePut('aiExplain', key, { e: r.e, model: r.model }, AI_EXPLAIN_MAX);
-  renderExplain(r.e, r.model);
+  renderExplain(r.e, modelText(r.model));
 }
 const jlBadge = (v) => { const m = String(v == null ? '' : v).match(/N?([1-5])/i); return m ? ` <span class="jlbadge jl${m[1]}">N${m[1]}</span>` : ''; };
 function renderExplain(e, model) {

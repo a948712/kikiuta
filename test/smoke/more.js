@@ -457,6 +457,16 @@ const steps = {
       }));
     } finally { await b.close(); }
   },
+  async '翻譯來源的模型寫名稱，不寫代號（以前存的也一樣）'(b, errs) {
+    const { c, p } = await open(b, errs, { library: JSON.stringify({ ppppppppppp: song('[00:01.00]' + LS[0]) }), 'zh:ppppppppppp': JSON.stringify({ [LS[0]]: '聽見你的聲音' }),
+      'zhsrc:ppppppppppp': JSON.stringify({ type: 'ai', label: 'AI 翻譯（Claude claude-opus-5-5，僅供參考）', hit: 1, total: 1 }) });
+    await p.selectOption('#library', 'ppppppppppp'); await p.waitForTimeout(400);
+    const t = await p.textContent('#trSrc'); must(t.includes('AI 翻譯（Claude Opus 5.5，僅供參考）（對到 1/1 行）'), t);
+    const names = await p.evaluate(async () => { const { modelText } = await import('/study.js'); return ['claude-haiku-5-5', 'gemini-3.5-flash-lite', 'deepseek-v4-pro', '', undefined].map(modelText); });
+    must(names.join('|') === 'Claude Haiku 5.5|Gemini 3.5 Flash Lite|DeepSeek V4 Pro||', names);
+    await c.close();
+  },
+
   async '版面：劇院、深夜卡拉 OK 切換時影片不重新載入、每一頁影片都沒被蓋住、字看得清楚、重開會記得、可以換回原版'(b, errs) {
     const lrc = LS.map((x, i) => `[00:${String(i * 4 + 1).padStart(2, '0')}.00]${x}`).join('\n'), day = 864e5;
     const data = () => ({
@@ -506,6 +516,18 @@ const steps = {
       if (v === 'b') {
         must(await p.evaluate(() => { const x = (q) => document.querySelector(q).getBoundingClientRect(); return x('[data-nav="settings"]').right <= x('#url').left && x('#url').right <= x('#loadBtn').left && x('#loadBtn').right <= x('#kkTitle').left; }), at('搜尋框不在設定和歌名中間'));
         must(!/聴き歌|生字|紀錄/.test(await p.textContent('#kkNav') + await p.textContent('#kkSide #kkHint')), at('選單上還有不要的東西'));
+        // 滑鼠移到歌名：完整標題（影片標題很長也一樣）可以選取、複製，不能蓋到影片；移開就收起來
+        const long = '【MV】' + '測試歌のとても長いタイトル'.repeat(7);
+        await p.evaluate(async (t) => { (await import('/app.js')).setInfo({ title: t }); navigator.clipboard.writeText = async (x) => { window.__copied = x; }; }, long);
+        await p.hover('#kkTitle h1'); await p.waitForSelector('#kkFull:not([hidden])', { timeout: 2000 });
+        const bad = await look(); must(!bad.length, at('完整標題：' + bad.slice(0, 6).join('、')));
+        must(await p.evaluate(() => { const f = document.querySelector('#kkFull').getBoundingClientRect(), v = document.querySelector('#playerWrap').getBoundingClientRect(); return f.bottom <= v.top + 0.5 && f.left >= 0 && [...document.querySelectorAll('#kkFull span')].every(e => e.scrollWidth <= e.clientWidth); }), at('完整標題蓋到影片或被截斷'));
+        for (const [n, want] of [['複製歌名', '測試歌 某人'], ['複製影片標題', long]]) { await p.click(`#kkFull [title="${n}"]`); must(await p.evaluate(() => window.__copied) === want, at(n)); }
+        await p.click('#kkFull > div:last-child span', { clickCount: 3 }); await p.mouse.move(300, 400); await p.waitForTimeout(500);
+        must(await p.isVisible('#kkFull') && (await p.evaluate(() => getSelection().toString().trim())) === long, at('選了標題的字，移開就不見了'));
+        await p.keyboard.press('Escape'); must(!await p.isVisible('#kkFull'), at('Esc 沒關掉完整標題'));
+        await p.hover('#kkTitle h1'); await p.waitForSelector('#kkFull:not([hidden])'); await p.mouse.move(300, 400); await p.waitForTimeout(500);
+        must(!await p.isVisible('#kkFull'), at('移開後完整標題還在'));
         await p.click('#kkAll');
         await p.waitForTimeout(300);
         const r = await (await p.$('#lyrics li.current ruby')).boundingBox();

@@ -54,6 +54,7 @@ function build() {
     b.append(el('span', { text: name }), el('i', { hidden: '' }));
     nav.append(b);
   }
+  const full = el('div', { id: 'kkFull', class: 'kk', role: 'group', 'aria-label': '完整標題', hidden: '' });
   const title = el('div', { id: 'kkTitle', class: 'kk' }, el('h1', { lang: 'ja' }), el('span'),
     kkBtn('kkSave', 'save', '儲存', () => $('#saveBtn').click(), '把這首和歌詞存到歌曲清單'));
 
@@ -133,10 +134,59 @@ function build() {
   setIcon(back, 'left', '回歌詞');
   $('#find').prepend(back);
 
-  nav.append(title);
+  nav.append(title, full);
+  hoverFull(nav, title, full);
   document.body.insertBefore(nav, $('header'));
   main.append(box, inf, due, msg, bar);
-  ui = { main, nav, items, title, bar, time, play, box, inf, due, msg, cats, cards };
+  ui = { main, nav, items, title, full, bar, time, play, box, inf, due, msg, cats, cards };
+}
+
+// ---------- 完整標題：滑鼠移到右上角的歌名（或用 Tab 移過去）才出現，可以選取、複製 ----------
+// 只蓋在選單上，不能蓋到影片（YouTube 的規定）：標題長到折行、比選單高時，選單先跟著變高
+let fullTimer = 0;
+const picked = (full) => { const s = getSelection(); return !s.isCollapsed && full.contains(s.anchorNode); };
+function hoverFull(nav, title, full) {
+  const h1 = title.querySelector('h1'), later = (fn, ms) => { clearTimeout(fullTimer); fullTimer = setTimeout(fn, ms); };
+  const leave = () => later(() => { if (!full.matches(':hover, :focus-within, :active') && !picked(full)) closeFull(); }, 250);
+  for (const x of [h1, title.querySelector('span')]) {
+    x.addEventListener('mouseenter', () => later(openFull, 150));
+    x.addEventListener('mouseleave', leave);
+    x.addEventListener('click', openFull);
+  }
+  h1.addEventListener('focus', () => { if (h1.matches(':focus-visible')) openFull(); });
+  h1.addEventListener('blur', leave);
+  full.addEventListener('mouseenter', () => clearTimeout(fullTimer));
+  full.addEventListener('mouseleave', leave);
+  full.addEventListener('focusout', leave);
+  // 選了字以後滑鼠移開也先留著，才來得及按 Ctrl+C；點別的地方就收起來
+  document.addEventListener('pointerdown', (e) => { if (!full.hidden && !full.contains(e.target) && !title.contains(e.target)) closeFull(); }, true);
+  window.addEventListener('resize', closeFull);
+}
+function closeFull() {
+  clearTimeout(fullTimer);
+  if (!ui || ui.full.hidden) return;
+  if (picked(ui.full)) getSelection().removeAllRanges();
+  ui.full.hidden = true; ui.nav.style.minHeight = '';
+}
+async function copyText(text, name) {
+  try { await navigator.clipboard.writeText(text); App.toast(`已複製${name}。`); } catch { App.toast('複製失敗，請選取文字後按 Ctrl+C。'); }
+}
+function openFull() {
+  clearTimeout(fullTimer);
+  if (!on() || !videoId || !ui.full.hidden) return;
+  const song = [info.track, info.artist].filter(Boolean).join(' '), video = info.title || '';
+  const rows = [];
+  if (song) rows.push(['歌名', song]);
+  if (video && video !== song) rows.push(['影片標題', video]);
+  if (!rows.length) return;
+  ui.full.replaceChildren(...rows.map(([name, text]) => el('div', {}, el('span', { lang: 'ja', text }), kkBtn('', 'copy', '', () => copyText(text, name), `複製${name}`))));
+  // 靠右對齊歌名，不要蓋住「儲存」
+  const nav = ui.nav.getBoundingClientRect(), save = $('#kkSave');
+  const right = save.hidden ? ui.title.getBoundingClientRect().right : save.getBoundingClientRect().left - 8;
+  ui.full.style.right = nav.right - right + 'px';
+  ui.full.style.maxWidth = right - nav.left - 12 + 'px';
+  ui.full.hidden = false;
+  if (ui.full.offsetHeight > nav.height) ui.nav.style.minHeight = ui.full.offsetHeight + 'px';
 }
 
 // ---------- 換版面 ----------
@@ -145,6 +195,7 @@ let pop = '';       // 'tool' 調整歌詞、'more' 更多
 function apply() {
   if (on()) build();
   if (!ui) return;
+  closeFull();
   side = false; pop = '';
   if (on()) {
     ui.msg.append(...['#playerNotice', '#syncBox', '#lineAdjBar', '#ctlState'].map(s => { put($(s), ui.msg); return $(s); }));
@@ -225,6 +276,7 @@ for (const id of ['#tapSync', '#lineAdj']) {
     sync();
   });
 }
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui && !ui.full.hidden) { closeFull(); e.stopPropagation(); } }, true);
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pop) { pop = ''; sync(); e.stopPropagation(); } }, true);   // 先關小面板，再按一次才關字典
 
 // ---------- 播放列 ----------
@@ -294,7 +346,10 @@ function paint() {
   const s = id === videoId ? { info, title: info.title } : lib[id];
   const name = id ? (s.info && s.info.track) || s.title || '' : '', artist = (id && s.info && s.info.artist) || '';
   when('song', JSON.stringify([videoId ? name : '', artist]), () => {
-    ui.title.querySelector('h1').textContent = ui.title.title = videoId ? name : '';
+    closeFull();
+    const h1 = ui.title.querySelector('h1');
+    h1.textContent = videoId ? name : '';
+    if (videoId && name) h1.tabIndex = 0; else h1.removeAttribute('tabindex');
     ui.title.querySelector('span').textContent = videoId ? artist : '';
   });
   const canSave = !!videoId && hasLyrics() && (!lib[videoId] || songDirty);

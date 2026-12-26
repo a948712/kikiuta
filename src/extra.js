@@ -5,7 +5,7 @@ import {
 } from './app.js';
 import {
   closeDict, cardMatches, locateWord, flushStats, reloadStats, dictTotals, aiConfig, aiReady,
-  logSpend, postAI, popCtx, vocabAll, stats, toast, aiCfg, AI_NAME, aiCacheGet, aiCachePut,
+  logSpend, postAI, popCtx, vocabAll, stats, toast, aiCfg, AI_NAME, modelText, aiCacheGet, aiCachePut,
 } from './study.js';
 // 跟 app.js／study.js 之間只透過 App 的事件（App.on）和掛鉤（App.xxx = …）溝通，不再覆寫別的檔案的函式或全域變數。
 // 進階學習功能（在 study.js 之後載入）：
@@ -178,7 +178,7 @@ async function openGrammar(ctx, x, y, force) {
   pop.hidden = false;
   const key = ctx.line.trim();
   const cached = !force && gramCache(key);
-  if (cached) { renderGram(cached.g, cached.model + '（之前問過）'); placePop(pop, x, y); return; }
+  if (cached) { renderGram(cached.g, modelText(cached.model) + '（之前問過）'); placePop(pop, x, y); return; }
   body.innerHTML = '<p class="muted">讀取 AI 設定…</p>';
   placePop(pop, x, y);
   await aiConfig();
@@ -199,7 +199,7 @@ async function openGrammar(ctx, x, y, force) {
   if (r.error) { body.innerHTML = `<p class="aiwarn">沒有成功：${esc(r.error)}</p><p class="muted">可以按「重新解說」再試一次。</p>`; return; }
   logSpend(r, 'call');
   gramCache(key, { g: r.g, model: r.model });
-  renderGram(r.g, r.model);
+  renderGram(r.g, modelText(r.model));
   placePop(pop, x, y);
 }
 // AI 回的 JLPT 可能是 "N3"、3、"N3～N2" 或沒有：都轉成字串再找

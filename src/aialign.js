@@ -5,7 +5,7 @@ import {
   $, store, App, videoId, lines, offset, seek, play, now, showTab, setLines, setOffset,
   remapDictKeys, markDirty, lyricSig, notify, info, videoDuration, showToast, setIcon,
 } from './app.js';
-import { postAI, aiConfig, provCfg, logSpend, fmtTWD, aiCfg } from './study.js';
+import { postAI, aiConfig, provCfg, logSpend, fmtTWD, aiCfg, modelText } from './study.js';
 
 const timeSig = (ls) => ls.map(l => l.time).join(',');
 const fmt = (t) => (t === null || t === undefined ? '--:--.--' : LRC.fmt(t).slice(1, -1));
@@ -57,14 +57,14 @@ async function paintCost() {
   const sec = Math.round(videoDuration() || info.lyricDur || 0);
   const texts = AiAlign.request(lines).filter(Boolean);
   const e = AiAlign.estimate({ sec, n: texts.length, chars: texts.join('').length, model, price, last: store.get('aiAlignLast', null) });
-  box.textContent = `預估消耗：${sec ? `這部影片（${mmss(sec)}）` : '一首一般長度的歌（約 4 分鐘）'}約 ${(e.inTok + e.outTok).toLocaleString()} tokens（模型 ${model || '自動'}）` +
+  box.textContent = `預估消耗：${sec ? `這部影片（${mmss(sec)}）` : '一首一般長度的歌（約 4 分鐘）'}約 ${(e.inTok + e.outTok).toLocaleString()} tokens（模型 ${model ? modelText(model) : '自動'}）` +
     (e.usd != null ? `，每次 ${usdText(e.usd)}` : '，價格請看官網') +
     (price && price.free ? '；在 Gemini 免費額度內不收費' : '') + (e.tuned ? '。已依上次實際用量校正。' : '。');
 }
 function spentText(r) {
   const u = r.usage || {};
   const tok = (u.inTok || 0) + (u.outTok || 0);
-  const parts = [`模型 ${r.model}`];
+  const parts = [`模型 ${modelText(r.model)}`];
   if (tok) parts.push(`用了約 ${tok.toLocaleString()} tokens`);
   if (u.usd != null) parts.push(`大約花了 ${usdText(u.usd)}${u.free ? '，在 Gemini 免費額度內的話不收費' : ''}`);
   else parts.push('花費請看官網');
