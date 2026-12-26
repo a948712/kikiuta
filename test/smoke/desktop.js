@@ -50,7 +50,7 @@ const step = async (name, fn) => { try { await fn(); console.log('✓', name); }
   await step('打開一首歌：振假名字典讀得到', async () => {
     await a.p.evaluate(async ({ id }) => {
       const song = { lrc: '[00:01.00]夜空を見上げた\n[00:03.00]君の声が聞こえる', title: 'テスト', offset: 0 };
-      await fetch('/data/set', { method: 'POST', headers: { 'X-App': 'lyrics-player', 'Content-Type': 'application/json' }, body: JSON.stringify({ sets: { library: JSON.stringify({ [id]: song }) } }) });
+      await fetch('/data/set', { method: 'POST', headers: { 'X-App': 'lyrics-player', 'Content-Type': 'application/json' }, body: JSON.stringify({ set: { library: JSON.stringify({ [id]: song }) } }) });
     }, { id: ID });
     await a.p.reload(); await a.p.waitForSelector(`#library option[value="${ID}"]`, { state: 'attached', timeout: 10000 });
     await a.p.selectOption('#library', ID); await a.p.waitForSelector('#lyrics li ruby', { timeout: 30000 });
