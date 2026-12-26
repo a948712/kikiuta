@@ -1,21 +1,66 @@
-# 每次 push／開 PR 自動跑測試、靜態檢查，並確認網頁版和擴充功能還能建置（不用裝 Electron）
+# 每次 push／開 PR 自動檢查：型別和常見錯誤、單元測試、四種畫面測試，還有真的在 Windows 上打包、安裝、打開。
 name: test
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
+concurrency:   # 同一個 PR 又推了新的，舊的那次就不用跑完
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+env:
+  PLAYWRIGHT: '1.63.0'
 jobs:
-  test:
+  unit:
+    name: 檢查、單元測試
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.12'
-      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund   # 桌面版 Claude 的測試要用 @anthropic-ai/sdk（不裝 Electron）
-      - run: npm ci --prefix web --ignore-scripts --no-audit --no-fund
-      - run: npm test   # 斷詞的測試要用 web/ 裡的 kuromoji
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run check
-      # build.js 依賴 src/index.html、web/worker.js、src/jlpt.js 裡的固定標記；改桌面版時這裡會提早發現建置壞掉
-      - run: node web/build.js
-      - run: npm ci --prefix extension --ignore-scripts --no-audit --no-fund
-      - run: node extension/build.js
+      - run: npm test
+      # Cloudflare 部署手機網頁版時只裝 web/ 的套件：這裡照同樣的裝法建一次，少了什麼會提早發現
+      - run: rm -rf node_modules && npm ci --prefix web --ignore-scripts --no-audit --no-fund && npm run build --prefix web
+      - run: npm ci --prefix extension --ignore-scripts --no-audit --no-fund && npm run build --prefix extension
+
+  smoke:
+    name: 畫面測試
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts --no-audit --no-fund && node setup-electron.js
+      - run: npm install --no-save --no-audit --no-fund playwright@$PLAYWRIGHT && npx playwright install --with-deps chromium
+      # GitHub 的 Ubuntu 不讓一般程式開 Chromium 的沙箱；測試自己會加 --no-sandbox
+      - run: npm run smoke
+
+  windows:
+    name: Windows 安裝檔
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node setup-electron.js
+      - run: npm run dist
+      - run: npm install --no-save --no-audit --no-fund playwright@$env:PLAYWRIGHT
+      - name: 安裝、打開、存資料、重開
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem release -Filter 'Kikiuta-Setup-*.exe' | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'kikiuta'
+          Start-Process $setup.FullName -ArgumentList '/S', "/D=$dir" -Wait
+          node test/smoke/desktop.js --exe (Join-Path $dir 'kikiuta.exe')
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Kikiuta-Setup
+          path: release/Kikiuta-Setup-*.exe
+          retention-days: 14
