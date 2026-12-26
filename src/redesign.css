@@ -709,6 +709,10 @@ html[data-ui="v2"] #lyrics {
 html[data-ui="v2"] #lyrics:empty {
   display: none;
 }
+/* 30 行以上一定有捲軸：先固定留好位置。不然每唱一個字，瀏覽器都會先試排「沒有捲軸」的樣子再重排一次，整串歌詞排兩遍 */
+html[data-ui="v2"] #lyrics.long {
+  scrollbar-gutter: stable;
+}
 html[data-ui="v2"] #lyrics li {
   padding: 10px 14px;
   margin-bottom: 3px;

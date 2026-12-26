@@ -1,7 +1,7 @@
 import {
   now, seek, repaintLyrics, showTab, openSaved, pickVideo, $, store, App,
   player, playerReady, videoId, lines, offset, mode, pageState, tokenizer,
-  info, remapDictKeys, dataBroken, LOOK_DEFAULT, libName, libIds, setIcon, paintStamp,
+  info, remapDictKeys, dataBroken, LOOK_DEFAULT, libName, libIds, setIcon, paintStamp, fillList,
 } from './app.js';
 import {
   closeDict, cardMatches, locateWord, flushStats, reloadStats, dictTotals, aiConfig, aiReady,
@@ -348,11 +348,12 @@ App.on('save', (id) => { if (id === videoId) laMark(false); });
 // 'progress'  = { 影片ID: 'new' | 'learning' | 'done' }（自己標的；沒標就依聽寫紀錄自動判斷）
 // 'plMeta'    = { 影片ID: { title, artist } }：從 YouTube Music／YouTube 播放清單匯入、還沒存歌詞的歌的名字
 const PROGRESS_NAME = { new: '新歌', learning: '練習中', done: '學過' };
+let plIds = [];   // 清單上現在的歌，照順序
 const plData = () => { const d = store.get('playlists', {}); d.lists = d.lists || {}; d.cur = d.cur || '*'; if (d.cur !== '*' && !d.lists[d.cur]) d.cur = '*'; return d; };
 function progressOf(id) {
-  const p = store.get('progress', {})[id];
+  const p = store.peek('progress', {})[id];
   if (p) return p;
-  const d = store.get('dict:' + id, null);
+  const d = store.peek('dict:' + id, null);
   return d && Object.keys(d).length ? 'learning' : 'new';
 }
 App.progressName = (id) => PROGRESS_NAME[progressOf(id)];
@@ -416,49 +417,25 @@ function renderPlist() {
   sel.value = d.cur;
   const real = d.cur !== '*';
   $('#plRename').disabled = !real; $('#plDel').disabled = !real;
-  const ids = real ? d.lists[d.cur] : libIds(lib);
+  const ids = plIds = real ? d.lists[d.cur] : libIds(lib);
   const dt = dictTotals();
-  const ol = $('#plList'); ol.innerHTML = '';
+  const ol = $('#plList');
   const cnt = { new: 0, learning: 0, done: 0 }; let ok = 0, all = 0;
-  ids.forEach((id, k) => {
+  fillList(ol, ids.map((id) => {
     const s = lib[id], pg = progressOf(id), sc = songScore(id, dt);
     cnt[pg]++;
     const r = dt[id]; if (r) { ok += r.ok; all += r.ok + r.retry + r.shown; }
-    const li = document.createElement('li'); li.dataset.pg = pg;
-    if (id === videoId) li.classList.add('playing');
-    const m = !s && meta[id];
-    if (!s && !m) li.classList.add('gone');
-    const name = document.createElement('a'); name.className = 'plname';
-    name.textContent = s ? libName(s, id) : m ? `${metaName(m)}（還沒存歌詞）` : `${id}（已從歌曲清單刪除）`;
-    name.title = s ? '播放這首（從這首開始連續播）' : m ? '播放這首（會自動找歌詞）' : '';
-    if (s || m) name.onclick = () => plStart(ids, k);
-    const st = document.createElement('select'); st.className = 'pg pg-' + pg; st.title = '學習進度';
-    for (const [v, t] of Object.entries(PROGRESS_NAME)) { const o = document.createElement('option'); o.value = v; o.textContent = t; st.appendChild(o); }
-    st.value = pg;
-    st.onchange = () => { const p = store.get('progress', {}); p[id] = st.value; store.set('progress', p); renderPlist(); };
-    const info2 = document.createElement('span'); info2.className = 'plinfo muted';
-    const listen = (stats.songs[id] || {}).listen || 0;
-    info2.textContent = [
+    const m = !s && meta[id], listen = (stats.songs[id] || {}).listen || 0;
+    const name = s ? libName(s, id) : m ? `${metaName(m)}（還沒存歌詞）` : `${id}（已從歌曲清單刪除）`;
+    const text = [
       sc.n ? `聽寫 ${sc.n}${sc.total ? '/' + sc.total : ''} 行・一次對 ${sc.rate}%` : '還沒聽寫',
       listen ? `聽了 ${listen >= 3600 ? (listen / 3600).toFixed(1) + ' 小時' : Math.round(listen / 60) + ' 分'}` : '',
       typeof App.songLevelText === 'function' ? App.songLevelText(id) : '',
     ].filter(Boolean).join('　');
-    const bar = document.createElement('i'); bar.className = 'plbar';
-    if (sc.n && sc.total) bar.style.setProperty('--p', Math.min(100, sc.n / sc.total * 100) + '%');
-    li.append(songCover(id, name.onclick), name, st);
-    if (real) {
-      const tools = document.createElement('span'); tools.className = 'pltools';
-      for (const [t, f, tip] of [['up', -1, '往上移'], ['down', 1, '往下移'], ['x', 0, '從這個歌單拿掉']]) {
-        const b = document.createElement('button'); setIcon(b, t); b.title = tip;
-        if (!f) b.className = 'danger'; b.setAttribute('aria-label', tip);
-        b.onclick = () => plMove(k, f);
-        tools.appendChild(b);
-      }
-      li.appendChild(tools);
-    }
-    li.append(info2, bar);
-    ol.appendChild(li);
-  });
+    const p = sc.n && sc.total ? Math.min(100, sc.n / sc.total * 100) + '%' : '', kind = s ? 1 : m ? 2 : 0;
+    return { key: id, sig: [real, pg, kind, name, text, p].join('\0'), make: () => plRow({ id, pg, kind, name, text, p, real }),
+      update: (li) => li.classList.toggle('playing', id === videoId) };
+  }));
   $('#plSum').textContent = ids.length
     ? `共 ${ids.length} 首：學過 ${cnt.done}、練習中 ${cnt.learning}、新歌 ${cnt.new}${all ? `；聽寫一次答對率 ${Math.round(ok / all * 100)}%` : ''}`
     : '';
@@ -468,6 +445,36 @@ function renderPlist() {
   $('#plAuto').checked = store.get('plAuto', true);
   $('#plShuffle').checked = store.get('plShuffle', false);
   $('#plStop').hidden = !plPlaying;
+}
+// 歌單的一列。kind：1 存過歌詞、2 匯入還沒存、0 已經刪除
+function plRow({ id, pg, kind, name: title, text, p, real }) {
+  const li = document.createElement('li'); li.dataset.pg = pg;
+  const at = () => [...li.parentNode.children].indexOf(li);   // 現在是第幾首（移動、刪除別首之後會變）
+  if (!kind) li.classList.add('gone');
+  const name = document.createElement('a'); name.className = 'plname';
+  name.textContent = title;
+  name.title = kind === 1 ? '播放這首（從這首開始連續播）' : kind ? '播放這首（會自動找歌詞）' : '';
+  if (kind) name.onclick = () => plStart(plIds, at());
+  const st = document.createElement('select'); st.className = 'pg pg-' + pg; st.title = '學習進度';
+  for (const [v, t] of Object.entries(PROGRESS_NAME)) { const o = document.createElement('option'); o.value = v; o.textContent = t; st.appendChild(o); }
+  st.value = pg;
+  st.onchange = () => { const m = store.get('progress', {}); m[id] = st.value; store.set('progress', m); renderPlist(); };
+  const info2 = document.createElement('span'); info2.className = 'plinfo muted'; info2.textContent = text;
+  const bar = document.createElement('i'); bar.className = 'plbar';
+  if (p) bar.style.setProperty('--p', p);
+  li.append(songCover(id, name.onclick), name, st);
+  if (real) {
+    const tools = document.createElement('span'); tools.className = 'pltools';
+    for (const [t, f, tip] of [['up', -1, '往上移'], ['down', 1, '往下移'], ['x', 0, '從這個歌單拿掉']]) {
+      const b = document.createElement('button'); setIcon(b, t); b.title = tip;
+      if (!f) b.className = 'danger'; b.setAttribute('aria-label', tip);
+      b.onclick = () => plMove(at(), f);
+      tools.appendChild(b);
+    }
+    li.appendChild(tools);
+  }
+  li.append(info2, bar);
+  return li;
 }
 function plSave(d) { store.set('playlists', d); renderPlist(); }
 $('#plSel').onchange = (e) => {

@@ -196,11 +196,11 @@ test('學習資料：每天自動備份一次、保留 7 天、可以還原（�
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-data-'));
   let day = new Date(2026, 11, 1);
   const a = createDataStore({ getUserDataDir: () => dir, now: () => day });
-  assert.equal(a.dailyBackup(), null);   // 還沒有資料
+  assert.equal(await a.dailyBackup(), null);   // 還沒有資料
   await a.apply({ set: { vocab: '{"夢":1}' } });
-  assert.equal(a.dailyBackup(), '2026-12-01');
-  assert.equal(a.dailyBackup(), null);   // 同一天只備份一次
-  for (let i = 2; i <= 10; i++) { day = new Date(2026, 11, i); a.dailyBackup(); }
+  assert.equal(await a.dailyBackup(), '2026-12-01');
+  assert.equal(await a.dailyBackup(), null);   // 同一天只備份一次
+  for (let i = 2; i <= 10; i++) { day = new Date(2026, 11, i); await a.dailyBackup(); }
   const names = a.listBackups().map(b => b.name);
   assert.equal(names.length, 7);
   assert.equal(names[0], '2026-12-10');
@@ -335,7 +335,7 @@ test('學習資料：還原備份進行中，一般寫入會被拒絕（409）�
   const day = new Date(2026, 0, 2);
   const a = createDataStore({ getUserDataDir: () => dir, now: () => day });
   await a.apply({ set: { stats: '"backup"' } });
-  assert.equal(a.dailyBackup(), '2026-01-02');
+  assert.equal(await a.dailyBackup(), '2026-01-02');
   await a.apply({ set: { stats: '"newer"' } });
   const p = a.restoreBackup('2026-01-02');
   assert.equal(a.isRestoring(), true);

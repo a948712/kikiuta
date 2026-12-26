@@ -4,7 +4,7 @@ import {
   confirmAsk, App, player, playerReady, videoId, lines, offset, syncing,
   dict, speed, singMode, mode, webview, pageState, lyricSig, tokenizer,
   tokenCache, info, ccZh, videoDuration, remapDictKeys, furiFixes,
-  setIcon, icoHtml, CN_NOTE,
+  setIcon, icoHtml, CN_NOTE, fillList,
 } from './app.js';
 // 學習功能：查字典、單字本（間隔重複）、段落重複與速度、跟唱模式、學習紀錄。
 // 這個檔案在 app.js 之後載入，直接使用 app.js 裡的變數和函式。
@@ -530,7 +530,7 @@ $('#dpNote').oninput = () => { if (popCtx) popCtx.noteTouched = true; };
 $('#dpAdd').onclick = () => {
   if (!popCtx) return;
   const w = popCtx.word;
-  const voc = store.get('vocab', {});
+  const voc = store.peek('vocab', {});   // 只讀：要改的那張是另外複製的
   const base = popCtx.lookWord || w.basic;   // 可能形會存成原形（踊れる → 踊る）
   const key = popCardKey(voc);
   const old = voc[key];
@@ -546,8 +546,7 @@ $('#dpAdd').onclick = () => {
   popCtx.noteKey = key; popCtx.noteTouched = false;
   card.upd = Date.now();
   if (!card.line && popCtx.line) Object.assign(card, { line: popCtx.line, vid: popCtx.vid, t: popCtx.t, end: popCtx.end, title: popCtx.title });
-  voc[key] = card;
-  store.set('vocab', voc);
+  store.put('vocab', key, card);
   if (!old) logDay('words');
   setAddBtn();
   updateDueBadge();
@@ -605,7 +604,9 @@ export function dueCards() {
 }
 let lastDue = -1;
 export function updateDueBadge() {
-  const n = dueCards().length;
+  const at = Date.now();
+  let n = 0;
+  for (const c of Object.values(store.peek('vocab', {}))) if (c.due <= at) n++;
   // 單字本開著（沒在複習、沒在改卡片）時，該複習的數量變了：面板上的「開始複習」和剩餘時間也要跟著更新
   if (n !== lastDue && lastDue !== -1 && $('#vocab').classList.contains('active') && !review && !$('#vList .vedit')) { lastDue = n; renderVocab(); }
   lastDue = n;
@@ -620,12 +621,30 @@ updateDueBadge();
 export function schedule(c, g, load = dueLoad(c)) { return SRS.schedule(c, g, Date.now(), load); }
 // 幾天後的那天已經排了幾張別的卡：同一天加的單字才會分散到不同天複習，不會每次都擠在同一天
 function dueLoad(card) {
-  const me = cardKey(card), at = Date.now(), byDay = new Map();
-  for (const c of Object.values(store.peek('vocab', {}))) {
-    if (cardKey(c) === me) continue;
-    const d = SRS.dayStart(c.due, 0); byDay.set(d, (byDay.get(d) || 0) + 1);
+  const byDay = dueDays(), at = Date.now(), mine = store.peek('vocab', {})[cardKey(card)], own = mine ? SRS.dayStart(mine.due, 0) : null;
+  return (days) => { const d = SRS.dayStart(at, days); return (byDay.get(d) || 0) - (d === own ? 1 : 0); };
+}
+// 每一天有幾張卡要複習（全部的卡）。評分只動一張，跟著加減就好，不用整本重算
+let dayMemo = { voc: null, map: null };
+function dueDays() {
+  const voc = store.peek('vocab', {});
+  if (dayMemo.voc !== voc) {
+    const map = new Map(), start = new Map();   // start：每 15 分鐘 → 那天的 0 點（換算日期很慢，同一段時間只算一次）
+    for (const c of Object.values(voc)) {
+      const k = Math.floor(c.due / 9e5);
+      let d = start.get(k); if (d === undefined) start.set(k, d = SRS.dayStart(c.due, 0));
+      map.set(d, (map.get(d) || 0) + 1);
+    }
+    dayMemo = { voc, map };
   }
-  return (days) => byDay.get(SRS.dayStart(at, days)) || 0;
+  return dayMemo.map;
+}
+function putCard(old, card) {
+  const map = dueDays();
+  store.put('vocab', cardKey(card), card);
+  const a = SRS.dayStart(old.due, 0), b = SRS.dayStart(card.due, 0);
+  map.set(a, map.get(a) - 1); map.set(b, (map.get(b) || 0) + 1);
+  dayMemo.voc = store.peek('vocab', {});
 }
 export const ivlText = (c) => c.ivl ? `${c.ivl} 天` : '10 分';
 
@@ -636,58 +655,65 @@ export function dueText(c) {
   return `${Math.round(d / DAY)} 天後`;
 }
 
-// 每張卡片內容的高度（鍵 → px）。畫面外的卡片不排版（style.css 的 content-visibility），高度是估的；
-// 重畫時沿用上次的高度，不然捲到一半重畫（刪除、到了該複習的時間）會跳到別的地方
-const vHeights = new Map();
-function rememberHeights(ol) {
-  const first = ol.firstElementChild;
-  if (!first || !first.offsetHeight) return;   // 清單藏著（複習中、在別的分頁）：量不到
-  for (const li of ol.children) {
-    const cs = li === first || li === first.nextElementSibling ? getComputedStyle(li) : null;   // 第一張沒有上框線，其他都一樣
-    if (cs) rememberHeights.pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth);
-    vHeights.set(li.dataset.k, li.getBoundingClientRect().height - rememberHeights.pad);
-  }
+// 單字本的卡片，新加的在前面；資料沒變就用上次排好的（只讀不改）
+let vocMemo = { raw: null, all: [], hay: new Map() };
+function vocabSorted() {
+  const raw = store.raw('vocab');
+  if (vocMemo.raw !== raw) vocMemo = { raw, all: Object.values(store.peek('vocab', {})).sort((a, b) => b.added - a.added), hay: new Map() };
+  return vocMemo.all;
+}
+// 搜尋用的文字：每張卡只轉一次小寫（比對的規則跟 cardMatches 一樣，欄位之間用換行隔開才不會跨欄位比對到）
+function vocabSearch(all, q) {
+  const k = q.toLowerCase(), hay = vocMemo.hay;
+  if (k.includes('\n')) return all.filter(c => cardMatches(c, q));
+  if (!hay.size) for (const c of all) hay.set(c, [c.w, c.r, c.m, c.note, c.line, c.title].filter(Boolean).join('\n').toLowerCase());
+  return all.filter(c => hay.get(c).includes(k));
 }
 export function renderVocab() {
-  const all = Object.values(store.peek('vocab', {})).sort((a, b) => b.added - a.added);   // 只讀不改
+  const all = vocabSorted();
   const q = $('#vFilter').value.trim();
-  const list = q ? all.filter(c => cardMatches(c, q)) : all;
-  const due = dueCards().length;
+  const list = q ? vocabSearch(all, q) : all;
+  const now = Date.now(), due = all.reduce((n, c) => n + (c.due <= now), 0);
   $('#vDue').textContent = all.length ? `共 ${all.length} 個，${due ? `${due} 個該複習` : '目前沒有要複習的'}` : '';
   $('#vReview').disabled = !due;
   $('#vEmpty').style.display = all.length ? 'none' : '';
-  const ol = $('#vList'); rememberHeights(ol); ol.innerHTML = '';
-  for (const c of list) {
-    const li = document.createElement('li'); li.dataset.k = cardKey(c);
-    const h = vHeights.get(li.dataset.k);
-    if (h) li.style.containIntrinsicSize = `auto ${h}px`;
-    const head = document.createElement('div'); head.className = 'vh';
-    const b = document.createElement('b'); b.textContent = c.w;
-    const r = document.createElement('span'); r.className = 'vr'; r.textContent = c.r && c.r !== c.w ? c.r : '';
-    const due2 = document.createElement('span'); due2.className = 'vdue' + (c.due <= Date.now() ? ' now' : ''); due2.textContent = dueText(c);
-    const del = document.createElement('button'); del.className = 'vdel'; setIcon(del, 'x'); del.title = '從單字本刪除';
-    del.setAttribute('aria-label', `從單字本刪除 ${c.w}`);
-    del.onclick = async (e) => {
-      e.stopPropagation();
-      if (!await confirmAsk(`從單字本刪除「${c.w}」？`, '刪除')) return;
-      const v = vocabAll(); delete v[cardKey(c)]; store.set('vocab', v); renderVocab(); updateDueBadge();
-    };
-    const edit = document.createElement('button'); edit.className = 'vpen'; setIcon(edit, 'pencil'); edit.title = '改讀音、意思、筆記';
-    edit.setAttribute('aria-label', `修改 ${c.w}`);
-    edit.onclick = (e) => { e.stopPropagation(); editCard(li, cardKey(c)); };
-    head.append(b, r, due2, edit, del);
-    li.appendChild(head);
-    const m = document.createElement('div'); m.className = 'vm';
-    m.textContent = [c.note, c.m].filter(Boolean).join('　｜　');
-    li.appendChild(m);
-    if (c.line) { const l = document.createElement('div'); l.className = 'vl'; l.textContent = `「${c.line}」${c.title ? ' — ' + c.title : ''}`; li.appendChild(l); }
-    li.onclick = () => { const rc = li.getBoundingClientRect(); openDict({ surface: c.w, basic: c.w, reading: c.r }, { cardKey: cardKey(c) }, rc.left + 120, rc.top + 20); };
-    ol.appendChild(li);
-  }
+  fillList($('#vList'), list.map(c => ({
+    key: cardKey(c), sig: [c.w, c.r, c.m, c.note, c.line, c.title].join('\0'), make: () => vocabRow(c),
+    update: (li) => {
+      const e = li.firstChild.children[2], t = dueText(c), cls = 'vdue' + (c.due <= Date.now() ? ' now' : '');
+      if (e.textContent !== t) e.textContent = t;
+      if (e.className !== cls) e.className = cls;
+    },
+  })));
+}
+function vocabRow(c) {
+  const li = document.createElement('li'); li.dataset.k = cardKey(c);
+  const head = document.createElement('div'); head.className = 'vh';
+  const b = document.createElement('b'); b.textContent = c.w;
+  const r = document.createElement('span'); r.className = 'vr'; r.textContent = c.r && c.r !== c.w ? c.r : '';
+  const due2 = document.createElement('span');   // 內容由 renderVocab 的 update 填
+  const del = document.createElement('button'); del.className = 'vdel'; setIcon(del, 'x'); del.title = '從單字本刪除';
+  del.setAttribute('aria-label', `從單字本刪除 ${c.w}`);
+  del.onclick = async (e) => {
+    e.stopPropagation();
+    if (!await confirmAsk(`從單字本刪除「${c.w}」？`, '刪除')) return;
+    const v = vocabAll(); delete v[cardKey(c)]; store.set('vocab', v); renderVocab(); updateDueBadge();
+  };
+  const edit = document.createElement('button'); edit.className = 'vpen'; setIcon(edit, 'pencil'); edit.title = '改讀音、意思、筆記';
+  edit.setAttribute('aria-label', `修改 ${c.w}`);
+  edit.onclick = (e) => { e.stopPropagation(); editCard(li, cardKey(c)); };
+  head.append(b, r, due2, edit, del);
+  li.appendChild(head);
+  const m = document.createElement('div'); m.className = 'vm';
+  m.textContent = [c.note, c.m].filter(Boolean).join('　｜　');
+  li.appendChild(m);
+  if (c.line) { const l = document.createElement('div'); l.className = 'vl'; l.textContent = `「${c.line}」${c.title ? ' — ' + c.title : ''}`; li.appendChild(l); }
+  li.onclick = () => { const rc = li.getBoundingClientRect(); openDict({ surface: c.w, basic: c.w, reading: c.r }, { cardKey: cardKey(c) }, rc.left + 120, rc.top + 20); };
+  return li;
 }
 // 改單字卡：讀音、意思、筆記（查字典時抓錯的可以自己改）
 export function editCard(li, key) {
-  const c = vocabAll()[key];
+  const c = store.peek('vocab', {})[key];
   if (!c || li.querySelector('.vedit')) return;
   const box = el('div', 'vedit'), err = el('p', 'verr'), inputs = {};
   err.setAttribute('role', 'alert');
@@ -754,7 +780,7 @@ export function endReview(msg) {
 }
 export function nextCard() {
   if (!review) return;
-  const voc = vocabAll();
+  const voc = store.peek('vocab', {});
   while (review.queue.length && !voc[review.queue[0]]) review.queue.shift();
   if (!review.queue.length) return endReview(`複習完了！這次複習 ${review.done} 張。`);
   const c = voc[review.queue[0]];
@@ -787,10 +813,10 @@ export function showBack() {
 }
 export function grade(g) {
   if (!review || !review.back) return;
-  const voc = vocabAll(); const c = voc[review.cur];
+  const c = store.peek('vocab', {})[review.cur];
   review.queue.shift();
   if (c) {
-    voc[cardKey(c)] = schedule(c, g); store.set('vocab', voc);
+    putCard(c, schedule(c, g));
     if (g === 1) review.queue.push(cardKey(c));      // 忘記的這一輪最後再考一次
     logDay('reviews');
   }
@@ -802,7 +828,7 @@ document.querySelectorAll('#vGrade [data-grade]').forEach(b => b.onclick = (e) =
 $('#vPlay').onclick = async (e) => {
   blurSoon(e);
   if (!review) return;
-  const c = vocabAll()[review.cur]; if (!c || !c.vid) return;
+  const c = store.peek('vocab', {})[review.cur]; if (!c || !c.vid) return;
   if (c.vid !== videoId) {
     const s = store.peek('library', {})[c.vid];
     if (!s) { App.toast(`要先載入這首歌${c.title ? `（${c.title}）` : ''}才能聽例句。`); return; }
@@ -913,7 +939,7 @@ export function validDictLines(id) {
     if (!map.has(l.text)) map.set(l.text, []);
     map.get(l.text).push(l.time);
   }
-  if (dictKeyCache.size > 200) dictKeyCache.clear();
+  if (dictKeyCache.size > 3000) dictKeyCache.clear();
   dictKeyCache.set(id, { sig, map });
   return map;
 }
@@ -923,35 +949,41 @@ export function dictKeyValid(map, key) {
   const ts = map.get(text);
   return !!ts && ts.some(x => Math.abs(x - t) < 0.02);   // 存檔時時間會四捨五入到 0.01 秒
 }
-export function dictTotals() {
-  const out = {};
-  for (const k of store.keys()) {
-    if (!k || !k.startsWith('dict:') || k === 'dict:') continue;
-    const id = k.slice(5);
-    const m = store.peek(k, {}); const r = { ok: 0, retry: 0, shown: 0 };
-    const valid = validDictLines(id);
-    const entries = Object.entries(m);
-    // 一行都對不上（例如舊資料格式）就全部照算，不要把紀錄算成 0
-    const useValid = valid && valid.size && entries.some(([key]) => dictKeyValid(valid, key));
-    for (const [key, v] of entries) {
-      if (useValid && !dictKeyValid(valid, key)) continue;
-      if (r[v] !== undefined) r[v]++;
-    }
-    out[id] = r;
+// 每首歌的聽寫成績；成績和歌詞都沒變的歌用上次算好的
+const totalsCache = new Map();   // 影片 ID → { raw, valid, r }
+function totalOf(id) {
+  const k = 'dict:' + id, raw = store.raw(k), valid = validDictLines(id), old = totalsCache.get(id);
+  if (old && old.raw === raw && old.valid === valid) return old.r;
+  const r = { ok: 0, retry: 0, shown: 0 }, entries = Object.entries(store.peek(k, {}));
+  // 一行都對不上（例如舊資料格式）就全部照算，不要把紀錄算成 0
+  const useValid = valid && valid.size && entries.some(([key]) => dictKeyValid(valid, key));
+  for (const [key, v] of entries) {
+    if (useValid && !dictKeyValid(valid, key)) continue;
+    if (r[v] !== undefined) r[v]++;
   }
-  return out;
+  totalsCache.set(id, { raw, valid, r });
+  return r;
 }
+const dictIds = () => store.keys().filter(k => k.startsWith('dict:') && k !== 'dict:').map(k => k.slice(5));
+export function dictTotals() { return Object.fromEntries(dictIds().map(id => [id, totalOf(id)])); }
+// 開程式之後趁空檔先算好，第一次打開學習紀錄、歌單才不用等
+App.on('dataReady', () => {
+  const ids = dictIds(), step = (d) => {
+    do { if (!ids.length) return; totalOf(ids.pop()); } while (d.timeRemaining() > 2);
+    requestIdleCallback(step);
+  };
+  requestIdleCallback(step);
+});
 
 export function renderStats() {
   flushStats();
   const t = stats.days[dayKey()] || {};
-  const voc = Object.values(vocabAll());
   const cards = [
     ['今天聽歌', mins(t.listen || 0)],
     ['今天聽寫', `${t.dictLines || 0} 行`],
     ['今天複習單字', `${t.reviews || 0} 張`],
     ['連續學習', `${streak()} 天`],
-    ['單字本', `${voc.length} 個`],
+    ['單字本', `${vocabSorted().length} 個`],
   ];
   const box = $('#sToday'); box.innerHTML = '';
   for (const [k, v] of cards) {
@@ -988,9 +1020,7 @@ export function renderStats() {
   const ids = new Set([...Object.keys(stats.songs), ...Object.keys(dt)]);
   const rows = [...ids].map(id => ({ id, s: stats.songs[id] || {}, d: dt[id] }))
     .sort((a, b) => (b.s.last || 0) - (a.s.last || 0));
-  const tb = $('#sSongs tbody'); tb.innerHTML = '';
-  for (const { id, s, d } of rows) {
-    const tr = document.createElement('tr');
+  fillList($('#sSongs tbody'), rows.length ? rows.map(({ id, s, d }) => {
     const n = d ? d.ok + d.retry + d.shown : 0;
     const cells = [
       s.title || (lib[id] && lib[id].title) || id,
@@ -998,12 +1028,25 @@ export function renderStats() {
       s.listen ? mins(s.listen) : '—',
       s.plays ? `${s.plays} 次` : '—',
       n ? `${s.lines ? Math.min(n, s.lines) + '/' + s.lines : n} 行，一次對 ${Math.round(d.ok / n * 100)}%` : '—',
-      s.last ? new Date(s.last).toLocaleDateString() : '—',
+      s.last ? localDate(s.last) : '—',
     ];
-    for (const c of cells) { const td = document.createElement('td'); td.textContent = c; tr.appendChild(td); }
-    tb.appendChild(tr);
-  }
-  if (!rows.length) tb.innerHTML = '<tr><td colspan="6" class="muted">還沒有紀錄，播一首歌就會開始記。</td></tr>';
+    return { key: id, sig: cells.join('\0'), make: () => {
+      const tr = document.createElement('tr');
+      for (const c of cells) { const td = document.createElement('td'); td.textContent = c; tr.appendChild(td); }
+      return tr;
+    } };
+  }) : [{ key: '', sig: '', make: () => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td colspan="6" class="muted">還沒有紀錄，播一首歌就會開始記。</td>';
+    return tr;
+  } }], 40, Infinity);
+}
+// toLocaleDateString 很慢（每次都重新準備格式）：共用一個，同一天只算一次
+const dateFmt = new Intl.DateTimeFormat(), dateMemo = new Map();
+function localDate(ms) {
+  const d = new Date(ms), k = d.getFullYear() * 400 + d.getMonth() * 31 + d.getDate();
+  if (!dateMemo.has(k)) dateMemo.set(k, dateFmt.format(d));
+  return dateMemo.get(k);
 }
 $('#sReset').onclick = async () => {
   if (!await confirmAsk('清除聽歌時間、播放次數和每日紀錄？（聽寫成績和單字本會保留）', '清除')) return;

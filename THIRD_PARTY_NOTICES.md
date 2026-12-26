@@ -56,11 +56,19 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## kuromoji.js（`src/fasttok.js` 的斷詞方法）
+
+https://github.com/takuyaa/kuromoji.js
+
+Copyright 2014 Takuya Asano；Copyright 2010-2014 Atilika Inc. and contributors. Licensed under the Apache License, Version 2.0（全文在這個檔案最後）.
+
+修改過：照同樣的方法重寫載入字典和斷詞的部分，讓它比較快；斷詞結果一樣。
+
 ## 執行時下載的套件
 
 `npm install` 時才下載、沒有放在這個 repository 裡的套件（Electron、kuromoji 與其字典、@anthropic-ai/sdk 等），各自依照它們自己的授權條款。
 
-## Apache License 2.0（OpenCC）
+## Apache License 2.0（OpenCC、kuromoji.js）
 
 ```text
 Apache License

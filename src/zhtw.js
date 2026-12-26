@@ -22,7 +22,11 @@
   const REAL = new RegExp(`[${CN}]`);              // 一定是簡體
   const SIMP = new RegExp(`[${CN}${BOTH}]`);       // 簡體，或日文的簡化字
   const SIMP_G = new RegExp(`[${CN}${BOTH}]`, 'g');
-  const TRAD_G = new RegExp(`[${[...new Set(CN_TW + BOTH_TW)].filter(c => !(CN + BOTH + AMBI).includes(c)).join('')}]`, 'g');
+  let tradG = null;                                // 只有繁體才有的字；要用時才建（開程式時不用）
+  const tradRe = () => {
+    if (!tradG) { const no = new Set(CN + BOTH + AMBI); tradG = new RegExp(`[${[...new Set(CN_TW + BOTH_TW)].filter(c => !no.has(c)).join('')}]`, 'g'); }
+    return tradG;
+  };
   const cnt = (s, re) => (s.match(re) || []).length;
 
   let chars = null, words = null, longest = 2;     // 第一次要轉的時候才建，沒有簡體就不花時間
@@ -67,7 +71,7 @@
   // 整份是不是簡體：簡體字比繁體字多。是的話，沒有簡體專用字的行也要轉（「我的心里」）
   function isCn(texts) {
     let s = 0, t = 0;
-    for (const x of texts) if (typeof x === 'string' && !KANA.test(x)) { s += cnt(x, SIMP_G); t += cnt(x, TRAD_G); }
+    for (const x of texts) if (typeof x === 'string' && !KANA.test(x)) { s += cnt(x, SIMP_G); t += cnt(x, tradRe()); }
     return s > t;
   }
 

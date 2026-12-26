@@ -11,6 +11,8 @@ export function showToast(msg, ms = 3500) {
 // ---------- 資料儲存 ----------
 // 學習資料存在主程式的檔案裡（/data/*），不再用 localStorage（有 5～10 MB 上限、而且綁連接埠）。
 // 開程式時一次讀進記憶體，之後 get 是同步的；set 先改記憶體，馬上送去主程式寫檔（同一輪的多次 set 合併成一次）。
+// 每首歌一份的翻譯和聽寫成績（later：主程式說的 key 開頭）可能有幾千筆，畫面出來之後才在背景讀；
+// 還沒讀到就要用的話，當場同步讀進來，所以對其他程式來說跟一次全部讀好是一樣的。
 // 第一次開新版：把舊的 localStorage 全部搬過去（localStorage 原封不動留著當備份）。
 export const API_HEADERS_APP = { 'X-App': 'lyrics-player' };
 export const DATA = new Map();
@@ -21,28 +23,76 @@ export let dataBroken = '';
 let videoLoadedAt = 0;   // 影片載入的時間（lyricsPending 用）
 let migrateRetry = null;   // 搬移舊資料時沒寫成功的 key：等下面的存檔機制準備好再重送
 let dataRepaired = [];     // 內容壞掉、主程式已經用自動備份補回來的資料 [{ name, from }]
-(() => {
-  const getAll = () => {
-    const x = new XMLHttpRequest();
-    x.open('GET', '/data/all', false);   // 同步：後面所有程式一開始就要讀設定
-    x.setRequestHeader('X-App', 'lyrics-player');
-    x.send();
-    return x;
-  };
+let canEdit = false;       // 主程式收得下「只改一小段」（/data/set 的 edit）
+let laterKeys = null;      // 還沒讀的那些 key 的開頭；null＝全部都讀好了
+// 同步讀一次，失敗再試兩次
+function syncGet(url) {
   let x = null, lastErr = null;
   for (let i = 0; i < 3 && !(x && x.status === 200); i++) {
-    try { x = getAll(); } catch (err) { lastErr = err; x = null; }
+    try {
+      x = new XMLHttpRequest();
+      x.open('GET', url, false);
+      x.setRequestHeader('X-App', 'lyrics-player');
+      x.setRequestHeader('X-Part', 'first');
+      x.send();
+    } catch (err) { lastErr = err; x = null; }
   }
+  if (!x) throw lastErr || new Error('沒有回應');
+  return x;
+}
+// 有資料檔讀不到（例如被防毒軟體鎖住）：不能當成「沒有這筆」，不然之後存檔會把檔案裡的資料蓋掉
+const checkBroken = (j) => { if (Array.isArray(j.broken) && j.broken.length) throw new Error(`有 ${j.broken.length} 個資料檔讀不到（${j.broken.slice(0, 3).join('、')}）`); };
+function readFailed(err) {
+  console.error('[store]', err);
+  dataBroken = (err && err.message) || String(err);
+}
+// 還沒讀到就要用：同步讀進來。先只讀那一首的（剛開程式就點歌），要很多首就全部讀
+const laterGot = new Set();   // 已經單獨讀過的歌
+function takeLater(j) {
+  if (!laterKeys) return;   // 已經用同步的方式讀過了
+  const was = laterKeys;
+  laterKeys = null;
+  for (const [k, v] of Object.entries(j.data || {})) if (!laterGot.has(songOf(k, was))) DATA.set(k, v);   // 單獨讀過的可能已經改過了
+  checkBroken(j);
+}
+const songOf = (k, list) => { const p = list.find(x => k.startsWith(x)); return p ? k.slice(p.length) : null; };
+function laterNow(key) {
+  const id = key == null ? null : songOf(String(key), laterKeys);
+  if (key != null && (id === null || laterGot.has(id))) return;
   try {
-    if (!x) throw lastErr || new Error('沒有回應');
+    const one = id && laterGot.size < 8, x = syncGet('/data/later' + (one ? '?id=' + encodeURIComponent(id) : ''));
+    if (x.status !== 200) throw new Error('HTTP ' + x.status);
+    const j = JSON.parse(x.responseText);
+    if (!one) return takeLater(j);
+    laterGot.add(id);
+    for (const [k, v] of Object.entries(j.data)) DATA.set(k, v);
+    checkBroken(j);
+  } catch (err) { laterKeys = null; readFailed(err); setTimeout(showBroken); }
+}
+async function laterSoon() {
+  if (!laterKeys) return;
+  try {
+    const r = await fetch('/data/later', { headers: API_HEADERS_APP });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    takeLater(await r.json());
+    App.emit('dataReady');
+  } catch (err) {
+    if (laterKeys) laterNow();   // 沒讀到：再用同步的方式試，還是不行就改成唯讀並提示
+    else { readFailed(err); showBroken(); }
+  }
+}
+(() => {
+  try {
+    const x = syncGet('/data/all');   // 同步：後面所有程式一開始就要讀設定
     if (x.status === 404) { console.warn('[store] 主程式沒有 /data，改用 localStorage'); return; }
     if (x.status !== 200) throw new Error('HTTP ' + x.status);
     const j = JSON.parse(x.responseText);
     for (const [k, v] of Object.entries(j.data || {})) DATA.set(k, v);
     dataOk = true;
+    canEdit = !!j.edit;
     if (Array.isArray(j.repaired)) dataRepaired = j.repaired;
-    // 有資料檔讀不到（例如被防毒軟體鎖住）：不能當成「沒有這筆」，不然之後存檔會把檔案裡的資料蓋掉
-    if (Array.isArray(j.broken) && j.broken.length) throw new Error(`有 ${j.broken.length} 個資料檔讀不到（${j.broken.slice(0, 3).join('、')}）`);
+    if (Array.isArray(j.later)) laterKeys = j.later;
+    checkBroken(j);
     if (!j.migrated) {
       const set = {};
       for (let i = 0; i < localStorage.length; i++) {
@@ -64,11 +114,12 @@ let dataRepaired = [];     // 內容壞掉、主程式已經用自動備份補�
       }
     }
   } catch (err) {
-    console.error('[store]', err);
-    dataBroken = (err && err.message) || String(err);
+    readFailed(err);
     dataOk = true;   // 用記憶體裡的資料繼續（可能是空的），但不寫檔，避免蓋掉檔案裡的資料
   }
 })();
+// 只改了一小段的（store.put）：只送那一段給主程式，不用整份歌曲清單（好幾 MB）重送。key → { at, was, now }
+const edits = new Map();
 export let pendingSet = {}, pendingDel = new Set(), flushTimer = 0, saveFailShown = false, frozen = false;
 let inflight = null, retryDelay = 3000, lastFlushOk = true, paused = false;
 const schedule = (ms) => { if (!flushTimer) flushTimer = setTimeout(flushData, ms); };
@@ -81,10 +132,11 @@ export function flushData() {
   if (frozen) return Promise.resolve(true);
   if (paused) return Promise.resolve(false);   // 主程式正在還原備份：先留在待寫清單，還原完再說
   if (inflight) return inflight.then(() => flushData());   // 上一批還在寫：寫完再送這一批
-  const set = pendingSet, del = [...pendingDel];
-  pendingSet = {}; pendingDel = new Set();
+  const set = pendingSet, del = [...pendingDel], part = new Map(edits);
+  pendingSet = {}; pendingDel = new Set(); edits.clear();
   if (!Object.keys(set).length && !del.length) return Promise.resolve(lastFlushOk);
-  const body = JSON.stringify({ set, del });
+  let stale = false;   // 有一小段對不起來：馬上改送整份
+  const body = JSON.stringify({ set: Object.fromEntries(Object.entries(set).filter(([k]) => !part.has(k))), del, edit: Object.fromEntries(part) });
   // keepalive（關視窗時也送得出去）最多 64 KiB，算的是 UTF-8 位元組：日文、中文一個字 3 位元組，
   // 用字數判斷會讓 2 萬多字的歌曲清單永遠送不出去（Failed to fetch）
   const keepalive = body.length < 60000 && new TextEncoder().encode(body).length < 60000;
@@ -109,11 +161,13 @@ export function flushData() {
       const why = j.errors && j.errors[failed[0]] ? `（${j.errors[failed[0]]}）` : '';
       const e = new Error(`${failed.length} 項沒寫進檔案${why}`);
       e.partial = true;   // 已經只把失敗的放回去了
+      stale = failed.every(k => part.has(k) && j.errors && j.errors[k] === 'STALE');
       throw e;
     }
     return true;
   }).catch((err) => {
     if (!(err && err.partial)) requeue([...Object.keys(set), ...del]);
+    if (stale) return false;
     if (err && err.quiet) { schedule(1000); return false; }
     schedule(retryDelay);
     retryDelay = Math.min(retryDelay * 2, 60000);
@@ -121,6 +175,7 @@ export function flushData() {
     return false;
   }).then((ok) => {
     inflight = null;
+    if (stale) return flushData();
     lastFlushOk = ok;
     if (ok) {
       retryDelay = 3000;
@@ -135,7 +190,7 @@ const parsedCache = new Map();
 export const store = {
   get(k, d) {
     try {
-      const raw = dataOk ? DATA.get(k) : localStorage.getItem(k);
+      const raw = store.raw(k);
       return raw == null ? d : (JSON.parse(raw) ?? d);
     } catch { return d; }
   },
@@ -150,8 +205,30 @@ export const store = {
     parsedCache.set(k, { raw, val });
     return val ?? d;
   },
-  set(k, v) {
-    const raw = JSON.stringify(v);
+  set(k, v) { return store.write(k, JSON.stringify(v)); },
+  // 只改其中一筆（歌曲清單、單字本：{ 鍵: 值 }，幾百幾千筆）：結果跟 get → 改 → set 一樣，
+  // 但不用整份解析再整份轉成文字，直接在存檔的文字裡換掉那一段。v 存進去之後不要再改它
+  put(k, id, v) {
+    const all = store.peek(k, {}), raw = store.raw(k), next = { ...all, [id]: v };
+    let out, cut = null;
+    if (raw && raw.length > 2 && raw[0] === '{' && raw.endsWith('}') && !Array.isArray(all)) {
+      const key = JSON.stringify(id) + ':', piece = key + JSON.stringify(v);
+      if (!Object.hasOwn(all, id)) cut = { at: raw.length - 1, was: '', now: ',' + piece };
+      else {
+        const was = key + JSON.stringify(all[id]), at = raw.indexOf(was);
+        // 只有一個地方對得上，而且真的是最外層的一筆，才直接換
+        if ((at === 1 || raw[at - 1] === ',') && raw.indexOf(was, at + 1) < 0) cut = { at, was, now: piece };
+      }
+    }
+    out = cut ? raw.slice(0, cut.at) + cut.now + raw.slice(cut.at + cut.was.length) : JSON.stringify(next);
+    // 主程式手上的跟 raw 一樣（沒有還沒送、正在送的）才能只送改的那一段；對不起來時主程式會要整份
+    const part = canEdit && cut && raw !== out && !(k in pendingSet) && !pendingDel.has(k) && !inflight ? { len: raw.length, ...cut } : null;
+    const ok = store.write(k, out);
+    if (ok && part && pendingSet[k] === out) edits.set(k, part);
+    if (ok && dataOk && DATA.get(k) === out) parsedCache.set(k, { raw: out, val: next });
+    return ok;
+  },
+  write(k, raw) {
     if (!dataOk) {
       try { localStorage.setItem(k, raw); return true; } catch {
         showToast('儲存空間已滿，部分資料沒存到。請先「備份到檔案」，再刪除舊歌曲。');
@@ -160,35 +237,42 @@ export const store = {
     }
     if (raw === undefined) return store.remove(k);
     if (frozen) return true;
+    if (laterKeys) laterNow(k);
     if (DATA.get(k) === raw && !pendingDel.has(k)) return true;   // 沒變：不用再寫一次檔
     DATA.set(k, raw);
     if (dataBroken) return false;
-    pendingDel.delete(k); pendingSet[k] = raw;
+    pendingDel.delete(k); pendingSet[k] = raw; edits.delete(k);
     schedule(0);
     return true;
   },
   remove(k) {
     if (!dataOk) { try { localStorage.removeItem(k); } catch {} return true; }
     if (frozen) return true;
+    if (laterKeys) laterNow(k);
     if (!DATA.has(k) && !(k in pendingSet)) return true;
     DATA.delete(k);
     if (dataBroken) return false;
-    delete pendingSet[k]; pendingDel.add(k);
+    delete pendingSet[k]; pendingDel.add(k); edits.delete(k);
     schedule(0);
     return true;
   },
   keys() {
+    if (laterKeys) laterNow();
     if (dataOk) return [...DATA.keys()];
     const out = [];
     for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k) out.push(k); }
     return out;
   },
-  raw(k) { return dataOk ? (DATA.has(k) ? DATA.get(k) : null) : localStorage.getItem(k); },
+  raw(k) {
+    if (!dataOk) return localStorage.getItem(k);
+    if (laterKeys) laterNow(k);
+    return DATA.has(k) ? DATA.get(k) : null;
+  },
   // 回傳 Promise<true|false>：待寫的資料是不是全部寫進檔案了
   flush: () => flushData(),
   pending: () => Object.keys(pendingSet).length + pendingDel.size + (inflight ? 1 : 0),
   // 主程式已經整個換掉資料（從自動備份還原）：畫面重新整理前不要再寫任何東西回去
-  freeze() { frozen = true; paused = false; pendingSet = {}; pendingDel = new Set(); if (flushTimer) { clearTimeout(flushTimer); flushTimer = 0; } },
+  freeze() { frozen = true; paused = false; pendingSet = {}; pendingDel = new Set(); edits.clear(); if (flushTimer) { clearTimeout(flushTimer); flushTimer = 0; } },
   // 還原自動備份前：暫停送出（待寫的資料留著），並等正在送的那一批寫完。還原成功改用 freeze，失敗用 resume
   async pause() { paused = true; if (flushTimer) { clearTimeout(flushTimer); flushTimer = 0; } if (inflight) await inflight.catch(() => {}); },
   resume() { paused = false; if (Object.keys(pendingSet).length || pendingDel.size) schedule(0); },
@@ -341,11 +425,15 @@ window.addEventListener('error', (e) => {
 });
 window.addEventListener('unhandledrejection', (e) => { try { showNotice(`程式錯誤：${e.reason && e.reason.message || e.reason}`); } catch {} });
 // 讀不到學習資料：畫面最上面一直顯示（不會被換影片的提示蓋掉）
-if (dataBroken) {
+function showBroken() {
+  if (!dataBroken || $('#dataWarn')) return;
   const w = document.createElement('div'); w.id = 'dataWarn'; w.setAttribute('role', 'alert');
   setIcon(w, 'warn', `讀不到學習資料（${dataBroken}）。為了保護原本的資料，這次的修改都不會儲存。請重開程式；還是不行就到「設定 → 匯出與備份」從自動備份還原。`);
   document.body.prepend(w);
 }
+showBroken();
+// 畫面和振假名字典都準備好之後，再讀剩下的資料
+if (laterKeys) { App.on('tokenizerReady', () => requestIdleCallback(laterSoon, { timeout: 1000 })); setTimeout(laterSoon, 3000); }
 if (dataRepaired.length) {
   const say = dataRepaired.map(x => (x.from ? `「${x.name}」的資料檔壞了，已經改用 ${x.from} 的自動備份，之後新增的可能不見了。`
     : `「${x.name}」的資料檔壞了，也沒有可以用的自動備份，只能從空的開始。有備份檔的話，可以到「設定 → 匯出與備份」還原。`));
@@ -473,6 +561,8 @@ export function loadVideo(id, { fromBareId = false } = {}) {
     renderFound();
     $('#fStatus').textContent = '';
     App.emit('videoChange', id);
+    // 新的歌等一下一定要找歌詞（autoFindRun）：不用等 YouTube 播放器準備好，現在就先問歌名歌手和字幕
+    if (!fromBareId && !store.peek('library', {})[id]) { ytmInfo(id); ccInfo(id); }
   }
   $('#url').value = `https://www.youtube.com/watch?v=${id}`;
   // 播放清單裡的歌：網址框換成了這首的網址，點回搜尋框還能叫出清單選下一首
@@ -701,6 +791,7 @@ export function setLines(newLines) {
     }
     ol.appendChild(li);
   });
+  ol.classList.toggle('long', lines.length >= 30);   // redesign.css：固定留捲軸的位置
   renderEmpty();
   $('#lrcText').value = LRC.stringify(lines);
   if (lines.length && lines[0].time === null) {
@@ -750,9 +841,11 @@ export function tick() {
   if (!syncing && lines.length && lines[0].time !== null) {
     const idx = LRC.indexAt(lines, now() - offset);
     if (idx !== currentIdx) {
-      currentIdx = idx;
-      const items = $('#lyrics').children;
-      for (let i = 0; i < items.length; i++) {
+      const was = currentIdx, items = $('#lyrics').children;
+      currentIdx = idx; nowSpan = null;
+      // 只有前後兩行之間的樣子會變；-2＝歌詞重畫過，全部重新標
+      const from = was === -2 ? 0 : Math.max(0, Math.min(was, idx)), to = was === -2 ? items.length : Math.min(items.length, Math.max(was, idx) + 1);
+      for (let i = from; i < to; i++) {
         items[i].classList.toggle('current', i === idx);
         items[i].classList.toggle('past', i < idx);
       }
@@ -773,6 +866,7 @@ scheduleTick();
 // 這行裡每個字分到的時間依「拍數」分配：漢字看振假名有幾個假名、拗音小字（ゃゅょ）和標點不佔時間。
 export let progOn = store.get('progOn', true);
 let progEl = null;   // 上一次畫進度的歌詞串那一行
+let nowSpan = null;  // 正在唱的這行：{ idx, start, dur }，換行、歌詞重畫才重算
 const SMALL_KANA = /[ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ]/;
 const NO_BEAT = /[\s、。，．,.!?！？「」『』（）()\[\]・…〜~―ー\-♪☆★"'“”‘’]/;
 function beats(str) {
@@ -828,16 +922,25 @@ function karaokeUnits(el) {
   el._ku = units; el._kuFirst = el.firstChild; el._kuLen = el.childNodes.length;
   return units;
 }
+// 一個單位的樣子：唱過了（1）、正在唱（kp＝唱到幾成）、還沒唱（0）。每一格畫面都會叫，沒變就不要動 DOM
+function setUnit(u, s, kp) {
+  if (u.s !== s) {
+    u.s = s;
+    u.el.classList.toggle('k-done', s === 1);
+    u.el.classList.toggle('k-now', s === 2);
+    if (s !== 2 && u.el.style.length) u.el.style.removeProperty('--kp');
+    u.kp = '';
+  }
+  if (s === 2 && u.kp !== (kp = kp.toFixed(3))) u.el.style.setProperty('--kp', u.kp = kp);
+}
 function paintKaraoke(el, p, c) {
   if (!el) return;
   const units = karaokeUnits(el);
+  el._kOn = true;
   if (c !== null && c !== undefined) {   // 有逐字時間：c＝唱到這行文字的第幾個字（可以是小數）
     for (const u of units) {
       const done = u.b <= c, nowOn = !done && u.a <= c && u.b > u.a;
-      u.el.classList.toggle('k-done', done);
-      u.el.classList.toggle('k-now', nowOn);
-      if (nowOn) u.el.style.setProperty('--kp', ((c - u.a) / (u.b - u.a)).toFixed(3));
-      else if (u.el.style.length) u.el.style.removeProperty('--kp');
+      setUnit(u, done ? 1 : nowOn ? 2 : 0, nowOn ? (c - u.a) / (u.b - u.a) : 0);
     }
     return;
   }
@@ -849,14 +952,13 @@ function paintKaraoke(el, p, c) {
     const a = acc; acc += u.w;
     const done = u.w > 0 ? acc <= sung : a < sung;
     const nowOn = !done && u.w > 0 && a <= sung && sung < acc;
-    u.el.classList.toggle('k-done', done);
-    u.el.classList.toggle('k-now', nowOn);
-    if (nowOn) u.el.style.setProperty('--kp', ((sung - a) / u.w).toFixed(3));
-    else if (u.el.style.length) u.el.style.removeProperty('--kp');
+    setUnit(u, done ? 1 : nowOn ? 2 : 0, nowOn ? (sung - a) / u.w : 0);
   }
 }
 function clearKaraoke(el) {
-  if (!el) return;
+  if (!el || !el._kOn) return;   // 沒亮過字：不用找
+  el._kOn = false;
+  for (const u of el._ku || []) u.s = undefined;
   for (const x of el.querySelectorAll('.k-done, .k-now')) { x.classList.remove('k-done', 'k-now'); x.style.removeProperty('--kp'); }
 }
 export function paintProgress(idx, t) {
@@ -869,7 +971,8 @@ export function paintProgress(idx, t) {
     clearKaraoke(nl); clearKaraoke(txt);
     return;
   }
-  const { start, dur } = lineSpan(idx);
+  if (!nowSpan || nowSpan.idx !== idx || !lines[idx + 1]) nowSpan = { idx, ...lineSpan(idx) };   // 最後一行要看影片多長，長度可能晚一點才知道
+  const { start, dur } = nowSpan;
   const c = wordPos(lines[idx], t - start, dur);
   const p = Math.min(1, Math.max(0, (t - start) / dur));
   paintKaraoke(nl, p, c);
@@ -917,6 +1020,20 @@ export function trimCache(map, max) {
   for (const k of map.keys()) { if (n-- <= 0) break; map.delete(k); }
 }
 export function trimTokenCache() { trimCache(tokenCache, 3000); }
+// 一次斷很多行，結果直接給（Map 文字 → 詞），不放進 tokenCache：整個歌曲清單一起算時才不會把正在看的歌擠掉
+export function tokenizeMany(texts) {
+  const out = new Map(), todo = [];
+  for (const t of new Set(texts)) if (tokenCache.has(t)) out.set(t, tokenCache.get(t)); else if (t) todo.push(t);
+  if (!todo.length) return Promise.resolve(out);
+  if (!tkReady) return Promise.resolve(null);
+  if (!kmWorker) { for (const t of todo) out.set(t, tokenizer.tokenize(t)); return Promise.resolve(out); }
+  return new Promise((resolve) => {
+    const id = ++kmSeq;
+    kmWait.set(id, (r) => { if (!r) return resolve(null); for (const t of todo) out.set(t, r[t] || []); resolve(out); });
+    kmWait.get(id).direct = true;
+    kmWorker.postMessage({ type: 'tokenize', id, texts: todo });
+  });
+}
 App.trimCache = trimCache;
 
 export function preTokenize(texts) {
@@ -1160,7 +1277,7 @@ export function loadTokenizer() {
   state.textContent = '（字典載入中…）';
   if (typeof Worker === 'undefined') return loadTokenizerMainThread();
   try {
-    kmWorker = new Worker('kuromoji-worker.js');
+    kmWorker = window.__kmWorker || new Worker('kuromoji-worker.js');   // 電腦版：boot.js 已經先開始載入了
   } catch {
     kmWorker = null;
     return loadTokenizerMainThread();
@@ -1185,15 +1302,19 @@ export function loadTokenizer() {
       else repaintLyrics();
       App.emit('tokenizerReady');
     } else if (msg.type === 'tokens') {
+      const cb = kmWait.get(msg.id);
+      kmWait.delete(msg.id);
+      if (cb && cb.direct) return cb(msg.results || {});
       trimTokenCache();
       for (const [text, toks] of Object.entries(msg.results || {})) tokenCache.set(text, toks);
-      const cb = kmWait.get(msg.id);
-      if (cb) { kmWait.delete(msg.id); cb(); }
+      if (cb) cb();
     } else if (msg.type === 'error') {
       workerFailed();
     }
   };
   kmWorker.onerror = () => workerFailed();
+  if (window.__kmWorker) addEventListener('load', () => kmWorker && kmWorker.postMessage({ type: 'go' }));
+  if (kmWorker.early) setTimeout(() => kmWorker && kmWorker.onmessage(kmWorker.early));
 }
 $('#furi').value = furiMode;
 $('#furi').onchange = (e) => { furiMode = e.target.value; store.set('furi', furiMode); repaintLyrics(); };
@@ -1287,11 +1408,14 @@ function tallestNow(nl) {
 export function keepNowHeight() {
   const nl = $('#nowLine'), body = document.body;
   if (document.documentElement.classList.contains('m')) return;   // 手機網頁版自己排
-  nl.style.minHeight = '';
-  if (!body.classList.contains('sub-below') || !nl.offsetWidth) return;
+  if (!body.classList.contains('sub-below') || !nl.offsetWidth) { nl.style.minHeight = ''; return; }
   const ja = longText(lines.map(l => l.text)), has = (c) => body.classList.contains(c);
   const k = [videoId, layout, ja, tokenCache.has(ja), nl.offsetWidth, getComputedStyle(nl).fontSize, look.rt, look.zh, body.dataset.subfx, has('furi'), has('trans-on') && !!$('#lyrics .zh'), has('zh-no-sub'), $('#roOn').checked, $('#roWhere').value].join('|');
-  if (k !== nowKeepFor) { nowKeepFor = k; nowKeep = tallestNow(nl); }
+  // 每換一行都會來：條件沒變時 min-height 不用先拿掉再量（那樣要多排版兩次），比它高才要改
+  if (k !== nowKeepFor || !nl.style.minHeight) {
+    nl.style.minHeight = '';
+    if (k !== nowKeepFor) { nowKeepFor = k; nowKeep = tallestNow(nl); }
+  } else if (nl.offsetHeight <= Math.ceil(nowKeep)) return;
   nowKeep = Math.max(nowKeep, nl.offsetHeight);
   nl.style.minHeight = nowKeep + 'px';
 }
@@ -1408,6 +1532,8 @@ export function showTab(name) {
   if (sub) store.set('studySub', name);
   const panelName = sub ? 'study' : name;
   const tabName = ['edit', 'sync', 'aialign'].includes(name) ? 'settings' : panelName;
+  const at = sub ? $('#study').scrollTop : 0;
+  if (name !== App.currentTab) trimLists();
   document.querySelectorAll('.tab').forEach(t => { t.classList.toggle('active', t.dataset.tab === tabName); t.setAttribute('aria-selected', String(t.dataset.tab === tabName)); });
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === panelName));
   document.querySelectorAll('.subtab').forEach(t => { t.classList.toggle('active', t.dataset.tab === name); t.setAttribute('aria-selected', String(t.dataset.tab === name)); });
@@ -1417,7 +1543,9 @@ export function showTab(name) {
   else segEnd = null;
   setRate(wantRate());
   App.currentTab = name;
+  App.emit('panelChange', name);   // 先讓版面換好欄寬（ui-v2.js），下面畫清單時才不會先用舊的欄寬排一次
   App.emit('tabChange', name);
+  if (at) fillTo($('#study'), at);
   scheduleTick();
 }
 document.querySelectorAll('.tab, .subtab').forEach(t => t.onclick = () => showTab(t.dataset.tab));
@@ -1886,6 +2014,7 @@ async function autoFindRun(id, title, author, duration) {
   autoWant = { id, want, author: author || '', userPicked: hasLyrics() || !!(autoWant && autoWant.id === id && autoWant.userPicked) };
   // 先問 YouTube Music：歌曲、官方 MV 的歌名歌手是乾淨的（不用從「【MV】歌手『歌名』Official…」去猜）
   $('#fStatus').textContent = '向 YouTube Music 查歌名、歌手…';
+  ccInfo(id);   // 影片的字幕等一下也要用（runFind）：現在就一起問，不要一個等一個
   const ym = await ytmInfo(id);
   if (id !== videoId) return;
   const clean = ytmClean(ym);
@@ -1966,7 +2095,7 @@ export function refineByDuration() {
 // 歌名、歌手 → 羅馬拼音（夜に駆ける → yoru ni kakeru），給找歌詞用。振假名字典還沒載好就等一下（最多 8 秒），還是沒有就不用拼音找
 export async function romaOf(text) {
   if (typeof Romaji === 'undefined' || !text) return '';
-  for (let i = 0; i < 16 && !tkReady; i++) await new Promise(r => setTimeout(r, 500));
+  for (let i = 0; i < 160 && !tkReady; i++) await new Promise(r => setTimeout(r, 50));
   try { const toks = await tokenizeAsync(text); return toks && toks.length ? Romaji.fromTokens(toks) : ''; } catch { return ''; }
 }
 
@@ -1978,7 +2107,7 @@ export async function runFind(want) {
   status.textContent = `搜尋中：${want.track}${want.artist ? ' / ' + want.artist : ''}…`;
   $('#fResults').innerHTML = '';
   const id = videoId;
-  if (id) ytmInfo(id);                   // 這部影片自己的 YouTube Music 歌詞：跟 LRCLIB 同時問
+  if (id) { ytmInfo(id); ccInfo(id); }   // 這部影片自己的 YouTube Music 歌詞、字幕：跟 LRCLIB 同時問
   let lrcErr = null;
   // 先放在區域變數：搜尋還沒回來就換歌時，不能把上一首的結果蓋到 findResults（refineByDuration 會拿去套用）
   let found;
@@ -2249,21 +2378,113 @@ window.__kkBeforeClose = async (choice) => {
   return (await flushData()) ? 'ok' : 'fail';
 };
 
+// ---------- 很長的清單（單字本、歌單、學習紀錄） ----------
+// items：[{ key, sig, make, update }]，照順序放進 box。畫面看得到的（前 first 個）馬上畫，其他的分批趁空檔補上，
+// 所以打開幾千個單字的單字本不會卡住；重畫時 sig 沒變的那一列沿用原本的元素（捲動位置、焦點都不會跑掉）。
+//   make()：做一列新的；update(元素)：每次重畫都叫（只有會隨時間變的部分）
+// first：馬上畫幾個；rest：之後每一批最多做幾毫秒（表格每次加列都要整張重新排版，剩下的一次加完）
+const LISTS = new Map();   // box → { rows: Map key → { el, sig }, job, first }
+export function fillList(box, items, first = 40, rest = 6) {
+  let L = LISTS.get(box);
+  if (!L) LISTS.set(box, L = { rows: new Map(), job: 0 });
+  L.first = first;
+  const job = ++L.job, keep = new Set(), used = new Set();
+  items.forEach((it, k) => {
+    if (used.has(it.key)) it.key += '\0' + k;   // 重複的鍵（匯入的資料）：各自一列
+    used.add(it.key);
+    const r = L.rows.get(it.key);
+    if (r && r.sig === it.sig && !r.el.classList.contains('editing')) keep.add(r.el);
+  });
+  const drop = [...box.childNodes].filter(n => !keep.has(n));
+  if (drop.length > 50 && drop.length > box.childNodes.length / 2) {
+    // 大部分都不要了：先藏起來再全部清掉、放回要留的，比一個一個拿掉快很多（只重算樣式，不會動到捲動位置）
+    const was = box.style.display;
+    box.style.display = 'none'; void getComputedStyle(box).display;
+    box.replaceChildren(); box.style.display = was;
+  } else for (const n of drop) n.remove();
+  if (L.rows.size > items.length + 8000) for (const k of [...L.rows.keys()]) if (!used.has(k)) L.rows.delete(k);   // 用不到的列不要一直留著
+  let i = 0, at = box.firstChild;
+  // 最多做 ms 毫秒、放進 max 列（本來就在原位的不算），全部做完回傳 true
+  const run = (ms, max) => {
+    const t = performance.now();
+    for (let put = 0; i < items.length; i++) {
+      if (put >= max || (put && i % 8 === 0 && performance.now() - t > ms)) return false;
+      const it = items[i];
+      let r = L.rows.get(it.key);
+      if (!r || r.sig !== it.sig || (!keep.has(r.el) && r.el.classList.contains('editing'))) L.rows.set(it.key, r = { el: it.make(), sig: it.sig });
+      if (it.update) it.update(r.el);
+      if (r.el === at) at = at.nextSibling; else { box.insertBefore(r.el, at); put++; }
+    }
+    return true;
+  };
+  L.step = (max) => L.job !== job || run(Infinity, max);
+  const more = () => { if (L.job === job && !run(rest, Infinity)) soon(more); };
+  if (!run(Infinity, first)) soon(more);
+}
+// 幾個分頁共用同一個捲軸（原版的「學習」）：換分頁後要停在原本的位置，先把清單補到那麼長
+function fillTo(scroller, top) {
+  for (const [box, L] of LISTS) if (box.offsetParent && scroller.contains(box)) while (scroller.scrollHeight - scroller.clientHeight < top && !L.step(100));
+  scroller.scrollTop = top;
+}
+// 離開分頁：沒有捲動過的長清單只留前面幾列（其他的留在記憶體），下次打開才不用整串重新排版
+function trimLists() {
+  for (const [box, L] of LISTS) {
+    if (!box.offsetParent || box.childNodes.length <= L.first) continue;
+    let up = box; while (up && !up.scrollTop) up = up.parentElement;
+    if (up) continue;   // 捲到一半：全部留著，回來時還在原位
+    const job = ++L.job;
+    soon(() => { if (L.job === job && !box.offsetParent) while (box.childNodes.length > L.first) box.lastChild.remove(); });
+  }
+}
+// 讓瀏覽器先把畫面更新、處理完點按再繼續
+const soon = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 60 }) : setTimeout(fn, 8));
+
 // ---------- 歌曲清單（存在本機） ----------
 // 畫面上顯示的歌名（歌名 / 歌手；沒有的話用影片標題），歌曲清單和歌單頁都照這個排序
 export const libName = (s, id) => { const i = (s && s.info) || {}; return i.track ? `${i.track}${i.artist ? ' / ' + i.artist : ''}` : String((s && s.title) || id || ''); };
-export const libIds = (lib) => Object.keys(lib).sort((a, b) => libName(lib[a], a).localeCompare(libName(lib[b], b)));
+const byName = new Intl.Collator();   // 跟 localeCompare 的順序一樣，但快很多
+let libMemo = null;   // { lib, ids }：清單沒變就不用重排
+export function libIds(lib) {
+  if (libMemo && libMemo.lib === lib) return [...libMemo.ids];
+  const ids = Object.keys(lib).map(id => [id, libName(lib[id], id)]).sort((a, b) => byName.compare(a[1], b[1])).map(x => x[0]);
+  libMemo = { lib, ids };
+  return [...ids];
+}
+let optSig = null;
 export function refreshLibrary() {
   const lib = store.peek('library', {});
-  const sel = $('#library');
-  sel.innerHTML = '<option value="">— 歌曲清單 —</option>';
-  for (const id of libIds(lib)) {
-    const o = document.createElement('option'); o.value = id;
-    o.textContent = shortName(lib[id]); o.title = lib[id].title;
-    sel.appendChild(o);
+  const sel = $('#library'), ids = libIds(lib);
+  const sig = ids.map(id => `${id}\0${shortName(lib[id])}\0${lib[id].title}`).join('\n');
+  if (sig !== optSig) {
+    optSig = sig;
+    const all = document.createDocumentFragment();
+    for (const id of ids) {
+      const o = document.createElement('option'); o.value = id;
+      o.textContent = shortName(lib[id]); o.title = lib[id].title;
+      all.appendChild(o);
+    }
+    sel.innerHTML = '<option value="">— 歌曲清單 —</option>';
+    sel.appendChild(all);
+    sel.style.contain = ''; measureSoon();
   }
-  if (videoId && lib[videoId]) sel.value = videoId;
+  pickOption(videoId && lib[videoId] ? videoId : '');
 }
+// 選單的寬度由最長的歌名決定，幾百首時每選一首瀏覽器就把全部歌名重量一次（20 毫秒）：先量好、直接告訴它
+let measureTimer = 0;
+function measureSoon() { clearTimeout(measureTimer); measureTimer = setTimeout(() => soon(measureLib), 1200); }
+function measureLib() {
+  const sel = $('#library'), st = sel.style;
+  st.contain = '';
+  if (sel.options.length < 50 || !sel.offsetParent) return;   // 劇院沒有這個選單
+  const was = st.cssText;
+  st.cssText = 'position:absolute;visibility:hidden;width:max-content;max-width:none';
+  const cs = getComputedStyle(sel), w = parseFloat(cs.width) - (cs.boxSizing === 'border-box' ? ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((n, k) => n + parseFloat(cs[k]), 0) : 0);
+  st.cssText = was;
+  if (w > 0) { st.containIntrinsicInlineSize = w + 'px'; st.contain = 'inline-size'; }
+}
+App.on('layoutChange', measureSoon);
+// 選的跟原本一樣就不要再選一次（一樣會重算）
+function pickOption(id) { const sel = $('#library'); if (sel.value !== id) sel.value = id; }
 // 有沒有真正的歌詞（不是空陣列、也不是只有空白行）
 export const hasLyrics = () => lines.some(l => (l.text || '').trim());
 App.hasLyrics = hasLyrics;
@@ -2306,12 +2527,11 @@ $('#saveBtn').onclick = async () => {
 export function saveSong() {
   if (!videoId) return false;
   if (!hasLyrics()) return false;   // 沒有歌詞不存（也不會把清單裡存好的歌詞蓋成空的）
-  const lib = store.get('library', {});
   let title = mode === 'page' && webview ? pageTitle() : (embedData() || {}).title;
   title = title || info.title || videoId;
-  lib[videoId] = { title, lrc: LRC.stringify(lines), offset, upd: Date.now(),
+  const song = { title, lrc: LRC.stringify(lines), offset, upd: Date.now(),
     info: { track: info.track || '', artist: info.artist || '', album: info.album || '', lyricDur: info.lyricDur || 0 } };
-  if (store.set('library', lib)) {
+  if (store.put('library', videoId, song)) {
     songDirty = false;
     refreshLibrary();
     App.emit('save', videoId);
@@ -2346,7 +2566,7 @@ export function openSaved(id) {
   const s = store.peek('library', {})[id]; if (!s) return;
   loadVideo(id); setLines(LRC.parse(s.lrc)); setOffset(s.offset || 0); songDirty = false; showTab('view');
   setInfo({ ...(s.info || {}), title: s.title, source: '歌曲清單' });
-  $('#library').value = id;
+  pickOption(id);
 }
 $('#library').onchange = async (e) => {
   const id = e.target.value;

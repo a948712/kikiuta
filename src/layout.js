@@ -319,9 +319,13 @@ function paintTime() {
   drawTime();
   const t = now(), s = rail.segs;
   let k = s.length - 1;
+  const was = rail.cur;
   while (k > 0 && s[k].t > t) k--;
   if (k !== rail.cur) { s.forEach((x, i) => x.node.classList.toggle('past', i < k)); if (s[rail.cur]) s[rail.cur].node.style.removeProperty('--p'); rail.cur = k; }
-  if (s[k]) s[k].node.style.setProperty('--p', Math.max(0, Math.min(100, (t - s[k].t) / (s[k].end - s[k].t) * 100)).toFixed(1) + '%');
+  if (s[k]) {
+    const p = Math.max(0, Math.min(100, (t - s[k].t) / (s[k].end - s[k].t) * 100)).toFixed(1) + '%';
+    if (s[k].p !== p || k !== was) s[k].node.style.setProperty('--p', s[k].p = p);
+  }
   when('now', mmss(Math.floor(t)), (v) => { $('#kkNow').textContent = v; ui.time.setAttribute('aria-valuenow', String(Math.floor(t))); ui.time.setAttribute('aria-valuetext', v); });
 }
 App.on('tick', () => { if (on() && page() === 'play') paintTime(); });

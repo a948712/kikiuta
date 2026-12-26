@@ -21,7 +21,7 @@ const get = async (s, url) => { let body = ''; await s.dataRoute(url, { method: 
 test('歌曲清單的檔案變成空白或寫到一半：換成最近一份好的自動備份，壞檔留著', async () => {
   for (const bad of ['', '\0'.repeat(500), '{"a":{"title":"夜に']) {
     const s = setup({ 'data/library': bad, 'data/vocab': '{"夢":{}}', 'backups/2026-12-22/library': '\0\0', 'backups/2026-12-21/library': '{"a":1,"b":2}', 'backups/2026-12-20/library': '{"a":1}' });
-    const a = s.make(), day = quiet(() => a.dailyBackup());
+    const a = s.make(), day = await quiet(() => a.dailyBackup());
     assert.equal(a.load().get('library'), '{"a":1,"b":2}');
     assert.equal(a.load().get('vocab'), '{"夢":{}}');
     assert.equal(s.read('data/library'), '{"a":1,"b":2}');
@@ -70,4 +70,71 @@ test('全新安裝一啟動就標記「已搬移」，之後連接埠才可以�
   assert.equal(s.make().isMigrated(), false);
   s.make().markMigrated();
   assert.equal(s.make().isMigrated(), true);
+});
+
+// ---------- 開程式先讀設定、歌曲清單，每首歌一份的翻譯和聽寫成績之後再讀 ----------
+const ask = async (s, url, headers = {}) => { let body = ''; await s.dataRoute(url.split('?')[0], { method: 'GET', url, headers }, { writeHead() {}, setHeader() {}, end(b) { body = String(b || ''); } }); return JSON.parse(body); };
+const FIRST = { 'x-part': 'first' };
+const SONGS = { 'data/library': '{"a":1}', 'data/vocab': '{}', 'data/zh:a': '["甲"]', 'data/zhai:a': '["AI甲"]', 'data/dict:a': '{"1":"ok"}', 'data/zh:b': '["乙"]' };
+const migrate = (s) => fs.writeFileSync(path.join(s.dir, 'data', '.migrated'), '');
+
+test('分兩次讀：先給的沒有每首歌的翻譯，之後給的補齊；合起來跟一次全部讀一樣', async () => {
+  const s = setup(SONGS); migrate(s);
+  const a = s.make(); a.prepareFirst();
+  const one = await ask(a, '/data/all', FIRST), again = await ask(a, '/data/all', FIRST);
+  assert.deepEqual(one, again, '先準備好的跟當場做的一樣');
+  assert.deepEqual(Object.keys(one.data).sort(), ['library', 'vocab']);
+  assert.ok(['zh:', 'zhai:', 'dict:'].every(p => one.later.includes(p)) && one.edit === true);
+  const b = await ask(a, '/data/later?id=a');
+  assert.deepEqual(b.data, { 'zh:a': '["甲"]', 'zhai:a': '["AI甲"]', 'dict:a': '{"1":"ok"}' });
+  const two = await ask(a, '/data/later');
+  assert.deepEqual({ ...one.data, ...two.data }, (await ask(s.make(), '/data/all')).data);
+  assert.equal(Object.keys({ ...one.data, ...two.data }).length, 6);
+  assert.equal((await ask(s.make(), '/data/all')).later, undefined, '沒說要分兩次的（舊的畫面、備份）一次全部給');
+});
+
+test('還沒搬完舊資料時：全部一起給（畫面要知道哪些已經有了）', async () => {
+  const j = await ask(setup(SONGS).make(), '/data/all', FIRST);
+  assert.equal(j.migrated, false); assert.equal(j.later, undefined); assert.equal(Object.keys(j.data).length, 6);
+});
+
+test('還沒讀到的那些也能改、能刪：之後讀進來不會蓋掉新的；今天的自動備份是改之前的內容', async () => {
+  const s = setup(SONGS); migrate(s);
+  const a = s.make(); a.first();
+  await a.apply({ set: { 'zh:a': '["新"]' }, del: ['zh:b'] });
+  const later = await ask(a, '/data/later');
+  assert.equal(later.data['zh:a'], '["新"]'); assert.ok(!('zh:b' in later.data));
+  assert.equal(s.read('data/zh:a'), '["新"]'); assert.ok(!s.ls('data').includes(hex('zh:b')));
+  const day = await a.dailyBackup();
+  assert.equal(s.read(`backups/${day}/zh:a`), '["甲"]'); assert.equal(s.read(`backups/${day}/zh:b`), '["乙"]');
+  assert.ok(s.ls(`backups/${day}`).includes('.migrated'));
+  assert.ok(!s.ls('backups').some(n => n.endsWith('.partial')));
+});
+
+test('自動備份做到一半時存檔：備份不會混進新的內容，關程式前會等它做完', async () => {
+  const s = setup(SONGS); migrate(s);
+  const a = s.make(); a.first();
+  const job = a.dailyBackup();
+  await a.apply({ set: { library: '{"a":2}', 'dict:a': '{}' } });
+  await a.idle();
+  assert.equal(s.read('backups/2026-12-23/library'), '{"a":1}');
+  assert.equal(s.read('backups/2026-12-23/dict:a'), '{"1":"ok"}');
+  assert.equal(s.read('data/library'), '{"a":2}');
+  assert.equal(await job, '2026-12-23');
+  assert.equal(await a.dailyBackup(), null, '一天一次');
+});
+
+test('只送改的那一小段：檔案跟送整份一樣；跟手上的對不起來就不寫，說 STALE 讓畫面重送整份', async () => {
+  const raw = '{"a":{"t":"夜"},"b":{"t":"😀"}}', s = setup({ 'data/library': raw }); migrate(s);
+  const a = s.make();
+  let r = await a.apply({ edit: { library: { len: raw.length, at: 1, was: '"a":{"t":"夜"}', now: '"a":{"t":"夜に駆ける"}' } } });
+  assert.deepEqual([r.n, r.failed], [1, []]);
+  const now = '{"a":{"t":"夜に駆ける"},"b":{"t":"😀"}}';
+  assert.equal(s.read('data/library'), now);
+  for (const e of [{ len: raw.length, at: 1, was: '"a"', now: 'x' }, { len: now.length, at: 2, was: '"a"', now: 'x' }, { len: now.length, at: 1.5, was: '', now: 'x' }, { len: now.length, at: 1, now: 'x' }, null]) {
+    r = await a.apply({ edit: { library: e } });
+    assert.deepEqual([r.n, r.failed, r.errors.library], [0, ['library'], 'STALE']);
+  }
+  assert.deepEqual((await a.apply({ edit: { nothing: { len: 0, at: 0, was: '', now: 'x' } } })).failed, ['nothing']);
+  assert.equal(s.read('data/library'), now); assert.equal(a.load().get('library'), now);
 });

@@ -1,6 +1,6 @@
 /* global LRC, Romaji, Furigana */
 import {
-  $, store, App, videoId, lines, offset, now, seek, pause, play, tokenizer, tkReady, tokenizeAsync,
+  $, store, App, videoId, lines, offset, now, seek, pause, play, tokenizer, tkReady, tokenizeAsync, tokenizeMany,
   repaintLyrics, dictActive, syncing, confirmAsk, furiFixes, dict, dictReveal, info, keyTaken,
   setIcon, icoHtml,
 } from './app.js';
@@ -38,7 +38,7 @@ function famData() {
   const a = store.raw('wordStatus'), b = store.raw('vocab');
   if (memo && memo.a === a && memo.b === b && memo.auto === famAuto && memo.jl === !!window.JLPT) return memo;
   const vocab = new Map();
-  for (const c of Object.values(vocabAll())) {
+  for (const c of Object.values(store.peek('vocab', {}))) {
     if (!c || !c.w) continue;
     const st = (c.ivl || 0) >= KNOWN_IVL ? 'known' : 'learning';
     if (vocab.get(c.w) !== 'learning') vocab.set(c.w, st);   // 同形異音有兩張卡：有一張還在學就算學習中
@@ -149,16 +149,21 @@ $('#dpFam').addEventListener('click', (e) => {
 // ---------- 歌曲難度 ----------
 // 依 JLPT 等級：表裡有等級的詞，涵蓋 90% 要到哪一級（N5 最簡單）；另外算生字（不會）數和已懂比例
 const LV_COVER = 0.9;
-export function analyzeTokens(tokLines) {
-  const seen = new Map();   // 原形 → { jl, st }
+export function analyzeTokens(tokLines) { return levelOf(wordsIn(tokLines)); }
+// 一首歌裡要算的詞：原形 → 等級（跟熟悉度無關，歌詞沒變就不用重算）
+function wordsIn(tokLines) {
+  const seen = new Map();
   for (const toks of tokLines) {
     for (const t of toks || []) {
       if (!countable(t)) continue;
       const b = baseOf(t);
-      if (!seen.has(b)) seen.set(b, { jl: jlptOf(t), st: tokStatus(t) });
+      if (!seen.has(b)) seen.set(b, jlptOf(t));
     }
   }
-  const all = [...seen.values()];
+  return seen;
+}
+function levelOf(words) {
+  const all = [...words].map(([b, jl]) => ({ jl, st: statusOf(b, jl).st }));
   const total = all.length;
   const unk = all.filter(x => x.st === 'unknown').length, learning = all.filter(x => x.st === 'learning').length;
   const listed = all.filter(x => x.jl).map(x => x.jl);
@@ -170,9 +175,8 @@ export function analyzeTokens(tokLines) {
 }
 async function analyzeLines(ls) {
   const texts = [...new Set(ls.map(l => l.text).filter(Boolean))];
-  const toks = [];
-  for (const t of texts) { const r = await tokenizeAsync(t); if (!r) return null; toks.push(r); }
-  return analyzeTokens(toks);
+  const m = await tokenizeMany(texts);
+  return m && analyzeTokens(texts.map(t => m.get(t)));
 }
 const lvName = (r) => (r.lv ? `N${r.lv}` : '—');
 const pct = (r) => (r.total ? Math.round(r.known / r.total * 100) : 0);
@@ -242,6 +246,7 @@ App.songLevelText = (id) => {
   return r && r.total ? `${r.lv ? '難度 N' + r.lv : '難度 —'}・生字 ${r.unk}` : '';
 };
 let plBusy = false;
+const libWords = new Map();   // 影片 ID → { lrc, jl, words }：歌曲清單裡每首歌的詞，熟悉度變了只要重新對一次
 // 簡單的字串雜湊（FNV-1a）：用來判斷歌詞、熟悉度有沒有變，沒變就不用重新斷詞
 function strHash(str) {
   let h = 0x811c9dc5;
@@ -260,19 +265,31 @@ async function levelLibrary() {
   try {
     const lib = store.peek('library', {}), m = store.peek('songLevel', {});
     const upd = {};
-    let changed = false;
-    for (const [id, s] of Object.entries(lib)) {
-      if (!s || !s.lrc) continue;
-      const sig = strHash(s.lrc) + ':' + famSig();
-      const o = m[id];
-      if (o && o.sig === sig) continue;   // 歌詞和熟悉度都沒變：不用重算
-      let ls; try { ls = LRC.parse(s.lrc); } catch { continue; }
-      const r = await analyzeLines(ls);
-      if (!r || !r.total) continue;
-      r.sig = sig;
+    let changed = false, t0 = performance.now();
+    const breathe = async () => { if (performance.now() - t0 > 8) { await new Promise(res => setTimeout(res, 0)); t0 = performance.now(); } };   // 讓畫面有機會更新
+    // 歌詞和熟悉度都沒變的不用重算
+    const todo = Object.entries(lib).filter(([id, s]) => s && s.lrc && !(m[id] && m[id].sig === strHash(s.lrc) + ':' + famSig()));
+    const known = ([id, s]) => { const w = libWords.get(id); return w && w.lrc === s.lrc && w.jl === !!window.JLPT; };
+    const need = todo.filter(x => !known(x));
+    // 還沒斷過詞的歌：一次送 10 首
+    for (let i = 0; i < need.length; i += 10) {
+      const songs = [];
+      for (const [id, s] of need.slice(i, i + 10)) {
+        try { songs.push({ id, lrc: s.lrc, texts: [...new Set(LRC.parse(s.lrc).map(l => l.text).filter(Boolean))] }); } catch { /* 讀不懂的歌詞：跳過 */ }
+      }
+      const got = await tokenizeMany(songs.flatMap(x => x.texts)), jl = !!window.JLPT;
+      if (!got) break;
+      for (const x of songs) { libWords.set(x.id, { lrc: x.lrc, jl, words: wordsIn(x.texts.map(t => got.get(t))) }); await breathe(); }
+    }
+    for (const x of todo) {
+      const [id, s] = x, o = m[id];
+      if (!known(x)) continue;
+      const r = levelOf(libWords.get(id).words);
+      await breathe();
+      if (!r.total) continue;
+      r.sig = strHash(s.lrc) + ':' + famSig();
       if (!o || o.lv !== r.lv || o.unk !== r.unk || o.total !== r.total || o.learning !== r.learning) changed = true;
       upd[id] = r;
-      await new Promise(res => setTimeout(res, 0));   // 讓畫面有機會更新
     }
     // 寫入前重新讀一次：算的這段時間裡目前這首歌可能已經存了新的難度，只合併這次算過的
     const cur = store.get('songLevel', {}), lib2 = store.peek('library', {});

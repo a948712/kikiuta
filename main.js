@@ -9,6 +9,8 @@ const { proxyLrclib, proxyJisho, proxyZh, webSearch, webPage } = require('./lib/
 const { createAiService } = require('./lib/ai');
 const { createYtService } = require('./lib/yt-auth');
 const { createDataStore } = require('./lib/datastore');
+const { createDictPack } = require('./lib/dictpack');
+const { createNetCache } = require('./lib/netcache');
 
 const SRC = path.join(__dirname, 'src');
 // 固定先用 47615：舊版的學習資料在這個網址的 localStorage 裡，第一次開新版時要從這裡搬到檔案。
@@ -38,8 +40,15 @@ if (!firstInstance) {
   };
 
   let KUROMOJI = path.join(__dirname, 'node_modules', 'kuromoji');
-  try { KUROMOJI = path.dirname(require.resolve('kuromoji/package.json')); } catch {}
+  let kmVersion = '';
+  try { KUROMOJI = path.dirname(require.resolve('kuromoji/package.json')); kmVersion = require('kuromoji/package.json').version; } catch {}
 
+  // 整理好的字典（lib/dictpack.js）；DICT 只是 serveFile 用的代號
+  const DICT = 'dict:', dictPack = createDictPack({
+    getUserDataDir: () => app.getPath('userData'), kuromojiDir: KUROMOJI, version: kmVersion,
+  });
+
+  const netCache = createNetCache({ getUserDataDir: () => app.getPath('userData') });
   const aiSvc = createAiService({ getUserDataDir: () => app.getPath('userData'), safeStorage });
   const ytSvc = createYtService({ BrowserWindow, session, getMainWin: () => mainWin });
   const dataSvc = createDataStore({
@@ -73,8 +82,23 @@ if (!firstInstance) {
     "frame-ancestors 'none'",
   ].join('; ');
 
+  // 開程式一定會用到的檔案：趁 Electron 還在準備時先讀好，畫面第一次來拿就直接給。每個只給一次就丟掉，之後照舊從硬碟讀
+  const warm = new Map();
+  function warmUp() {
+    const keep = (file, job) => { job.catch(() => {}); warm.set(file, job); };
+    let names = [];
+    try { names = fs.readdirSync(SRC); } catch {}
+    for (const n of names) if (TYPES[path.extname(n)]) keep(path.join(SRC, n), fs.promises.readFile(path.join(SRC, n)));
+    keep(DICT, dictPack.read());
+    setTimeout(() => warm.clear(), 60000).unref();   // 沒人來拿就不要一直占著記憶體
+  }
+  function readOnce(file) {
+    const job = warm.get(file), read = () => (file === DICT ? dictPack.read() : fs.promises.readFile(file));
+    warm.delete(file);
+    return job ? job.catch(read) : read();
+  }
   function serveFile(file, res) {
-    fs.readFile(file, (err, data) => {
+    readOnce(file).then(data => ({ data, err: !data }), err => ({ err })).then(({ err, data }) => {
       if (res.destroyed) return;
       if (err) { res.writeHead(404); return res.end('not found'); }
       const ext = path.extname(file);
@@ -123,6 +147,7 @@ if (!firstInstance) {
         try { urlPath = decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400); return res.end(); }
         // 路徑裡有 NUL（%00）時 fs.readFile 會直接丟例外，沒接住主程式就會跳錯誤視窗；任何網頁都能送出這種網址
         if (urlPath.includes('\0')) { res.writeHead(400); return res.end(); }
+        if (urlPath === '/kuromoji/pack') return serveFile(DICT, res);
         const km = urlPath.match(/^\/kuromoji\/(build\/kuromoji\.js|dict\/[a-z_]+\.dat\.gz)$/);
         if (km) return serveFile(path.join(KUROMOJI, km[1]), res);
 
@@ -135,8 +160,8 @@ if (!firstInstance) {
 
         const lr = urlPath.match(/^\/lrclib\/(search|get)$/);
         if (lr) return proxyLrclib(lr[1], req.url.split('?')[1] || '', res);
-        if (urlPath === '/jisho') return proxyJisho(req.url.split('?')[1] || '', res);
-        if (urlPath === '/zh') return proxyZh(req.url.split('?')[1] || '', res);
+        if (urlPath === '/jisho') return proxyJisho(req.url.split('?')[1] || '', res, netCache);
+        if (urlPath === '/zh') return proxyZh(req.url.split('?')[1] || '', res, netCache);
         if (/^\/yt\/(search|account|login|loginmsg|logout|playlist|captions|music\/(info|find))$/.test(urlPath)) return ytSvc.ytRoute(urlPath, req, res);
         if (urlPath === '/version') {
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -222,10 +247,8 @@ if (!firstInstance) {
       if (!OK_HOSTS.has(host)) return cb({});
       cb({ requestHeaders: { ...d.requestHeaders, 'X-KK-Token': API_TOKEN } });
     });
-    if (FRESH && !dataSvc.isMigrated()) { try { dataSvc.markMigrated(); } catch (err) { console.error('[datastore] 不能寫入資料夾', err); } }
-    dataSvc.dailyBackup();   // 每天第一次開：先備份學習資料（保留 7 天）
-    let port;
-    try { port = await startServer(); } catch (err) {
+    const { port, err } = await serverUp;
+    if (err) {
       const range = dataSvc.isMigrated() ? `${PORT}～${PORT + PORT_TRIES - 1}` : `${PORT}`, code = err && err.code;
       dialog.showErrorBox('Kikiuta 聴き歌', code === 'EADDRINUSE'
         ? `連接埠（${range}）被占用了，可能另一個「聴き歌」還開著。請先關掉它再開一次。`
@@ -235,7 +258,7 @@ if (!firstInstance) {
       return;
     }
     const home = `http://127.0.0.1:${port}/`;
-    applyTheme(dataSvc.load().get('theme'));
+    applyTheme(dataSvc.first().get('theme'));
     const win = mainWin = new BrowserWindow({
       width: 1280, height: 800, minWidth: 900, minHeight: 600,
       title: 'Kikiuta 聴き歌',
@@ -253,6 +276,14 @@ if (!firstInstance) {
       if (/^https?:\/\//.test(url)) shell.openExternal(url);
     });
     win.loadURL(home);
+    dataSvc.prepareFirst();
+    ytSvc.cleanLoginTemp();
+    // 每天第一次開：備份學習資料（保留 7 天）。等畫面出來才開始，才不會拖慢啟動
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(() => dataSvc.dailyBackup(), 1500);
+      setTimeout(() => netCache.prune(), 20000);
+      setTimeout(() => dictPack.make().catch(err => console.error('[dict]', err.message)), 10000);
+    });
     win.on('closed', () => { mainWin = null; ytSvc.cleanup(); });
 
     // 關視窗前先讓畫面把還沒寫進檔案的資料送出來、等主程式寫完才真的關（不然最後幾秒的修改會不見）
@@ -308,7 +339,11 @@ if (!firstInstance) {
     });
   }
 
-  app.whenReady().then(() => { ytSvc.cleanLoginTemp(); return createWindow(); });
+  // 不用等 Electron 準備好就能做的先做：讀設定和歌曲清單、開本機伺服器、讀好畫面的檔案
+  warmUp();
+  if (FRESH && !dataSvc.isMigrated()) { try { dataSvc.markMigrated(); } catch (err) { console.error('[datastore] 不能寫入資料夾', err); } }
+  const serverUp = startServer().then(port => ({ port }), err => ({ err }));
+  app.whenReady().then(createWindow);
   app.on('will-quit', () => { ytSvc.cleanup(); });
   app.on('window-all-closed', () => app.quit());
 }

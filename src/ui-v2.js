@@ -341,6 +341,7 @@ function build() {
   buildSettingsNav();
   bindGlobalShortcuts();
   // 監聽分頁切換（只監聽 .panel / .subpanel 本身，避免卡拉 OK 逐字變色時高頻觸發）
+  App.on('panelChange', syncActiveState);
   const panelObs = new MutationObserver(syncActiveState);
   qsa('#right .panel, #right .subpanel').forEach((el) => {
     panelObs.observe(el, { attributes: true, attributeFilter: ['class'] });
