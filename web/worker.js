@@ -67,7 +67,7 @@ export default {
       if (p === '/ytm') return await ytm(body || {});
       if (p === '/ai/align') return slowJson((signal) => aiAlign(cleanCfg((body || {})._cfg), body || {}, signal), req.signal);
       if (p === '/ai/config') return json(await aiRoute(p, body || {}));
-      return slowJson(() => aiRoute(p, body || {}), req.signal);   // 整首翻譯也可能超過一分鐘
+      return slowJson((signal) => aiRoute(p, body || {}, signal), req.signal);   // 整首翻譯也可能超過一分鐘
     } catch (err) {
       return json({ error: err.message || String(err) });
     }
@@ -272,8 +272,9 @@ function cleanCfg(raw) {
   if (raw.last && typeof raw.last === 'object') c.last = raw.last;
   return c;
 }
-async function aiRoute(p, body) {
+async function aiRoute(p, body, signal) {
   const c = cleanCfg(body._cfg);
+  c.signal = signal;   // 手機那邊按取消、關掉字典視窗：對 AI 的請求也停掉，不再計費
   if (p === '/ai/config') return aiPublic(c);
   if (p === '/ai/translate') {
     const lines = Array.isArray(body.lines) ? body.lines.map(x => String(x || '').slice(0, 300)).slice(0, 400) : [];
@@ -311,6 +312,8 @@ function aiParse(text, n) {
   return out;
 }
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
+// 等 AI 回應的時間上限；使用者取消時也馬上停
+const untilStop = (c, ms) => (c.signal ? AbortSignal.any([AbortSignal.timeout(ms), c.signal]) : AbortSignal.timeout(ms));
 function aiError(msg, kind) { const e = new Error(msg); e.kind = kind; return e; }
 // 等太久沒回應、送到之後才斷線：對方可能已經算完、照樣收錢，不要重送或換模型，要不要再試由使用者決定（跟桌面版一樣）
 const slowError = (name) => aiError(`${name} 太久沒有回應，請稍後再試或換別的模型`, 'fatal');
@@ -329,13 +332,14 @@ async function readJson(name, r) {
 
 // 依序試每個模型。busy＝伺服器忙：等一下再試一次，還是不行就換下一個；net＝沒連上：只再試一次（換模型也是同一台伺服器）；
 // skip＝這個模型不能用（額度用完、沒有這個模型）：直接換下一個；其他＝停下來
-async function tryModels(list, run) {
+async function tryModels(list, run, signal) {
   let lastErr;
   const tried = [];
   for (const model of list) {
     tried.push(model);
     for (let attempt = 0; attempt < 2; attempt++) {
       try { return await run(model); } catch (err) {
+        if (signal && signal.aborted) throw aiError('已取消', 'fatal');
         lastErr = err;
         if ((err.kind === 'busy' || err.kind === 'net') && attempt === 0) { await wait(2500); continue; }
         if (err.kind === 'busy' || err.kind === 'skip') break;
@@ -367,7 +371,7 @@ async function claudeChat(c, system, user, opt = {}) {
         method: 'POST',
         headers: { 'x-api-key': c.claudeKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
         body: JSON.stringify(params),
-        signal: AbortSignal.timeout(5 * 60 * 1000),
+        signal: untilStop(c, 5 * 60 * 1000),
       });
     } catch (err) { throw fetchError('Claude', err, t0); }
     const j = await readJson('Claude', r);
@@ -385,7 +389,7 @@ async function claudeChat(c, system, user, opt = {}) {
     const text = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
     const u = j.usage || {};
     return { text, model: j.model || model, inTok: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0), outTok: u.output_tokens || 0 };
-  });
+  }, c.signal);
 }
 
 // ---- Gemini（REST，有免費額度） ----
@@ -469,8 +473,8 @@ async function geminiChat(c, system, user, opt = {}) {
     return await tryModels(list, async (model) => {
       const ep = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
       let j;
-      try { j = await geminiCall(c.geminiKey, ep, mkBody(true, model)); }
-      catch (e) { if (e.httpStatus !== 400) throw e; j = await geminiCall(c.geminiKey, ep, mkBody(false, model)); }
+      try { j = await geminiCall(c.geminiKey, ep, mkBody(true, model), c.signal); }
+      catch (e) { if (e.httpStatus !== 400) throw e; j = await geminiCall(c.geminiKey, ep, mkBody(false, model), c.signal); }
       const cand = (j.candidates || [])[0];
       if (!cand) throw aiError('Gemini 拒絕處理這段歌詞' + (j.promptFeedback && j.promptFeedback.blockReason ? `（${j.promptFeedback.blockReason}）` : ''), 'skip');
       const text = ((cand.content && cand.content.parts) || []).filter(p => !p.thought).map(p => p.text || '').join('');
@@ -478,7 +482,7 @@ async function geminiChat(c, system, user, opt = {}) {
       if (pick === 'auto') st.good = model;
       const u = j.usageMetadata || {};
       return { text, model, inTok: u.promptTokenCount || 0, outTok: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) };
-    });
+    }, c.signal);
   } catch (err) { if (st.good && list[0] === st.good) st.good = null; throw err; }
 }
 
@@ -501,7 +505,7 @@ async function deepseekChat(c, system, user, opt = {}) {
           method: 'POST',
           headers: { Authorization: 'Bearer ' + c.deepseekKey, 'Content-Type': 'application/json' },
           body: JSON.stringify(b),
-          signal: AbortSignal.timeout(3 * 60 * 1000),
+          signal: untilStop(c, 3 * 60 * 1000),
         });
       } catch (err) { throw fetchError('DeepSeek', err, t0); }
     };
@@ -527,7 +531,7 @@ async function deepseekChat(c, system, user, opt = {}) {
     if (!text) throw aiError('DeepSeek 沒有回傳內容', 'skip');
     const u = j.usage || {};
     return { text, model: j.model || model, inTok: u.prompt_tokens || 0, outTok: u.completion_tokens || 0 };
-  });
+  }, c.signal);
 }
 
 const RUN = { claude: claudeChat, gemini: geminiChat, deepseek: deepseekChat };
@@ -851,7 +855,7 @@ async function aiAlign(c, b, signal) {
       throw aiError('Gemini 回傳的時間看不懂', 'skip');
     }
     return { parsed, model, inTok, outTok };
-  });
+  }, signal);
   const usd0 = costOf(r.model, r.inTok, r.outTok);
   const usd = usd0 == null ? null : usd0 + wasted.usd;
   const free = !!(PRICES[r.model] && PRICES[r.model].free);

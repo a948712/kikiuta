@@ -5,8 +5,8 @@ const VERSION = '__BUILD__';
 const DICT_VERSION = '__DICT__';
 const CACHE = 'kikiuta-' + VERSION;
 const DICT_CACHE = 'kikiuta-dict-' + DICT_VERSION;
-// 這些都是即時資料（轉送、AI、資料存取），不經過快取
-const API = /^\/(lrclib\/|jisho|zh|raw|ytm|ai\/|data\/)/;
+// 這些都是即時資料（轉送、AI、資料存取），不經過快取（要整個比對：/zh 是翻譯，/zhtw.js 是畫面檔案，沒網路時也要有）
+const API = /^\/((lrclib|ai|data)\/|(jisho|zh|raw|ytm|ytcc)$)/;
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/', '/style.css', '/mobile.css', '/web.js'])).then(() => self.skipWaiting()));

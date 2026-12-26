@@ -325,7 +325,8 @@
     openPop({ basic: w.dataset.b, surface: w.dataset.s, reading: w.dataset.r || '', pos: w.dataset.p || '' }, w);
   });
   async function openPop(word, anchor) {
-    const v = videoEl();
+    const v = videoEl(), li = shownIdx, my = ov;   // 點的是哪一句：等字典的時候字幕會繼續往下跑、可能換影片
+    word.from = my && my.lines[li] ? { l: my.lines[li], vid, title: my.title || meta().title, offset: my.offset || 0 } : null;
     if (cfg.pauseOnLookup && v && !v.paused) { v.pause(); resumeAfter = true; }
     popWord = word;
     popWd.textContent = word.basic;
@@ -333,7 +334,7 @@
     popMorph.textContent = word.surface !== word.basic ? `字幕裡是「${word.surface}」` : '';
     KikiutaDict.render(popBody, null);
     KikiutaDict.renderAi(aiBox, null);
-    const li = shownIdx, lineOf = (k) => (ov && ov.lines[k] && ov.lines[k].p) || '';
+    const lineOf = (k) => (my && my.lines[k] && my.lines[k].p) || '';
     const { vocab = {} } = await B.storage.local.get('vocab');
     setAdd(!!vocab[word.basic]);
     pop.hidden = false;
@@ -355,7 +356,7 @@
     if (popWord !== word) return;
     if (cached) { res.ai = cached.ai; KikiutaDict.renderAi(aiBox, { ...cached, cached: true }, word); return; }
     KikiutaDict.renderAi(aiBox, { wait: true }, word);
-    const near = (d) => { for (let k = li + d; li >= 0 && k >= 0 && ov && k < ov.lines.length; k += d) if (lineOf(k)) return lineOf(k); return ''; };
+    const near = (d) => { for (let k = li + d; li >= 0 && k >= 0 && my && k < my.lines.length; k += d) if (lineOf(k)) return lineOf(k); return ''; };
     let st;
     try {
       const r = await send('api:ai', { path: '/ai/dict', body: KikiutaDict.aiDictBody(word, res, line, near(-1), near(1)) });
@@ -382,10 +383,10 @@
     const w = popWord;
     if (vocab[w.basic]) delete vocab[w.basic];
     else {
-      const l = ov && ov.lines[shownIdx];
+      const f = w.from;
       vocab[w.basic] = {
         word: w.basic, reading: w.reading || '', meaning: KikiutaDict.summary(w.res),
-        line: l ? l.p || '' : '', vid, title: (ov && ov.title) || meta().title, t: l ? Math.max(0, l.t + (ov.offset || 0)) : 0, added: Date.now(),
+        line: f ? f.l.p || '' : '', vid: f ? f.vid : vid, title: f ? f.title : meta().title, t: f ? Math.max(0, f.l.t + f.offset) : 0, added: Date.now(),
       };
     }
     await B.storage.local.set({ vocab });

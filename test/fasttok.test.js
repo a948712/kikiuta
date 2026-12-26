@@ -70,11 +70,13 @@ test('整理好的字典檔：第一次沒有 → 做一個 → 之後讀得到�
   assert.equal(await d.make(), true);
   assert.ok(good.equals(await d.read()));
   assert.equal(await d.make(), false);
-  // kuromoji 換版本：舊的不用，做好新的之後刪掉
+  // kuromoji 換版本：舊的不用，做好新的之後刪掉；上次寫到一半當掉留下的暫存檔也刪掉
   const d2 = make('9.9.9');
+  fs.writeFileSync(path.join(dir, 'dict', `kuromoji-9.9.9-${FastTok.FORMAT}.bin.123.tmp`), 'x');
   assert.equal(await d2.read(), null);
   await d2.make();
   assert.equal(fs.readdirSync(path.join(dir, 'dict')).filter(n => n.endsWith('.bin')).length, 1);
+  assert.equal(fs.readdirSync(path.join(dir, 'dict')).length, 2, '只剩字典和檢查碼');
   assert.ok(await d2.read());
   fs.rmSync(dir, { recursive: true, force: true });
 });

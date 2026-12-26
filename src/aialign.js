@@ -102,8 +102,8 @@ async function startAlign0({ auto = false } = {}) {
   let r;
   try { r = await postAI('/ai/align', body, ac.signal); }
   finally { clearInterval(job.timer); job = null; paintButtons(); }
-  if (r.cancelled) { setStatus('已取消，原本的時間沒有改。'); return; }
-  if (r.error) { setStatus('AI 對時失敗：' + r.error, 'bad'); return; }
+  if (r.cancelled) { if (id === videoId) setStatus('已取消，原本的時間沒有改。'); return; }
+  if (r.error) { if (id === videoId) setStatus('AI 對時失敗：' + r.error, 'bad'); return; }
   logSpend(r, 'align');
   if (r.usage && r.usage.inTok) store.set('aiAlignLast', { model: r.model, sec: body.duration || 0, lines: body.lines.filter(Boolean).length, inTok: r.usage.inTok, outTok: r.usage.outTok || 0 });
   paintCost();
@@ -260,7 +260,8 @@ App.on('tabChange', (n) => { if (n !== 'aialign') { stopCur(); return; } paintCo
 // 選好的歌詞沒有時間軸（app.js 會發這個事件）：有 Gemini 金鑰又開著「自動 AI 對時」，就直接開始
 App.on('needTiming', async () => {
   if (!autoOn() || job || starting) return;
-  if (!await hasGemini()) return;
+  const id = videoId, sig = lyricSig();
+  if (!await hasGemini() || id !== videoId || sig !== lyricSig()) return;   // 等的時候換了歌、換了歌詞
   showTab('aialign');
   startAlign({ auto: true });
 });

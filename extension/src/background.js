@@ -17,7 +17,7 @@ if (typeof XMLHttpRequest === 'undefined') {
   };
 }
 if (typeof importScripts === 'function' && typeof KikiutaAPI === 'undefined') {
-  importScripts('lib/lrc.js', 'lib/lyricclean.js', 'lib/furigana.js', 'lib/romaji.js', 'lib/jlpt.js', 'lib/kuromoji/build/kuromoji.js',
+  importScripts('lib/lrc.js', 'lib/lyricclean.js', 'lib/zhtw.js', 'lib/furigana.js', 'lib/romaji.js', 'lib/jlpt.js', 'lib/kuromoji/build/kuromoji.js',
     'lib/lrclib.js', 'lib/ytparse.js', 'lib/ai.js', 'api.js', 'engine.js');
 }
 const B = typeof browser !== 'undefined' ? browser : chrome;
@@ -160,6 +160,7 @@ async function ai(path, body) {
   }
   const r = await KikiutaAI.aiRoute(path, { ...body, _cfg: cfg });
   if (r && r._last) { const c = await loadAi(); c.last = { ...(c.last || {}), ...r._last }; await saveAi(c); delete r._last; }
+  if (path === '/ai/dict' || path === '/ai/grammar') return ZhTw.answer(r);   // 中文說明偶爾會夾簡體
   return r;
 }
 // 從影片標題認歌名歌手（同桌面版 App.aiSongName），結果記在 storage 'aiTitle'（舊版記在 'aiSong'，格式不同，不再用）
@@ -316,6 +317,7 @@ async function doZh(id, forceAi) {
     if (!aiUsed && (!src || forceAi)) src = 'Google';
     if (!note) note = '中文翻譯：Google 翻譯（僅供參考）。';
   }
+  Object.assign(zh, ZhTw.map(zh));   // 一律繁體
   const now = await getK('song:' + id, null);           // 翻譯期間可能改過時間
   if (!now) return { note };
   await B.storage.local.set({ ['song:' + id]: { ...now, zh, zhSrc: src, saved: Date.now() } });
