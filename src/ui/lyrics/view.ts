@@ -3,7 +3,7 @@
 import * as LRC from '../../core/lrc.ts';
 import { App } from '../base/bus.ts';
 import { scheduleTick } from '../base/clock.ts';
-import { $, panelOpen } from '../base/dom.ts';
+import { $, panelOpen, pressable } from '../base/dom.ts';
 import { song } from '../song.ts';
 import { newSpan, paintProgress, stopProgress } from './progress.ts';
 import { singMode } from './sing.ts';
@@ -43,10 +43,7 @@ export function setLines(newLines) {
     paintText(txt, tStr);
     li.appendChild(txt);
     li.onclick = () => { if (l.time !== null) seek(l.time + song.offset); };
-    if (l.time !== null) {
-      li.tabIndex = 0; li.setAttribute('role', 'button');
-      li.onkeydown = (e) => { if (e.target === li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); li.click(); } };
-    }
+    if (l.time !== null) pressable(li);
     ol.appendChild(li);
   });
   ol.classList.toggle('long', song.lines.length >= 30);   // redesign.css：固定留捲軸的位置
@@ -75,6 +72,7 @@ function paint() {
     for (let i = from; i < to; i++) {
       items[i].classList.toggle('current', i === idx);
       items[i].classList.toggle('past', i < idx);
+      if (i === idx) items[i].setAttribute('aria-current', 'true'); else items[i].removeAttribute('aria-current');
     }
     paintText($('#nowLine'), panelOpen('dict') ? '' : (idx >= 0 ? song.lines[idx].text : ''));
     if (idx >= 0 && panelOpen('view') && performance.now() > userScrollUntil) {

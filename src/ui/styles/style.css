@@ -159,7 +159,7 @@ input[type=checkbox] { width: 15px; height: 15px; margin: 0 2px 0 0; vertical-al
 label { cursor: pointer; }
 
 /* 鍵盤操作時看得到焦點 */
-button:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible,
+button:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible, [role=button]:focus-visible,
 input[type=checkbox]:focus-visible, input[type=range]:focus-visible, input[type=color]:focus-visible {
   outline: 2px solid var(--tint); outline-offset: 2px;
 }
@@ -597,7 +597,7 @@ body.sub-overlay #nowLine { cursor: move; }
 #trSrcView:empty { display: none; }
 #lyrics li .zh { font-family: var(--font-ui); font-size: calc(.78em * var(--zhList, 1)); color: var(--label-2); font-weight: 400; line-height: 1.45; margin-top: 2px; }
 #lyrics li.current .zh { color: var(--label); }
-#lyrics li .zh.wait { font-style: italic; opacity: .7; }
+#lyrics li .zh.wait { font-style: italic; opacity: .9; }
 #nowLine .zhline { font-family: var(--font-ui); font-size: calc(.55em * var(--zh, 1)); color: var(--zhColor, var(--zh-auto)); font-weight: 400; line-height: 1.4; margin-top: .15em; }
 body.zh-no-sub #nowLine .zhline, body.zh-no-list #lyrics li .zh { display: none; }
 

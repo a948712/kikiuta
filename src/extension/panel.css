@@ -8,7 +8,7 @@ button, select, input, textarea { font: inherit; color: var(--fg); background: v
 button { padding: 3px 10px; cursor: pointer; transition: background .12s, border-color .12s; }
 button:hover { background: #363946; }
 button.on { background: rgba(228,89,154,.2); border-color: rgba(228,89,154,.6); color: #ffc2dc; }
-button.primary { background: var(--acc); border-color: var(--acc); color: #fff; }
+button.primary { background: #c9377b; border-color: #c9377b; color: #fff; }
 button.primary:hover { background: #ef6aa8; }
 input, textarea { padding: 6px 9px; width: 100%; outline: none; }
 input:focus, textarea:focus { border-color: var(--acc); }

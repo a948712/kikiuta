@@ -736,7 +736,7 @@ html[data-ui="v2"] #lyrics li.current {
 }
 html[data-ui="v2"] #lyrics li .t {
   font-size: 11.5px;
-  opacity: 0.72;
+  opacity: 0.82;
 }
 html[data-ui="v2"] #emptyMsg {
   flex: 1;

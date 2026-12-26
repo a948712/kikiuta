@@ -148,7 +148,7 @@
     <div id="view" class="panel active" role="tabpanel">
       <p id="trSrcView"></p>
       <p id="songLevel" hidden></p>
-      <ol id="lyrics" aria-label="歌詞"></ol>
+      <ol id="lyrics" role="group" aria-label="歌詞"></ol>
       <button id="backToNow" hidden><svg class="ic" aria-hidden="true"><use href="#i-godown"/></svg><span class="lb">回到目前唱到的這行</span></button>
       <div id="emptyMsg" class="blank">
         <svg class="ic" aria-hidden="true"><use href="#i-lyrics"/></svg>
@@ -334,7 +334,7 @@
       <div class="setrow">
         <span class="lbl">羅馬拼音</span>
         <label class="sw"><input type="checkbox" id="roOn"> 顯示羅馬拼音</label>
-        <select id="roWhere" title="羅馬拼音顯示在哪裡">
+        <select id="roWhere" aria-label="羅馬拼音顯示在哪裡" title="羅馬拼音顯示在哪裡">
           <option value="both">字幕和歌詞串</option>
           <option value="sub">只在字幕</option>
           <option value="list">只在歌詞串</option>
@@ -345,7 +345,7 @@
         <span class="lbl">單字熟悉度</span>
         <label class="sw"><input type="checkbox" id="famOn"> 在歌詞串標示</label>
         <label class="sw"><input type="checkbox" id="famSub"> 影片字幕也標示</label>
-        <select id="famAuto" title="哪些字直接當作已經會了">
+        <select id="famAuto" aria-label="哪些字直接當作已經會了" title="哪些字直接當作已經會了">
           <option value="off">全部要自己標</option>
           <option value="5">N5 的字當作已會</option>
           <option value="4">N5～N4 的字當作已會</option>
@@ -359,7 +359,7 @@
         <span class="lbl">JLPT 等級</span>
         <label class="sw"><input type="checkbox" id="jlptOn"> 在歌詞串標示</label>
         <label class="sw" title="影片下方／疊在影片上的字幕（含全螢幕）"><input type="checkbox" id="jlptSub"> 影片字幕也標示</label>
-        <select id="jlptMode" title="要標示哪些等級">
+        <select id="jlptMode" aria-label="要標示哪些等級" title="要標示哪些等級">
           <option value="all">N5～N1 全部</option>
           <option value="n4">只標 N4～N1</option>
           <option value="n3">只標 N3～N1</option>
@@ -507,7 +507,7 @@
           <button id="dReveal">看答案</button>
           <button id="dExplain" title="講解答錯的字和整句（會顯示答案）" disabled>AI 講解</button>
         </div>
-        <div id="dResult"></div>
+        <div id="dResult" aria-live="polite"></div>
         <div id="dExplainBox" hidden></div>
         <p id="dPoints" class="dpoints"></p>
         <p id="dScore" class="muted"></p>
@@ -628,6 +628,9 @@
     <button id="gpCopy" title="把解說複製到剪貼簿">複製</button>
   </div>
 </div>
+
+<!-- 提示訊息：一開始就要在，螢幕報讀才會唸之後放進去的字 -->
+<div id="toast" role="status"></div>
 
 <script type="module" src="main.js"></script>
 <!-- YouTube 播放器的程式（iframe_api）由 player/youtube.ts 載入：放在這裡的話，YouTube 很慢時整個畫面都要等它 -->

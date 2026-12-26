@@ -108,10 +108,11 @@ flowchart TD
 
 - **單元測試**（`test/*.test.js`）：`core`、`ai`、`shared`、主程式和雲端小幫手的邏輯。
 - **找歌詞的真實測試集**（`test/corpus/`）：錄下兩百多個 YouTube 標題的真實回應來重播。不能套錯歌、一個標題最多 6 個請求。改了算法、出現「有沒錄到的查詢」時不要放寬，先補錄：`node test/corpus/record.js algo src/core/lrclib.ts`，再 `node test/corpus/fixture.js`。看成績：`node test/corpus/evaluate.js all src/core/lrclib.ts all -v`。
-- **畫面測試**（`test/smoke/`）：假的 YouTube 播放器和假的網路資料，其他都是真的。可以只跑名稱有某個字的：`node test/smoke/more.js 快捷鍵`（要先 `node scripts/build.js --test`）。
+- **畫面測試**（`test/smoke/`）：假的 YouTube 播放器和假的網路資料，其他都是真的。可以只跑名稱有某個字的：`node test/smoke/more.js 快捷鍵`（要先 `node scripts/build.js --test`）。每一頁也會用 axe-core 檢查無障礙（`a11y.js`，WCAG 2.1 AA）：按鈕要有名字、字和背景的對比要夠。
 
 ## 踩過的坑
 
+- **點了有作用、但不是 `<button>` 的東西**（一行歌詞、一首歌）用 `base/dom.ts` 的 `pressable()`，鍵盤和螢幕報讀才用得到。
 - **YouTube 播放器不能在 DOM 裡搬**，一搬就重新載入。換版面、換頁只用 CSS 改位置和大小，影片上面也不能蓋東西（YouTube 的規定）。
 - **`await` 之後要重新確認**：等的時候使用者可能換了歌。先記下 `song.id`（或歌詞），回來再比對。
 - **只有劇院用的 CSS** 要以 `html[data-layout]` 開頭，只有電腦版用的寫 `html:not(.m)`，不然會漏到別的版面。

@@ -192,6 +192,7 @@ function dictRender(focus = false) {
     const p = dict.answer[slot];
     el.className = 'slot' + (p === null ? ' empty' : '') + (dict.locked[slot] ? ' good' : '') + (dict.wrong && dict.wrong[slot] ? ' bad' : '');
     el.textContent = p === null ? '' : dict.pool[p].text;
+    el.setAttribute('aria-label', `第 ${slot + 1} 格：${p === null ? '還沒選' : el.textContent}`);
     el.onclick = () => {
       flushWrong();
       const curP = dict.answer[slot];

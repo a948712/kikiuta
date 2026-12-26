@@ -2,7 +2,7 @@
 // 用法：先 node web/build.js --test，再 node test/smoke/mobile.js ["iPhone 13"｜"Pixel 7"]（沒寫就兩種都跑；要有 playwright）
 const { chromium, devices } = require('playwright');
 const fs = require('fs'), path = require('path');
-const { start } = require('./web-server');
+const { start } = require('./web-server'), a11y = require('./a11y');
 const FAKE_YT = fs.readFileSync(path.join(__dirname, 'run.js'), 'utf8').match(/const FAKE_YT = `([\s\S]*?)`;/)[1];
 const must = (v, msg) => { if (!v) throw new Error(msg); };
 (async () => {
@@ -133,6 +133,11 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       await tap('.askBtns button'); await p.waitForFunction(() => /已還原 1 項/.test((document.querySelector('.askMsg') || {}).textContent), null, { timeout: 5000 });
       await Promise.all([p.waitForNavigation(), tap('.askBtns button')]); await wait(1200);
       const lib = await app("m=>m.store.get('library',{})"); must(lib.kkkkkkkkkkk && lib.aaaaaaaaaaa, '沒有還原 ' + Object.keys(lib));
+    });
+    await step('無障礙：每一頁的按鈕都有名字、字看得清楚（深淺色）', async () => {
+      const bad = [];
+      for (const colorScheme of ['light', 'dark']) { await p.emulateMedia({ colorScheme, reducedMotion: 'reduce' }); await app("m=>m.openSaved('aaaaaaaaaaa')"); await wait(500); bad.push(...await a11y.scanTabs(p, colorScheme)); }
+      must(!bad.length, bad.join('；'));
     });
     await c.close();
     // 第一次打開（只開過這一次）之後沒網路也打得開。程式只在 https 才裝 service worker，測試是 http，所以自己裝

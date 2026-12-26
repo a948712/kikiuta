@@ -2,6 +2,7 @@
 // 用法：先 node extension/build.js chrome，再 node test/smoke/extension.js（要有 playwright 和 openssl）
 // 背景程式的連線也要攔到，所以不用 Playwright 的 route，而是把所有網址都指到這裡開的 HTTPS 伺服器。
 const { chromium } = require('playwright');
+const a11y = require('./a11y');
 const { execFileSync } = require('child_process');
 const fs = require('fs'), https = require('https'), os = require('os'), path = require('path');
 
@@ -102,6 +103,14 @@ function answer(host, url, body) {
     await step('單字本、找歌詞的分頁', async () => {
       await q.click('nav [data-tab=vocab]'); must(await q.locator('#vList li').count() === 1, '單字本沒有字');
       await q.click('nav [data-tab=find]'); must(await q.locator('#fList li').count() === 1, '沒有搜尋結果');
+    });
+    await step('無障礙：面板每一頁的按鈕都有名字、字看得清楚（深淺色）', async () => {
+      const bad = [];
+      for (const colorScheme of ['light', 'dark']) {
+        await q.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        for (const t of ['lyrics', 'find', 'vocab', 'settings']) { await q.click(`nav [data-tab=${t}]`); await q.waitForTimeout(300); bad.push(...await a11y.scan(q, `${colorScheme} ${t}`)); }
+      }
+      must(!bad.length, bad.join('；'));
     });
     await step('重新整理影片頁：用存好的歌詞，不重新搜尋', async () => {
       const n = asked.filter(x => x.startsWith('lrclib')).length;

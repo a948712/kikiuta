@@ -1,6 +1,6 @@
 import { App } from '../base/bus.ts';
 import { confirmAsk } from '../base/dialog.ts';
-import { $, el, panelOpen, setIcon } from '../base/dom.ts';
+import { $, el, panelOpen, pressable, setIcon } from '../base/dom.ts';
 import { fillList } from '../base/longlist.ts';
 import { store } from '../base/store.ts';
 import { hira } from '../dictionary/lookup.ts';
@@ -41,7 +41,7 @@ export function renderVocab() {
 function vocabRow(c) {
   const li = document.createElement('li'); li.dataset.k = cardKey(c);
   const head = document.createElement('div'); head.className = 'vh';
-  const b = document.createElement('b'); b.textContent = c.w;
+  const b = document.createElement('b'); b.textContent = c.w; pressable(b, `查 ${c.w}`);
   const r = document.createElement('span'); r.className = 'vr'; r.textContent = c.r && c.r !== c.w ? c.r : '';
   const due2 = document.createElement('span');   // 內容由 renderVocab 的 update 填
   const del = document.createElement('button'); del.className = 'vdel'; setIcon(del, 'x'); del.title = '從單字本刪除';

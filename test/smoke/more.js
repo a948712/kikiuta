@@ -1,10 +1,11 @@
 // 冒煙測試後半：每一步自己開新的視窗，彼此不影響（npm run smoke 會一起跑）。
 // 只跑名稱有某個字的：node test/smoke/more.js 單字卡
+const a11y = require('./a11y');
 const HOME = `http://127.0.0.1:${process.env.SMOKE_PORT || 47615}`;
 const FAKE_YT = `
 window.YT = { loaded: 1, Player: class {
   constructor(id, o) { window.__yt = this; this.o = o; this.t = 0; this.st = -1; this.vid = null; this.rate = 1; this.log = [];
-    const el = document.getElementById(id); const f = document.createElement('iframe'); f.id = id; el.replaceWith(f);
+    const el = document.getElementById(id); const f = document.createElement('iframe'); f.id = id; f.title = '影片'; el.replaceWith(f);
     setTimeout(() => o.events.onReady({ target: this }), 10); }
   _set(s) { this.st = s; this.o.events.onStateChange({ data: s }); }
   cueVideoById(v) { this.vid = v; this.t = 0; setTimeout(() => this._set(5), 10); }
@@ -722,6 +723,28 @@ const steps = {
       await c.close();
     }
   },
+};
+
+// 每種版面、深淺色：每一頁，加上字典、文法、改讀音、對話框、單字卡、搜尋結果
+for (const [v, name] of [['classic', '原版'], ['b', '劇院'], ['k', '深夜卡拉 OK']]) steps[`無障礙：${name}每一頁的按鈕都有名字、字看得清楚（深淺色）`] = async (b, errs) => {
+  const bad = [];
+  await Promise.all(['light', 'dark'].map(async (colorScheme) => {
+    const at = (x) => `${colorScheme} ${x}`;
+    const { c, p } = await open(b, errs, {
+      layout: JSON.stringify(v), trans: 'true', jlpt: 'true', library: JSON.stringify({ ppppppppppp: song(LONG), qqqqqqqqqqq: { ...song(LONG), title: '另一首' } }),
+      vocab: JSON.stringify({ 夢: { w: '夢', r: 'ゆめ', m: '夢想', added: 1, due: 1, line: LS[2], title: '測試歌' }, 声: { w: '声', r: 'こえ', m: '聲音', added: 2, due: 1, line: LS[0], title: '測試歌' } }),
+    }, {}, { ctx: { colorScheme, reducedMotion: 'reduce' } });
+    await p.waitForTimeout(500); bad.push(...await a11y.scan(p, at('剛打開')));
+    await p.evaluate(() => __test.app.openSaved('ppppppppppp')); await p.waitForFunction(() => document.querySelector('#lyrics ruby'), null, { timeout: 15000 });
+    bad.push(...await a11y.scanTabs(p, colorScheme));
+    await p.evaluate(() => { __test.app.showTab('vocab'); document.querySelector('#vReview').click(); }); await p.waitForTimeout(200); bad.push(...await a11y.scan(p, at('單字卡')));
+    const open1 = async (what, fn, sel) => { await p.evaluate(fn); await p.waitForTimeout(500); must(await p.isVisible(sel), at(what + '沒有打開')); bad.push(...await a11y.scan(p, at(what))); await p.keyboard.press('Escape'); };
+    await open1('字典', () => { __test.app.showTab('view'); __test.app.openDict({ surface: '夢', basic: '夢', reading: 'ゆめ' }, {}, 300, 300); }, '#dictPop');
+    await open1('改讀音', () => __test.app.openFuriEdit(document.querySelector('#lyrics ruby')), '#furiEdit');
+    await open1('對話框', () => { __test.app.confirmAsk('確定嗎？'); }, '.askBox');
+    await c.close();
+  }));
+  must(!bad.length, bad.join('\n  '));
 };
 
 module.exports = steps;

@@ -6,10 +6,15 @@ export const $$ = (s: string, root: ParentNode = document) => [...root.querySele
 export const hit = (e: Event, s: string) => (e.target instanceof Element ? e.target.closest<HTMLElement>(s) : null);
 /** 這個分頁（或子分頁）現在開著嗎 */
 export const panelOpen = (id: string): boolean => $('#' + id).classList.contains('active');
+/** 不是按鈕、但點了有作用的東西（一行歌詞、一筆結果）：用 Tab 移得過去，Enter、空白鍵也能按 */
+export function pressable(el: HTMLElement, label?: string) {
+  el.tabIndex = 0; el.setAttribute('role', 'button');
+  if (label) el.setAttribute('aria-label', label);
+  el.onkeydown = (e) => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); el.click(); } };
+}
 let toastTimer = 0;
 export function showToast(msg: string, ms = 3500) {
-  let t = document.getElementById('toast');
-  if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
+  const t = $('#toast');
   t.textContent = msg; t.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }

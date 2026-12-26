@@ -6,7 +6,7 @@ import type { Progress } from '../base/saved.ts';
 import type { EndAnswer } from '../player/youtube.ts';
 import { App } from '../base/bus.ts';
 import { askDialog } from '../base/dialog.ts';
-import { $, panelOpen, setIcon, showToast } from '../base/dom.ts';
+import { $, panelOpen, pressable, setIcon, showToast } from '../base/dom.ts';
 import { fillList } from '../base/longlist.ts';
 import { store } from '../base/store.ts';
 import { hasLyrics, song } from '../song.ts';
@@ -116,8 +116,8 @@ function plRow({ id, pg, kind, name: title, text, p, real }) {
   const name = document.createElement('a'); name.className = 'plname';
   name.textContent = title;
   name.title = kind === 1 ? '播放這首（從這首開始連續播）' : kind ? '播放這首（會自動找歌詞）' : '';
-  if (kind) name.onclick = () => plStart(plIds, at());
-  const st = document.createElement('select'); st.className = 'pg pg-' + pg; st.title = '學習進度';
+  if (kind) { name.onclick = () => plStart(plIds, at()); pressable(name, `播放 ${title}`); }
+  const st = document.createElement('select'); st.className = 'pg pg-' + pg; st.title = '學習進度'; st.setAttribute('aria-label', `學習進度：${title}`);
   for (const [v, t] of Object.entries(PROGRESS_NAME)) { const o = document.createElement('option'); o.value = v; o.textContent = t; st.appendChild(o); }
   st.value = pg;
   st.onchange = () => { const m = store.get('progress', {}); m[id] = st.value as Progress; store.set('progress', m); renderPlist(); };

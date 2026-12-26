@@ -4,6 +4,7 @@ import * as LRC from '../core/lrc.ts';
 import * as aiConfig from './ai/config.ts';
 import * as aiCost from './ai/cost.ts';
 import * as baseBus from './base/bus.ts';
+import * as baseDialog from './base/dialog.ts';
 import * as baseStore from './base/store.ts';
 import * as dictationDictation from './dictation/dictation.ts';
 import * as dictationScores from './dictation/scores.ts';
@@ -16,6 +17,7 @@ import * as libraryPick from './library/pick.ts';
 import * as lyricsClean from './lyrics/clean.ts';
 import * as lyricsOffset from './lyrics/offset.ts';
 import * as lyricsProgress from './lyrics/progress.ts';
+import * as lyricsReadings from './lyrics/readings.ts';
 import * as lyricsTapsync from './lyrics/tapsync.ts';
 import * as lyricsTokenizer from './lyrics/tokenizer.ts';
 import * as lyricsView from './lyrics/view.ts';
@@ -40,8 +42,8 @@ import * as vocabReview from './vocab/review.ts';
 if (__TEST__) {
   const modules: Record<string, unknown>[] = [
     { get lines() { return song.song.lines; }, get videoId() { return song.song.id; }, get offset() { return song.song.offset; } },
-    aiConfig, aiCost, baseBus, baseStore, dictationDictation, dictationScores, dictionaryLookup, dictionaryPick, dictionaryPopup,
-    findState, libraryLibrary, libraryPick, lyricsClean, lyricsOffset, lyricsProgress, lyricsTapsync, lyricsTokenizer,
+    aiConfig, aiCost, baseBus, baseDialog, baseStore, dictationDictation, dictationScores, dictionaryLookup, dictionaryPick, dictionaryPopup,
+    findState, libraryLibrary, libraryPick, lyricsClean, lyricsOffset, lyricsProgress, lyricsReadings, lyricsTapsync, lyricsTokenizer,
     lyricsView, playerInfo, playerRepeat, playerYoutube, shellTabs, song, statsRecord, translateAi, translateApply,
     translateControl, translateDisplay, translateSources, translateState, vocabBadge, vocabCards, vocabJlpt, vocabList, vocabReview,
   ];

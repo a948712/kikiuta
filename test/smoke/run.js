@@ -9,7 +9,7 @@ require('./server');
 const FAKE_YT = `
 window.YT = { loaded: 1, Player: class {
   constructor(id, o) { window.__yt = this; this.o = o; this.t = 0; this.st = -1; this.vid = null; this.rate = 1;
-    const el = document.getElementById(id); const f = document.createElement('iframe'); f.id = id; el.replaceWith(f);
+    const el = document.getElementById(id); const f = document.createElement('iframe'); f.id = id; f.title = '影片'; el.replaceWith(f);
     setTimeout(() => o.events.onReady({ target: this }), 10); }
   _set(s) { this.st = s; this.o.events.onStateChange({ data: s }); }
   cueVideoById(v) { this.vid = v; this.t = 0; setTimeout(() => this._set(5), 10); }

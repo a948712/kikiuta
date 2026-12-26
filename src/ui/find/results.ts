@@ -3,7 +3,7 @@ import * as LRCLIB from '../../core/lrclib.ts';
 import * as LyricClean from '../../core/lyricclean.ts';
 import { App } from '../base/bus.ts';
 import { confirmAsk, notify } from '../base/dialog.ts';
-import { $ } from '../base/dom.ts';
+import { $, pressable } from '../base/dom.ts';
 import { mmss } from '../base/format.ts';
 import { store } from '../base/store.ts';
 import { lyricSig, markDirty, song } from '../song.ts';
@@ -46,12 +46,11 @@ export function renderFound(applied = -1) {
     const peek = document.createElement('div'); peek.className = 'peek';
     peek.textContent = (r.plainLyrics || '').split('\n').filter(Boolean).slice(0, 2).join('\n');
     li.append(name, meta, src, tag, lang, peek);
-    li.tabIndex = 0; li.setAttribute('role', 'button');
+    pressable(li);
     li.onclick = async () => {
       if (!await replaceSavedOk(r)) return;
       userPicked(); applyFound(results.list.indexOf(r), false);
     };
-    li.onkeydown = (e) => { if (e.target === li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); li.click(); } };
     ol.appendChild(li);
   });
 }
