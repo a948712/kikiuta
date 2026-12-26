@@ -1,22 +1,27 @@
-import * as LRC from '../core/lrc.ts';
-// 版面「劇院」（設定 → 外觀 → 版面）。其他版面不受影響：沒選過劇院就什麼都不會加。
-//  - 功能都還是原本的元件和按鈕，這裡只加主選單、播放列、歌名、「正在播放」這幾塊，再把幾個原本的元件換位置（put／home）
-//  - 哪一頁放哪些東西、放哪裡，都在 layouts.css，看 <html> 的 data-layout（b）、data-page（哪一頁）、data-tab（哪個分頁）、
-//    data-side（右邊那欄開著）、data-pop（「調整歌詞」「更多」開著）
-//  - #playerWrap 不能搬：YouTube 的 iframe 在 DOM 裡一換位置就會重新載入。換頁只用 CSS 改它的位置和大小
-import {
-  $, App, store, setIcon, layout, lines, offset, videoId, info, songDirty, hasLyrics, now, seek, togglePlay,
-  videoDuration, showTab, openSaved, openFuriEdit, mmss, keepNowHeight,
-} from './app.ts';
-import { ab, popCtx, closeDict, dueCards, stats } from './study.ts';
+// 小工具
+import * as LRC from '../../core/lrc.ts';
+import { App } from '../base/bus.ts';
+import { $, setIcon, showToast } from '../base/dom.ts';
+import { mmss } from '../base/format.ts';
+import { store } from '../base/store.ts';
+import { hasLyrics, song } from '../song.ts';
+import { closeDict, popCtx } from '../dictionary/popup.ts';
+import { layout } from './switch.ts';
+import { openSaved } from '../library/library.ts';
+import { openFuriEdit } from '../lyrics/readings.ts';
+import { keepNowHeight } from '../lyrics/subtitle.ts';
+import { info } from '../player/info.ts';
+import { ab } from '../player/repeat.ts';
+import { now, seek, togglePlay, videoDuration } from '../player/youtube.ts';
+import { showTab } from '../shell/tabs.ts';
+import { isPlaying, stats } from '../stats/record.ts';
+import { dueCards } from '../vocab/cards.ts';
 
 const root = document.documentElement;
 const PAGE = { plist: 'songs', dict: 'dict', vocab: 'vocab', stats: 'settings', settings: 'settings' };   // 其他分頁（歌詞、找歌詞、編輯、對時）都在播放頁
 const NAV = { view: '播放', plist: '歌曲', dict: '聽寫', vocab: '單字', settings: '設定' };
 const on = () => layout === 'b';
 const page = () => PAGE[App.currentTab] || 'play';
-
-// ---------- 小工具 ----------
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -41,8 +46,7 @@ function put(node, box, before = null) {
   if (node.parentElement !== box) box.insertBefore(node, before);
 }
 function home(node) { const mark = homes.get(node); if (mark && mark.nextSibling !== node) mark.after(node); }
-
-// ---------- 建立新的元件（第一次選劇院時才做） ----------
+// ---- 建立新的元件（第一次選劇院時才做） ----
 let ui = null;
 function build() {
   if (ui) return;
@@ -93,10 +97,10 @@ function build() {
     el('img', { id: 'kkThumb', alt: '', hidden: '' }),
     el('div', {}, el('span', { id: 'kkSub' }), el('h2', { lang: 'ja' }), el('p'),
       el('div', { class: 'kkacts' },
-        kkBtn('kkGo', 'play', '回到播放', () => { if (videoId) showTab('view'); else if (lastSong()) openSaved(lastSong()); }),
-        kkBtn('kkDict', 'ear', '聽寫這首', () => { if (!videoId && lastSong()) openSaved(lastSong()); showTab('dict'); }),
+        kkBtn('kkGo', 'play', '回到播放', () => { if (song.id) showTab('view'); else if (lastSong()) openSaved(lastSong()); }),
+        kkBtn('kkDict', 'ear', '聽寫這首', () => { if (!song.id && lastSong()) openSaved(lastSong()); showTab('dict'); }),
         kkBtn('kkSave2', 'save', '儲存這首', () => $('#saveBtn').click(), '把這首和歌詞存到歌曲清單'),
-        kkBtn('kkDel', '', '刪除這首', () => { $('#library').value = videoId; $('#deleteBtn').click(); }, '從歌曲清單刪除'))));
+        kkBtn('kkDel', '', '刪除這首', () => { $('#library').value = song.id; $('#deleteBtn').click(); }, '從歌曲清單刪除'))));
   inf.querySelector('#kkDel').className = 'danger';
   const due = el('section', { id: 'kkDue', class: 'kk', 'aria-label': '複習單字' }, el('span', { text: '今天要複習' }), el('b'),
     kkBtn('kkReview', '', '開始複習', () => { showTab('vocab'); if (!$('#vReview').disabled) $('#vReview').click(); }));
@@ -140,8 +144,7 @@ function build() {
   main.append(box, inf, due, msg, bar);
   ui = { main, nav, items, title, full, bar, time, play, box, inf, due, msg, cats, cards };
 }
-
-// ---------- 完整標題：滑鼠移到右上角的歌名（或用 Tab 移過去）才出現，可以選取、複製 ----------
+// ---- 完整標題：滑鼠移到右上角的歌名（或用 Tab 移過去）才出現，可以選取、複製 ----
 // 只蓋在選單上，不能蓋到影片（YouTube 的規定）：標題長到折行、比選單高時，選單先跟著變高
 let fullTimer = 0;
 const picked = (full) => { const s = getSelection(); return !s.isCollapsed && full.contains(s.anchorNode); };
@@ -169,15 +172,15 @@ function closeFull() {
   ui.full.hidden = true; ui.nav.style.minHeight = '';
 }
 async function copyText(text, name) {
-  try { await navigator.clipboard.writeText(text); App.toast(`已複製${name}。`); } catch { App.toast('複製失敗，請選取文字後按 Ctrl+C。'); }
+  try { await navigator.clipboard.writeText(text); showToast(`已複製${name}。`); } catch { showToast('複製失敗，請選取文字後按 Ctrl+C。'); }
 }
 function openFull() {
   clearTimeout(fullTimer);
-  if (!on() || !videoId || !ui.full.hidden) return;
-  const song = [info.track, info.artist].filter(Boolean).join(' '), video = info.title || '';
+  if (!on() || !song.id || !ui.full.hidden) return;
+  const names = [info.track, info.artist].filter(Boolean).join(' '), video = info.title || '';
   const rows = [];
-  if (song) rows.push(['歌名', song]);
-  if (video && video !== song) rows.push(['影片標題', video]);
+  if (names) rows.push(['歌名', names]);
+  if (video && video !== names) rows.push(['影片標題', video]);
   if (!rows.length) return;
   ui.full.replaceChildren(...rows.map(([name, text]) => el('div', {}, el('span', { lang: 'ja', text }), kkBtn('', 'copy', '', () => copyText(text, name), `複製${name}`))));
   // 靠右對齊歌名，不要蓋住「儲存」
@@ -188,8 +191,7 @@ function openFull() {
   ui.full.hidden = false;
   if (ui.full.offsetHeight > nav.height) ui.nav.style.minHeight = ui.full.offsetHeight + 'px';
 }
-
-// ---------- 換版面 ----------
+// ---- 換版面 ----
 let side = false;   // 右邊的「字典＋整首歌詞」開著
 let pop = '';       // 'tool' 調整歌詞、'more' 更多
 function apply() {
@@ -252,7 +254,6 @@ function sync() {
     if (dock) put($('#dictPop'), ui.box, $('#view')); else home($('#dictPop'));
   }
 }
-new MutationObserver(() => { if (on() && !$('#searchPop').hidden) $('main').scrollTop = 0; }).observe($('#searchPop'), { attributeFilter: ['hidden'] });   // 歌曲頁捲到下面時搜尋：回到上面才看得到結果
 let wasSide = false;
 function toNow() { const li = $('#lyrics li.current'); if (li) li.scrollIntoView({ block: 'center' }); }
 function go(tab) {
@@ -261,47 +262,29 @@ function go(tab) {
   if (b) b.click(); else showTab(tab);
 }
 function openPop(v) { pop = pop === v ? '' : v; sync(); }
-
-App.on('layoutChange', () => { apply(); if (page() === 'play' && !videoId) showTab('plist'); });
-App.on('tabChange', () => { if (on()) { if (App.currentTab !== 'view') pop = ''; sync(); paint(); } });
-App.on('pickVideo', (searched) => { if (on() && searched && page() !== 'play') showTab('view'); });   // 搜尋到的歌：換到播放頁
-App.on('dictOpen', (w) => { if (!on()) return; if (App.dictDock) { side = true; pop = ''; sync(); ui.box.scrollTop = 0; } fixWord = w; paintFix(); });
-App.on('repaint', () => { if (on() && fixWord && !$('#dictPop').hidden) paintFix(); });   // 讀音改好了：按鈕上的字也要換
-// 選了點行對時、逐行調時間：要看得到整首歌詞
-for (const id of ['#tapSync', '#lineAdj']) {
-  $(id).addEventListener('click', () => {
-    if (!on()) return;
-    pop = '';
-    if (document.body.matches('.tapping, .line-adj')) side = true;
-    sync();
-  });
-}
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui && !ui.full.hidden) { closeFull(); e.stopPropagation(); } }, true);
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pop) { pop = ''; sync(); e.stopPropagation(); } }, true);   // 先關小面板，再按一次才關字典
-
-// ---------- 播放列 ----------
-const timed = () => lines.length > 0 && lines[0].time !== null;
-const curLine = () => (timed() ? LRC.indexAt(lines, now() - offset + 0.05) : -1);
+// ---- 播放列 ----
+const timed = () => song.lines.length > 0 && song.lines[0].time !== null;
+const curLine = () => (timed() ? LRC.indexAt(song.lines, now() - song.offset + 0.05) : -1);
 function gotoLine(d) {
-  if (!videoId) return;
+  if (!song.id) return;
   if (!timed()) { seek(now() + d * 5); return; }   // 沒有時間軸：前後 5 秒
   let i = curLine();
-  if (d < 0 && i >= 0 && now() - offset - lines[i].time > 1.5) d = 0;   // 這行唱一陣子了：先回到這行開頭
-  i = Math.max(0, Math.min(lines.length - 1, i + d));
-  if (lines[i].time !== null) seek(lines[i].time + offset);
+  if (d < 0 && i >= 0 && now() - song.offset - song.lines[i].time > 1.5) d = 0;   // 這行唱一陣子了：先回到這行開頭
+  i = Math.max(0, Math.min(song.lines.length - 1, i + d));
+  if (song.lines[i].time !== null) seek(song.lines[i].time + song.offset);
 }
 function toggleRepeat() {
-  if (!timed()) { App.toast(lines.length ? '這份歌詞還沒有時間，先到「調整歌詞」對時。' : '還沒有歌詞。'); return; }
+  if (!timed()) { showToast(song.lines.length ? '這份歌詞還沒有時間，先到「調整歌詞」對時。' : '還沒有歌詞。'); return; }
   $(ab ? '#abOff' : '#abLine').click();
 }
-const songEnd = () => videoDuration() || (timed() ? lines[lines.length - 1].time + offset + 10 : 0);
+const songEnd = () => videoDuration() || (timed() ? song.lines[song.lines.length - 1].time + song.offset + 10 : 0);
 // 一格是一行歌詞，寬度照唱的時間；沒有時間軸就是一整條
 let rail = null;   // { key, src, segs:[{t, end, node}], cur }
 function drawTime() {
-  const end = songEnd(), key = `${videoId}|${offset}|${Math.round(end)}`;
-  if (rail && rail.src === lines && rail.key === key && !rail.stale) return;
+  const end = songEnd(), key = `${song.id}|${song.offset}|${Math.round(end)}`;
+  if (rail && rail.src === song.lines && rail.key === key && !rail.stale) return;
   const at = [];
-  if (timed()) lines.forEach((l) => { if (l.time !== null) at.push([Math.max(0, l.time + offset), l.text || '♪']); });
+  if (timed()) song.lines.forEach((l) => { if (l.time !== null) at.push([Math.max(0, l.time + song.offset), l.text || '♪']); });
   if (!at.length || at[0][0] > 0.5) at.unshift([0, at.length ? '前奏' : '']);
   ui.time.textContent = '';
   const segs = [];
@@ -313,7 +296,7 @@ function drawTime() {
     segs.push({ t, end: to, node }); ui.time.append(node);
   });
   ui.time.classList.toggle('many', segs.length > 45);
-  rail = { key, src: lines, segs, cur: -1 };
+  rail = { key, src: song.lines, segs, cur: -1 };
 }
 function paintTime() {
   drawTime();
@@ -328,10 +311,7 @@ function paintTime() {
   }
   when('now', mmss(Math.floor(t)), (v) => { $('#kkNow').textContent = v; ui.time.setAttribute('aria-valuenow', String(Math.floor(t))); ui.time.setAttribute('aria-valuetext', v); });
 }
-App.on('tick', () => { if (on() && page() === 'play') paintTime(); });
-App.on('linesChange', () => { if (rail) rail.stale = true; });
-
-// ---------- 其他會變的字和狀態：值沒變就不動畫面 ----------
+// ---- 其他會變的字和狀態：值沒變就不動畫面 ----
 let uiState = {};
 function when(k, v, fn) { if (uiState[k] !== v) { uiState[k] = v; fn(v); } }
 // 上次聽的歌：還沒選歌時，歌曲頁先放這首
@@ -343,37 +323,36 @@ function lastSong() {
 function paint() {
   if (!on() || !ui) return;
   const p = page(), lib = store.peek('library', {});
-  when('play', !!(App.isPlaying && App.isPlaying()), (v) => { setIcon(ui.play, v ? 'pause' : 'play'); ui.play.classList.toggle('going', v); ui.play.title = v ? '暫停（空白鍵）' : '播放（空白鍵）'; ui.play.setAttribute('aria-label', ui.play.title); });
+  when('play', isPlaying(), (v) => { setIcon(ui.play, v ? 'pause' : 'play'); ui.play.classList.toggle('going', v); ui.play.title = v ? '暫停（空白鍵）' : '播放（空白鍵）'; ui.play.setAttribute('aria-label', ui.play.title); });
   when('rep', !!ab, (v) => { $('#kkRep').classList.toggle('on', v); $('#kkRep').setAttribute('aria-pressed', String(v)); });
-  when('novid', !videoId, (v) => { root.dataset.novid = v ? 'on' : 'off'; });
-  const id = videoId || (p === 'play' ? '' : lastSong());
-  const s = id === videoId ? { info, title: info.title } : lib[id];
+  when('novid', !song.id, (v) => { root.dataset.novid = v ? 'on' : 'off'; });
+  const id = song.id || (p === 'play' ? '' : lastSong());
+  const s = id === song.id ? { info, title: info.title } : lib[id];
   const name = id ? (s.info && s.info.track) || s.title || '' : '', artist = (id && s.info && s.info.artist) || '';
-  when('song', JSON.stringify([videoId ? name : '', artist]), () => {
+  when('song', JSON.stringify([song.id ? name : '', artist]), () => {
     closeFull();
     const h1 = ui.title.querySelector('h1');
-    h1.textContent = videoId ? name : '';
-    if (videoId && name) h1.tabIndex = 0; else h1.removeAttribute('tabindex');
-    ui.title.querySelector('span').textContent = videoId ? artist : '';
+    h1.textContent = song.id ? name : '';
+    if (song.id && name) h1.tabIndex = 0; else h1.removeAttribute('tabindex');
+    ui.title.querySelector('span').textContent = song.id ? artist : '';
   });
-  const canSave = !!videoId && hasLyrics() && (!lib[videoId] || songDirty);
+  const canSave = !!song.id && hasLyrics() && (!lib[song.id] || song.dirty);
   when('save', canSave, (v) => { $('#kkSave').hidden = $('#kkSave2').hidden = !v; });
   if (p === 'play') { paintTime(); when('end', mmss(songEnd()), (v) => { $('#kkEnd').textContent = v; ui.time.setAttribute('aria-valuemax', String(Math.round(songEnd()))); }); return; }
   if (p === 'dict') return;
-  const i = videoId ? curLine() : -1;
-  when('info', JSON.stringify([id, name, artist, i, !!lib[videoId]]), () => {
+  const i = song.id ? curLine() : -1;
+  when('info', JSON.stringify([id, name, artist, i, !!lib[song.id]]), () => {
     const h = ui.inf;
     h.querySelector('h2').textContent = name || '選一首歌開始';
     h.querySelector('p').textContent = id ? artist : '在上面搜尋歌名、歌手，或貼上 YouTube 網址。';
-    $('#kkSub').textContent = !id ? '' : videoId ? (i >= 0 ? `正在播放，第 ${i + 1} 行` : '正在播放') : '上次聽的歌';
+    $('#kkSub').textContent = !id ? '' : song.id ? (i >= 0 ? `正在播放，第 ${i + 1} 行` : '正在播放') : '上次聽的歌';
     $('#kkGo').hidden = $('#kkDict').hidden = !id;
-    setIcon($('#kkGo'), 'play', videoId ? '回到播放' : '繼續聽'); $('#kkGo').title = videoId ? '回到播放' : '繼續聽';
-    $('#kkDel').hidden = !(videoId && lib[videoId]);
-    const t = $('#kkThumb'), pic = !videoId && id;
+    setIcon($('#kkGo'), 'play', song.id ? '回到播放' : '繼續聽'); $('#kkGo').title = song.id ? '回到播放' : '繼續聽';
+    $('#kkDel').hidden = !(song.id && lib[song.id]);
+    const t = $('#kkThumb'), pic = !song.id && id;
     t.hidden = !pic; if (pic) t.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
   });
 }
-setInterval(() => { if (!document.hidden) paint(); }, 250);
 // 該複習的字：選單上的數字和歌曲頁那一格
 function paintDue() {
   if (!ui) return;
@@ -382,10 +361,7 @@ function paintDue() {
   ui.due.querySelector('b').textContent = n ? `${n} 個字` : '沒有';
   $('#kkReview').textContent = n ? '開始複習' : '看單字本';
 }
-App.on('tabChange', () => { if (on()) paintDue(); });
-setInterval(() => { if (on()) paintDue(); }, 30000);
-
-// ---------- 影片下面的那一行：長短不一，影片的大小也不要跟著變 ----------
+// ---- 影片下面的那一行：長短不一，影片的大小也不要跟著變 ----
 // 字很大，太長就縮小到放得進一行（最小到六成，再長才折行）；高度只會變高、不會縮回去，換歌、改字級、改視窗大小才重算
 let keepH = 0;
 const nowBox = $('#nowLine');
@@ -404,15 +380,7 @@ function fitNow(reset) {
   keepH = Math.max(keepH, nowBox.offsetHeight);
   nowBox.style.minHeight = keepH + 'px';
 }
-new MutationObserver(() => { if (on()) fitNow(); }).observe(nowBox, { childList: true });
-window.addEventListener('resize', () => { if (on()) fitNow(true); });
-$('#settings').addEventListener('input', () => { keepH = 0; });
-for (const q of ['#subFx', '#subPos']) $(q).addEventListener('change', () => { if (on()) fitNow(true); });   // 字的粗細、位置不同，重算縮放
-App.on('tabChange', () => { if (ui) fitNow(true); });
-App.on('videoChange', () => { keepH = 0; if (on() && App.dictDock) closeDict(); });
-App.on('layoutChange', () => { if (ui) fitNow(true); });
-
-// ---------- 改讀音：點歌詞是查字典，所以改讀音的按鈕放在字典裡 ----------
+// ---- 改讀音：點歌詞是查字典，所以改讀音的按鈕放在字典裡 ----
 let fixWord = null;
 function paintFix() {
   const box = $('#kkFix'), li = popCtx && popCtx.i >= 0 ? $('#lyrics').children[popCtx.i] : null;
@@ -430,6 +398,37 @@ function paintFix() {
   }));
 }
 
-// ---------- 開程式時 ----------
-apply();
-if (on()) { paintDue(); if (!videoId) showTab('plist'); }   // 還沒選歌：先看歌曲頁
+export function initTheaterLayout() {
+  new MutationObserver(() => { if (on() && !$('#searchPop').hidden) $('main').scrollTop = 0; }).observe($('#searchPop'), { attributeFilter: ['hidden'] });   // 歌曲頁捲到下面時搜尋：回到上面才看得到結果
+  App.on('layoutChange', () => { apply(); if (page() === 'play' && !song.id) showTab('plist'); });
+  App.on('tabChange', () => { if (on()) { if (App.currentTab !== 'view') pop = ''; sync(); paint(); } });
+  App.on('pickVideo', (searched) => { if (on() && searched && page() !== 'play') showTab('view'); });   // 搜尋到的歌：換到播放頁
+  App.on('dictOpen', (w) => { if (!on()) return; if (App.dictDock) { side = true; pop = ''; sync(); ui.box.scrollTop = 0; } fixWord = w; paintFix(); });
+  App.on('repaint', () => { if (on() && fixWord && !$('#dictPop').hidden) paintFix(); });   // 讀音改好了：按鈕上的字也要換
+  // 選了點行對時、逐行調時間：要看得到整首歌詞
+  for (const id of ['#tapSync', '#lineAdj']) {
+    $(id).addEventListener('click', () => {
+      if (!on()) return;
+      pop = '';
+      if (document.body.matches('.tapping, .line-adj')) side = true;
+      sync();
+    });
+  }
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui && !ui.full.hidden) { closeFull(); e.stopPropagation(); } }, true);
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pop) { pop = ''; sync(); e.stopPropagation(); } }, true);   // 先關小面板，再按一次才關字典
+  App.on('tick', () => { if (on() && page() === 'play') paintTime(); });
+  App.on('linesChange', () => { if (rail) rail.stale = true; });
+  setInterval(() => { if (!document.hidden) paint(); }, 250);
+  App.on('tabChange', () => { if (on()) paintDue(); });
+  setInterval(() => { if (on()) paintDue(); }, 30000);
+  new MutationObserver(() => { if (on()) fitNow(); }).observe(nowBox, { childList: true });
+  window.addEventListener('resize', () => { if (on()) fitNow(true); });
+  $('#settings').addEventListener('input', () => { keepH = 0; });
+  for (const q of ['#subFx', '#subPos']) $(q).addEventListener('change', () => { if (on()) fitNow(true); });   // 字的粗細、位置不同，重算縮放
+  App.on('tabChange', () => { if (ui) fitNow(true); });
+  App.on('videoChange', () => { keepH = 0; if (on() && App.dictDock) closeDict(); });
+  App.on('layoutChange', () => { if (ui) fitNow(true); });
+  // ---- 開程式時 ----
+  apply();
+  if (on()) { paintDue(); if (!song.id) showTab('plist'); }   // 還沒選歌：先看歌曲頁
+}

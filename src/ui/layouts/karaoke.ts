@@ -1,11 +1,8 @@
-// 版面「深夜卡拉 OK」（設定 → 外觀 → 版面）。沒選過就什麼都不會加，原版和劇院不受影響。
-//  - 開關是 app.js 的 setLayout（<html data-ui="v2">），樣式在 redesign.css、redesign-dark.css
-//  - 功能都還是原本的元件：這裡加左邊的選單、迷你播放器的標題列，按鈕去按原本的分頁
-import { App, layout } from './app.ts';
+import { App } from '../base/bus.ts';
+import { layout } from './switch.ts';
 
 const KEY_MINI = 'kikiuta.v2Mini';
 const active = () => layout === 'k';
-
 const NAV_ICONS = {
   view: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="17.5" r="2.5"/><circle cx="17" cy="15.5" r="2.5"/><path d="M9.5 17.5V6.5l10-2v11"/></svg>',
   find: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15.2 15.2 4.3 4.3"/></svg>',
@@ -18,14 +15,12 @@ const NAV_ICONS = {
   minus: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>',
   back: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5H6v8M6 5l9 9"/></svg>',
 };
-
 const readPref = (key, fallback) => {
   try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
 };
 const writePref = (key, val) => {
   try { localStorage.setItem(key, val); } catch {}
 };
-
 const qs = (sel) => document.querySelector(sel);
 const qsa = (sel) => [...document.querySelectorAll(sel)];
 const makeEl = (tag, cls, html) => {
@@ -34,9 +29,7 @@ const makeEl = (tag, cls, html) => {
   if (html !== undefined) node.innerHTML = html;
   return node;
 };
-
 const root = document.documentElement;
-
 const MODE_MAP = {
   view: 'player',
   find: 'player',
@@ -49,13 +42,11 @@ const MODE_MAP = {
   sync: 'wide',
   aialign: 'wide',
 };
-
 function syncDarkMedia() {
   const src = qs('#darkCss');
   const dst = qs('#v2DarkCss');
   if (src && dst && dst.media !== src.media) dst.media = src.media;
 }
-
 function getActivePanel() {
   const activePanel = qs('.panel.active');
   if (!activePanel) return 'view';
@@ -65,7 +56,6 @@ function getActivePanel() {
   }
   return activePanel.id;
 }
-
 function syncActiveState() {
   const panel = getActivePanel();
   root.dataset.v2Panel = panel;
@@ -77,7 +67,6 @@ function syncActiveState() {
     btn.setAttribute('aria-current', on ? 'page' : 'false');
   });
 }
-
 function triggerTab(name) {
   if (['dict', 'vocab', 'stats', 'plist'].includes(name)) {
     const studyBtn = qs('.tab[data-tab="study"]');
@@ -90,13 +79,11 @@ function triggerTab(name) {
   }
   syncActiveState();
 }
-
 function setSyncOpen(open) {
   root.dataset.v2Sync = open ? 'open' : 'closed';
   const btn = qs('#v2SyncBtn');
   if (btn) btn.setAttribute('aria-expanded', String(open));
 }
-
 function syncMiniTitle() {
   const label = qs('#v2MiniTitle');
   if (!label) return;
@@ -104,12 +91,10 @@ function syncMiniTitle() {
   const txt = sel && sel.value && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : '';
   label.textContent = txt || '目前播放';
 }
-
 function setMiniCollapsed(collapsed) {
   root.dataset.v2Mini = collapsed ? 'collapsed' : 'open';
   writePref(KEY_MINI, collapsed ? 'collapsed' : 'open');
 }
-
 function buildRail() {
   if (qs('#v2Rail')) return;
   const rail = makeEl('nav', '');
@@ -167,7 +152,6 @@ function buildRail() {
 
   document.body.prepend(rail);
 }
-
 function buildStageControls() {
   const wrap = qs('#playerWrap');
   const fsBtn = qs('#fsBtn');
@@ -252,7 +236,6 @@ function buildStageControls() {
   }
   syncMiniTitle();
 }
-
 function buildViewHeader() {
   const view = qs('#view');
   if (!view || qs('#v2ViewHead')) return;
@@ -279,7 +262,6 @@ function buildViewHeader() {
   head.appendChild(acts);
   view.prepend(head);
 }
-
 function buildSettingsNav() {
   const settings = qs('#settings');
   if (!settings) return;
@@ -308,7 +290,6 @@ function buildSettingsNav() {
     settings.prepend(nav);
   }
 }
-
 function bindGlobalShortcuts() {
   document.addEventListener('keydown', (e) => {
     if (!active()) return;
@@ -328,7 +309,6 @@ function bindGlobalShortcuts() {
     }
   });
 }
-
 let built = false;
 function build() {
   if (built) return;
@@ -352,10 +332,11 @@ function applyKaraoke() {
   build();
   syncActiveState();
 }
-App.on('layoutChange', applyKaraoke);
 
-// 深色樣式表跟著 #darkCss 一起開關
-syncDarkMedia();
-new MutationObserver(syncDarkMedia).observe(qs('#darkCss'), { attributes: true, attributeFilter: ['media'] });
-
-applyKaraoke();
+export function initKaraokeLayout() {
+  App.on('layoutChange', applyKaraoke);
+  // 深色樣式表跟著 #darkCss 一起開關
+  syncDarkMedia();
+  new MutationObserver(syncDarkMedia).observe(qs('#darkCss'), { attributes: true, attributeFilter: ['media'] });
+  applyKaraoke();
+}

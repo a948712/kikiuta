@@ -1,18 +1,22 @@
+// 手機網頁版的操作介面（只在手機上啟動）。不是把電腦版縮小，而是重新排過：
+//  - 上方只留搜尋列和「歌曲清單」
+//  - 影片下面一排大按鈕：上一行／播放／下一行／重複這行／中文／全螢幕／更多
+//  - 不常用的（時間微調、點行對時、速度、AB 重複、跟唱）收進「更多」的下拉面板
+//  - 分頁（歌詞／找歌詞／學習／設定）移到畫面最下面，大拇指點得到
+//  - 全螢幕：自己的播放控制列（會自動隱藏）、直拿時字幕在影片下方、橫拿時疊在影片上
+// 字幕位置、全螢幕用 App.layoutSubHook、App.fullscreenHook 接手（subtitle.ts、fullscreen.ts 會先問這兩個）。
 import * as LRC from '../core/lrc.ts';
-/* Kikiuta 網頁版：手機專用的操作介面（在其他程式之後載入，只在手機上啟動）。
- * 不是把電腦版縮小，而是重新排過：
- *   - 上方只留搜尋列和「📚 歌曲清單」
- *   - 影片下面一排大按鈕：上一行／播放／下一行／重複這行／中文／全螢幕／更多
- *   - 不常用的（時間微調、點行對時、速度、AB 重複、跟唱）收進「⋯ 更多」的下拉面板
- *   - 分頁（歌詞／找歌詞／學習／設定）移到畫面最下面，大拇指點得到
- *   - 全螢幕：自己的播放控制列（會自動隱藏）、直拿時字幕在影片下方、橫拿時疊在影片上
- * 是 ES Module：從 app.js／study.js import 需要的變數與函式（player、lines、offset、videoId、ab、transOn、subPos、
- * info、now()、seek()、pause()、videoDuration()、store、App），LRC 是全域。
- * 字幕位置、全螢幕改用 App.layoutSubHook／App.fullscreenHook 接手（app.js 的 layoutSub、toggleFullscreen 會先問這兩個）。 */
-import { player, lines, offset, videoId, info, subPos, now, seek, pause, videoDuration, store, App } from '../ui/app.ts';
-import { ab, transOn } from '../ui/study.ts';
-const toast = (msg) => App.toast(msg);
-(() => {
+import { App } from '../ui/base/bus.ts';
+import { showToast } from '../ui/base/dom.ts';
+import { store } from '../ui/base/store.ts';
+import { song } from '../ui/song.ts';
+import { subPos } from '../ui/lyrics/subtitle.ts';
+import { info } from '../ui/player/info.ts';
+import { ab } from '../ui/player/repeat.ts';
+import { now, pause, player, seek, videoDuration } from '../ui/player/youtube.ts';
+import { trans } from '../ui/translate/display.ts';
+
+export function initMobile() {
   if (!document.documentElement.classList.contains('m')) return;
   const $ = (s) => document.querySelector(s);
   const body = document.body;
@@ -30,25 +34,25 @@ const toast = (msg) => App.toast(msg);
   body.classList.add('m');
 
   // ---------------- 小工具 ----------------
-  const hasTimes = () => Array.isArray(lines) && lines.length && lines[0].time !== null;
-  const curIdx = () => (hasTimes() ? LRC.indexAt(lines, now() - offset) : -1);
+  const hasTimes = () => Array.isArray(song.lines) && song.lines.length && song.lines[0].time !== null;
+  const curIdx = () => (hasTimes() ? LRC.indexAt(song.lines, now() - song.offset) : -1);
   const playing = () => typeof player !== 'undefined' && player && player.getPlayerState && player.getPlayerState() === 1;
   function togglePlay() {
     if (typeof player === 'undefined' || !player || !player.getPlayerState) return;
     if (playing()) pause(); else player.playVideo();
   }
   function gotoLine(d) {
-    if (!videoId) return;
+    if (!song.id) return;
     if (!hasTimes()) { seek(now() + d * 5); return; }   // 沒有時間軸：前後 5 秒
     let i = curIdx();
     // 「上一行」：這行已經唱超過 1.5 秒就回到這行開頭，不然到上一行
-    if (d < 0 && i >= 0 && now() - offset - lines[i].time > 1.5) d = 0;
-    i = Math.max(0, Math.min(lines.length - 1, (i < 0 ? -1 : i) + d));
-    while (i > 0 && lines[i].time === null) i--;
-    if (lines[i] && lines[i].time !== null) seek(lines[i].time + offset - 0.15);
+    if (d < 0 && i >= 0 && now() - song.offset - song.lines[i].time > 1.5) d = 0;
+    i = Math.max(0, Math.min(song.lines.length - 1, (i < 0 ? -1 : i) + d));
+    while (i > 0 && song.lines[i].time === null) i--;
+    if (song.lines[i] && song.lines[i].time !== null) seek(song.lines[i].time + song.offset - 0.15);
   }
   function toggleRepeat() {
-    if (!hasTimes()) { toast(lines && lines.length ? '這份歌詞還沒有時間，先用「⋯ 更多 → AI 對時」加上時間才能重複一行。' : '還沒有歌詞。'); return; }
+    if (!hasTimes()) { showToast(song.lines && song.lines.length ? '這份歌詞還沒有時間，先用「⋯ 更多 → AI 對時」加上時間才能重複一行。' : '還沒有歌詞。'); return; }
     if (typeof ab !== 'undefined' && ab) $('#abOff').click(); else $('#abLine').click();
   }
   const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -220,7 +224,7 @@ const toast = (msg) => App.toast(msg);
       }
     }
     setOn('rep', ['#mRep', '#mfsRep'], typeof ab !== 'undefined' && !!ab);
-    setOn('zh', ['#mZh', '#mfsZh'], !!(typeof transOn !== 'undefined' && transOn));
+    setOn('zh', ['#mZh', '#mfsZh'], !!(typeof trans.on !== 'undefined' && trans.on));
     if (body.classList.contains('m-fs')) {
       const d = videoDuration() || 0, t = now();
       const max = String(d || 100);
@@ -258,7 +262,7 @@ const toast = (msg) => App.toast(msg);
 
   // ---------------- 第一次用的提示 ----------------
   if (!store.get('mHint', false)) {
-    setTimeout(() => { if (typeof toast === 'function') toast('小技巧：長按歌詞可以查字典、看文法；點正在唱的那行的單字也可以。'); }, 2500);
+    setTimeout(() => { showToast('小技巧：長按歌詞可以查字典、看文法；點正在唱的那行的單字也可以。'); }, 2500);
     store.set('mHint', true);
   }
-})();
+}
