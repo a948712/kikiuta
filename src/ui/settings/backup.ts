@@ -1,4 +1,5 @@
 // 備份與還原
+import type { SavedKey } from '../base/saved.ts';
 import * as BackupMerge from '../../core/backupmerge.ts';
 import { api } from '../base/api.ts';
 import { askDialog } from '../base/dialog.ts';
@@ -48,7 +49,7 @@ export function initBackup() {
     let bad = 0;
     const defaults = { look: LOOK_DEFAULT, subPos: 'below' };
     const now = Date.now();
-    for (const [k, raw] of Object.entries(bk.data)) {
+    for (const [k, raw] of Object.entries(bk.data) as [SavedKey, unknown][]) {
       if (typeof raw !== 'string' || !bkAllowed(k)) { skipped++; continue; }
       // 一項出錯（格式被改壞）只略過那一項，不要讓整個還原停在一半
       try {

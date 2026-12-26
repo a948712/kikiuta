@@ -1,3 +1,4 @@
+import type { CookiesSetDetails } from 'electron';
 import fs from 'node:fs';
 import https from 'node:https';
 import path from 'node:path';
@@ -20,12 +21,34 @@ const LOGIN_TMP = 'jplp-google-login-';
 const BASE_ARGS = ['--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-extensions',
   '--disable-features=EnableBoundSessionCredentials,DeviceBoundSessions', '--lang=zh-TW'];
 const REJECTED = /^https:\/\/accounts\.google\.[a-z.]+\/[^?#]*rejected/i;
-const SAME_SITE = { None: 'no_restriction', Lax: 'lax', Strict: 'strict' };
+const SAME_SITE: Record<string, CookiesSetDetails['sameSite']> = { None: 'no_restriction', Lax: 'lax', Strict: 'strict' };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hostOf = (c) => String(c.domain || '').replace(/^\./, '');
 const isYtLogin = (c) => /(^|\.)youtube\.com$/i.test(hostOf(c)) && (c.name === 'LOGIN_INFO' || c.name === '__Secure-3PSID');
 const cookieUrl = (c) => `https://${String(c.domain || '').replace(/^\./, '')}${c.path || '/'}`;
+
+/** YouTube 帳號；expired＝登入過期了，要重新登入 */
+interface Account { loggedIn: boolean; name: string; handle: string; premium: boolean; expired?: boolean }
+/** 為了登入開的 Chrome／Edge */
+interface LoginBrowser {
+  exited: boolean; spawnErr: Error | null;
+  /** 使用者按了取消 */
+  stop: boolean;
+  cp?: cp.ChildProcess; exit?: Promise<void>;
+  /** 對瀏覽器下指令（除錯管道） */
+  cdp?: ((method: string, params?: object, ms?: number) => Promise<any>) | null;
+}
+/** got＝登入後的 cookie；rejected＝Google 不讓自動開的瀏覽器登入；launchFail＝根本開不了 */
+interface LoginResult { got?: any[] | null; rejected?: boolean; why?: string; stopped?: boolean; launchFail?: boolean }
+interface CallOptions {
+  /** 整個工作的截止時間（musicFind 會連續呼叫很多次） */
+  deadline?: number;
+  /** 畫面取消時停止 */
+  signal?: AbortSignal;
+  /** 改連 www.youtube.com（只用來問影片的字幕清單） */
+  www?: boolean;
+}
 
 function createYtService({ BrowserWindow, session, getMainWin }) {
   let loginWin = null, loginWcId = -1, loginWait = null, loginKill = null, acctCache = null, loginMsg = '';
@@ -50,7 +73,7 @@ function createYtService({ BrowserWindow, session, getMainWin }) {
     for (const c of await acctCookies(to)) await to.cookies.remove(cookieUrl(c), c.name).catch(() => {});
     for (const c of await acctCookies(from)) {
       if (!IMPORT_DOMAIN.test(hostOf(c))) continue;
-      const d = { url: cookieUrl(c), name: c.name, value: c.value, path: c.path || '/', secure: !!c.secure, httpOnly: !!c.httpOnly };
+      const d: CookiesSetDetails = { url: cookieUrl(c), name: c.name, value: c.value, path: c.path || '/', secure: !!c.secure, httpOnly: !!c.httpOnly };
       if (!c.hostOnly) d.domain = c.domain;
       if (c.sameSite && c.sameSite !== 'unspecified') d.sameSite = c.sameSite;
       if (c.expirationDate) d.expirationDate = c.expirationDate;
@@ -61,7 +84,7 @@ function createYtService({ BrowserWindow, session, getMainWin }) {
 
   async function ytAccount(force) {
     if (acctCache && !force) return acctCache;
-    const out = { loggedIn: await ytLoggedIn(), name: '', handle: '', premium: false };
+    const out: Account = { loggedIn: await ytLoggedIn(), name: '', handle: '', premium: false };
     if (out.loggedIn) {
       const ses = session.defaultSession;
       let noAcct = false;
@@ -142,7 +165,7 @@ function createYtService({ BrowserWindow, session, getMainWin }) {
     for (const c of list) {
       const host = hostOf(c);
       if (!IMPORT_DOMAIN.test(host) || c.partitionKey || c.partitionKeyOpaque) continue;
-      const d = { url: `https://${host}${c.path || '/'}`, name: c.name, value: c.value, path: c.path || '/', secure: !!c.secure, httpOnly: !!c.httpOnly };
+      const d: CookiesSetDetails = { url: `https://${host}${c.path || '/'}`, name: c.name, value: c.value, path: c.path || '/', secure: !!c.secure, httpOnly: !!c.httpOnly };
       if (String(c.domain || '').startsWith('.')) d.domain = c.domain;
       if (SAME_SITE[c.sameSite]) d.sameSite = SAME_SITE[c.sameSite];
       if (!c.session && c.expires > 0) d.expirationDate = c.expires;
@@ -153,7 +176,7 @@ function createYtService({ BrowserWindow, session, getMainWin }) {
   }
 
   function openBrowser(br, dir, args, pipe) {
-    const b = { exited: false, spawnErr: null, stop: false };
+    const b: LoginBrowser = { exited: false, spawnErr: null, stop: false };
     try {
       b.cp = cp.spawn(br.path, ['--user-data-dir=' + dir, ...args], { stdio: pipe ? ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] : 'ignore' });
     } catch (e) {   // 有些錯誤（例如執行檔壞掉、被系統政策擋住）spawn 會直接丟出來：當成開不了，才會清掉暫存資料夾、換下一個瀏覽器
@@ -161,7 +184,7 @@ function createYtService({ BrowserWindow, session, getMainWin }) {
       b.cdp = () => Promise.reject(e);
       return b;
     }
-    b.exit = new Promise((r) => {
+    b.exit = new Promise<void>((r) => {
       b.cp.once('exit', () => { b.exited = true; r(); });
       b.cp.once('error', (e) => { b.spawnErr = e; b.exited = true; r(); });
     });
@@ -186,7 +209,7 @@ function createYtService({ BrowserWindow, session, getMainWin }) {
     if (t.unref) t.unref();
   };
 
-  async function loginAuto(br) {
+  async function loginAuto(br): Promise<LoginResult> {
     const dir = newLoginDir();
     const b = openBrowser(br, dir, [...BASE_ARGS, '--remote-debugging-pipe', '--disable-blink-features=AutomationControlled', LOGIN_URL], true);
     let got = null, rejected = false, why = '', connected = false, noPage = 0;
@@ -220,7 +243,7 @@ function createYtService({ BrowserWindow, session, getMainWin }) {
     return { got, rejected, why, stopped: b.stop, launchFail: !connected && !b.stop };
   }
 
-  async function loginManual(br) {
+  async function loginManual(br): Promise<LoginResult> {
     const dir = newLoginDir();
     try {
       const b = openBrowser(br, dir, [...BASE_ARGS, LOGIN_URL], false);
@@ -367,9 +390,7 @@ function createYtService({ BrowserWindow, session, getMainWin }) {
 
   // 呼叫 YouTube Music 網頁自己用的介面（youtubei/v1）。payload 由 ytparse.js 的 musicPayload 組好。
   // 不帶任何登入資料（cookie），所以跟使用者的帳號無關。網址固定是 music.youtube.com，不會被拿去連別的地方。
-  // opt.deadline：整個工作（例如 musicFind 會連續呼叫很多次）的截止時間；opt.signal：前端取消時停止
-  // opt.www：改連 www.youtube.com（只用來問影片字幕清單 player）
-  function ytmCall(ep, payload, opt = {}) {
+  function ytmCall(ep: string, payload: unknown, opt: CallOptions = {}): Promise<any> {
     if (!(opt.www ? ep === 'player' : /^(next|browse|search)$/.test(ep))) return Promise.reject(new Error('bad endpoint'));
     const host = opt.www ? 'www.youtube.com' : 'music.youtube.com';
     if (opt.signal && opt.signal.aborted) return Promise.reject(new Error('aborted'));
@@ -407,7 +428,7 @@ function createYtService({ BrowserWindow, session, getMainWin }) {
 
   // 影片字幕：{ ok, all: [{ lang, name, asr }]（這部影片有哪些字幕）, tracks: [{ lang, name, asr, cues }]（下載下來的） }
   // 有人工上傳的日文字幕只下載它；其他的只拿來對時間（歌詞文字另外從 LRCLIB 找）
-  async function ytCaptions(id, opt) {
+  async function ytCaptions(id: string, opt: CallOptions) {
     const j = await ytmCall('player', YT.playerPayload(id), { ...opt, www: true });
     const all = YT.captionTracks(j);
     const tracks = [];

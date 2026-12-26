@@ -140,7 +140,7 @@ export async function autoTranslate() {
   showSrc();
   // 這裡的 s 只會是沒有或 Google；使用者自己按「改用 Google 翻譯」的（user）就不換掉
   if (cz && !(s && s.user)) { setTranslation(cz.map, cz.src); return; }
-  const ai = store.get('zhai:' + song.id, null);
+  const ai = store.get(`zhai:${song.id}`, null);
   if (!s && ai && ai.map && !lyricTexts().some(t => t.trim() && norm2(t) && !(t.trim() in ai.map))) { setTranslation(ai.map, ai.src); return; }
   // 自己選了 Google 的歌，下次打開也不要自動改用（付費的）AI
   if (!(s && s.user) && aiReady() && !aiFailed[song.id]) { translateAI(false); return; }

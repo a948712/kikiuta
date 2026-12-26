@@ -1,11 +1,11 @@
+import type { Line } from '../core/types.ts';
 import { App } from './base/bus.ts';
 
 /** 現在這首歌。整個程式共用同一份；換歌（loadVideo）、換歌詞（setLines）時改的是裡面的欄位 */
 export const song = {
   /** YouTube 影片 ID；還沒載入是 null */
-  id: null,
-  /** 歌詞：[{ time（秒，沒有時間軸是 null）, text, words? }] */
-  lines: [],
+  id: null as string | null,
+  lines: [] as Line[],
   /** 時間微調（秒）：正數＝歌詞延後顯示 */
   offset: 0,
   /** 使用者改過歌詞／時間、還沒存進歌曲清單（自動找到的歌詞不算，下次會再自動找） */

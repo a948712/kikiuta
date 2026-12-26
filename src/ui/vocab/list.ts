@@ -67,7 +67,7 @@ function vocabRow(c) {
 function editCard(li, key) {
   const c = store.peek('vocab', {})[key];
   if (!c || li.querySelector('.vedit')) return;
-  const box = el('div', 'vedit'), err = el('p', 'verr'), inputs = {};
+  const box = el('div', 'vedit'), err = el('p', 'verr'), inputs: Record<string, HTMLInputElement | HTMLTextAreaElement> = {};
   err.setAttribute('role', 'alert');
   const close = () => { renderVocab(); const n = [...$('#vList').children].find(x => x.dataset.k === key); if (n) n.querySelector('.vpen').focus({ preventScroll: true }); };
   const save = () => {
@@ -75,9 +75,9 @@ function editCard(li, key) {
     if (!to) { err.textContent = `單字本裡已經有「${c.w}${inputs.r.value.trim() ? `（${inputs.r.value.trim()}）` : ''}」這張卡了。`; inputs.r.focus(); return; }
     key = to; close(); App.emit('vocabChange');
   };
-  for (const [k, name] of [['r', '讀音'], ['m', '意思'], ['note', '筆記']]) {
+  for (const [k, name] of [['r', '讀音'], ['m', '意思'], ['note', '筆記']] as const) {
     const lab = el('label', '', name), i = el(k === 'm' ? 'textarea' : 'input');
-    i.value = c[k] || ''; i.spellcheck = false; if (k === 'm') i.rows = 2;
+    i.value = c[k] || ''; i.spellcheck = false; if (i instanceof HTMLTextAreaElement) i.rows = 2;
     lab.appendChild(i); box.appendChild(lab); inputs[k] = i;
   }
   const row = el('div', 'row'), ok = el('button', 'primary', '儲存'), no = el('button', '', '取消');
@@ -88,7 +88,7 @@ function editCard(li, key) {
     e.stopPropagation();
     if (e.isComposing) return;   // 中文、日文輸入法選字中的 Enter／Esc
     if (e.key === 'Escape') close();
-    else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); save(); }
+    else if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); save(); }
   };
   li.classList.add('editing'); li.appendChild(box);
   inputs.r.focus(); inputs.r.select();

@@ -1,6 +1,6 @@
 // 分頁
 import { App } from '../base/bus.ts';
-import { $ } from '../base/dom.ts';
+import { $, $$ } from '../base/dom.ts';
 import { fillTo, trimLists } from '../base/longlist.ts';
 import { store } from '../base/store.ts';
 
@@ -13,10 +13,10 @@ export function showTab(name) {
   const tabName = ['edit', 'sync', 'aialign'].includes(name) ? 'settings' : panelName;
   const at = sub ? $('#study').scrollTop : 0;
   if (name !== App.currentTab) trimLists();
-  document.querySelectorAll('.tab').forEach(t => { t.classList.toggle('active', t.dataset.tab === tabName); t.setAttribute('aria-selected', String(t.dataset.tab === tabName)); });
-  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === panelName));
-  document.querySelectorAll('.subtab').forEach(t => { t.classList.toggle('active', t.dataset.tab === name); t.setAttribute('aria-selected', String(t.dataset.tab === name)); });
-  document.querySelectorAll('.subpanel').forEach(p => p.classList.toggle('active', p.id === name));
+  $$('.tab').forEach(t => { t.classList.toggle('active', t.dataset.tab === tabName); t.setAttribute('aria-selected', String(t.dataset.tab === tabName)); });
+  $$('.panel').forEach(p => p.classList.toggle('active', p.id === panelName));
+  $$('.subtab').forEach(t => { t.classList.toggle('active', t.dataset.tab === name); t.setAttribute('aria-selected', String(t.dataset.tab === name)); });
+  $$('.subpanel').forEach(p => p.classList.toggle('active', p.id === name));
   App.currentTab = name;
   App.emit('panelChange', name);   // 先讓版面換好欄寬（ui-v2.js），下面畫清單時才不會先用舊的欄寬排一次
   App.emit('tabChange', name);
@@ -24,6 +24,6 @@ export function showTab(name) {
 }
 
 export function initTabs() {
-  document.querySelectorAll('.tab, .subtab').forEach(t => t.onclick = () => showTab(t.dataset.tab));
-  document.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => showTab(b.dataset.goto));
+  $$('.tab, .subtab').forEach(t => t.onclick = () => showTab(t.dataset.tab));
+  $$('[data-goto]').forEach(b => b.onclick = () => showTab(b.dataset.goto));
 }

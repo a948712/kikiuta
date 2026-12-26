@@ -7,6 +7,7 @@
 import { api, APP_HEADERS } from './api.ts';
 import { App } from './bus.ts';
 import { showToast } from './dom.ts';
+import type { Saved, SavedKey, SavedMap } from './saved.ts';
 
 const DATA = new Map();
 export let dataOk = false;
@@ -48,7 +49,7 @@ function takeLater(j) {
   checkBroken(j);
 }
 const songOf = (k, list) => { const p = list.find(x => k.startsWith(x)); return p ? k.slice(p.length) : null; };
-function laterNow(key) {
+function laterNow(key?: string) {
   const id = key == null ? null : songOf(String(key), laterKeys);
   if (key != null && (id === null || laterGot.has(id))) return;
   try {
@@ -110,9 +111,14 @@ export async function laterSoon() {
     dataOk = true;   // 用記憶體裡的資料繼續（可能是空的），但不寫檔，避免蓋掉檔案裡的資料
   }
 })();
+/** 沒存成。quiet＝主程式正在還原，等一下再送就好；partial＝只有幾項沒寫進去，已經放回待寫清單 */
+class SaveError extends Error {
+  kind: 'quiet' | 'partial';
+  constructor(msg: string, kind: 'quiet' | 'partial') { super(msg); this.kind = kind; }
+}
 // 只改了一小段的（store.put）：只送那一段給主程式，不用整份歌曲清單（好幾 MB）重送。key → { at, was, now }
 const edits = new Map();
-let pendingSet = {}, pendingDel = new Set(), flushTimer = 0, saveFailShown = false, frozen = false;
+let pendingSet: Record<string, string> = {}, pendingDel = new Set(), flushTimer = 0, saveFailShown = false, frozen = false;
 let inflight = null, retryDelay = 3000, lastFlushOk = true, paused = false;
 const schedule = (ms) => { if (!flushTimer) flushTimer = setTimeout(flushData, ms); };
 if (migrateRetry) { Object.assign(pendingSet, migrateRetry); migrateRetry = null; setTimeout(() => schedule(0)); }
@@ -144,23 +150,22 @@ export function flushData() {
   }).then(async (r) => {
     let j = null;
     try { j = await r.json(); } catch { /* 不是 JSON */ }
-    if (r.status === 409 && j && j.restoring) { const e = new Error('restoring'); e.quiet = true; throw e; }   // 主程式正在還原：等一下再送
+    if (r.status === 409 && j && j.restoring) { throw new SaveError('restoring', 'quiet'); }   // 主程式正在還原：等一下再送
     if (!r.ok && !(j && Array.isArray(j.failed))) throw new Error((j && j.error) || 'HTTP ' + r.status);
     if (j && Array.isArray(j.bad) && j.bad.length) console.warn('[store] 不會儲存的資料：', j.bad);
     const failed = j && Array.isArray(j.failed) ? j.failed.filter(k => k !== '.migrated') : [];
     if (failed.length) {
       requeue(failed);
       const why = j.errors && j.errors[failed[0]] ? `（${j.errors[failed[0]]}）` : '';
-      const e = new Error(`${failed.length} 項沒寫進檔案${why}`);
-      e.partial = true;   // 已經只把失敗的放回去了
       stale = failed.every(k => part.has(k) && j.errors && j.errors[k] === 'STALE');
-      throw e;
+      throw new SaveError(`${failed.length} 項沒寫進檔案${why}`, 'partial');   // 已經只把失敗的放回去了
     }
     return true;
   }).catch((err) => {
-    if (!(err && err.partial)) requeue([...Object.keys(set), ...del]);
+    const kind = err instanceof SaveError ? err.kind : '';
+    if (kind !== 'partial') requeue([...Object.keys(set), ...del]);
     if (stale) return false;
-    if (err && err.quiet) { schedule(1000); return false; }
+    if (kind === 'quiet') { schedule(1000); return false; }
     schedule(retryDelay);
     retryDelay = Math.min(retryDelay * 2, 60000);
     if (!saveFailShown) { saveFailShown = true; showToast('資料存檔失敗，稍後會再試：' + err.message); }
@@ -180,16 +185,16 @@ export function flushData() {
 // 解析過的值的快取：只給「讀了不會改」的地方用（store.peek）。原始字串變了就重新解析。
 const parsedCache = new Map();
 export const store = {
-  get(k, d) {
+  get<K extends SavedKey>(k: K, d: Saved[K]): Saved[K] {
     try {
       const raw = store.raw(k);
       return raw == null ? d : (JSON.parse(raw) ?? d);
     } catch { return d; }
   },
   /** 從幾個選項裡選的設定（存成文字）；不在裡面的（舊版、改壞的資料）用第一個 */
-  oneOf(k, options) { const v = String(store.peek(k, options[0])); return options.includes(v) ? v : options[0]; },
+  oneOf<T extends string>(k: SavedKey, options: readonly T[]): T { const v = String(store.peek(k, options[0] as never)) as T; return options.includes(v) ? v : options[0]; },
   // 跟 get 一樣，但回傳共用的物件（不要改它！要改請用 get 拿一份新的再 set）
-  peek(k, d) {
+  peek<K extends SavedKey>(k: K, d: Saved[K]): Saved[K] {
     const raw = store.raw(k);
     if (raw == null) { parsedCache.delete(k); return d; }
     const c = parsedCache.get(k);
@@ -199,11 +204,11 @@ export const store = {
     parsedCache.set(k, { raw, val });
     return val ?? d;
   },
-  set(k, v) { return store.write(k, JSON.stringify(v)); },
+  set<K extends SavedKey>(k: K, v: Saved[K]): boolean { return store.write(k, JSON.stringify(v)); },
   // 只改其中一筆（歌曲清單、單字本：{ 鍵: 值 }，幾百幾千筆）：結果跟 get → 改 → set 一樣，
   // 但不用整份解析再整份轉成文字，直接在存檔的文字裡換掉那一段。v 存進去之後不要再改它
-  put(k, id, v) {
-    const all = store.peek(k, {}), raw = store.raw(k), next = { ...all, [id]: v };
+  put<K extends SavedMap>(k: K, id: string, v: Saved[K][string]): boolean {
+    const all: Record<string, unknown> = store.peek(k, {} as Saved[K]), raw = store.raw(k), next = { ...all, [id]: v };
     let out, cut = null;
     if (raw && raw.length > 2 && raw[0] === '{' && raw.endsWith('}') && !Array.isArray(all)) {
       const key = JSON.stringify(id) + ':', piece = key + JSON.stringify(v);
@@ -218,11 +223,11 @@ export const store = {
     // 主程式手上的跟 raw 一樣（沒有還沒送、正在送的）才能只送改的那一段；對不起來時主程式會要整份
     const part = canEdit && cut && raw !== out && !(k in pendingSet) && !pendingDel.has(k) && !inflight ? { len: raw.length, ...cut } : null;
     const ok = store.write(k, out);
-    if (ok && part && pendingSet[k] === out) edits.set(k, part);
+    if (ok && part && pendingSet[k as string] === out) edits.set(k, part);
     if (ok && dataOk && DATA.get(k) === out) parsedCache.set(k, { raw: out, val: next });
     return ok;
   },
-  write(k, raw) {
+  write(k: string, raw: string | undefined): boolean {
     if (!dataOk) {
       try { localStorage.setItem(k, raw); return true; } catch {
         showToast('儲存空間已滿，部分資料沒存到。請先「備份到檔案」，再刪除舊歌曲。');
@@ -239,7 +244,7 @@ export const store = {
     schedule(0);
     return true;
   },
-  remove(k) {
+  remove(k: string): boolean {
     if (!dataOk) { try { localStorage.removeItem(k); } catch {} return true; }
     if (frozen) return true;
     if (laterKeys) laterNow(k);
@@ -250,14 +255,14 @@ export const store = {
     schedule(0);
     return true;
   },
-  keys() {
+  keys(): string[] {
     if (laterKeys) laterNow();
     if (dataOk) return [...DATA.keys()];
     const out = [];
     for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k) out.push(k); }
     return out;
   },
-  raw(k) {
+  raw(k: string): string | null {
     if (!dataOk) return localStorage.getItem(k);
     if (laterKeys) laterNow(k);
     return DATA.has(k) ? DATA.get(k) : null;
@@ -271,5 +276,5 @@ export const store = {
   async pause() { paused = true; if (flushTimer) { clearTimeout(flushTimer); flushTimer = 0; } if (inflight) await inflight.catch(() => {}); },
   resume() { paused = false; if (Object.keys(pendingSet).length || pendingDel.size) schedule(0); },
 };
-// pagehide 在所有 beforeunload（例如 study.js 存學習紀錄）之後才觸發：最後再送一次
+// pagehide 在所有 beforeunload（例如存學習紀錄）之後才觸發：最後再送一次
 window.addEventListener('pagehide', () => { if (Object.keys(pendingSet).length || pendingDel.size) flushData(); });

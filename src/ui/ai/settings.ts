@@ -1,7 +1,7 @@
 import { api } from '../base/api.ts';
 import { App } from '../base/bus.ts';
 import { confirmAsk } from '../base/dialog.ts';
-import { $, setIcon } from '../base/dom.ts';
+import { $, $$, setIcon } from '../base/dom.ts';
 import { blurSoon } from '../base/format.ts';
 import {
   AI_INFO, AI_NAME, aiCfg, aiCfgErr, aiConfig, aiFailed, aiReady, AUTO_NOTE, MODEL_NAME, modelText, provCfg,
@@ -16,7 +16,7 @@ function paintAiSettings() {
   const c = aiCfg;
   if (!c) { $('#aiState').textContent = '讀不到 AI 設定，請重新開啟程式'; return; }
   const prov = c.provider, pc = provCfg(prov);
-  document.querySelectorAll('#aiProvs button').forEach(b => {
+  $$('#aiProvs button').forEach(b => {
     const p = b.dataset.prov;
     b.classList.toggle('sel', p === prov);
     const st = b.querySelector('i');
@@ -65,7 +65,7 @@ async function saveKey() {
 
 export function initAiSettings() {
   App.on('aiConfig', paintAiSettings);
-  document.querySelectorAll('#aiProvs button').forEach(b => {
+  $$('#aiProvs button').forEach(b => {
     b.onclick = async () => { $('#aiTestState').textContent = ''; await aiConfig({ provider: b.dataset.prov }); aiSwitched(); };
   });
   $('#aiModel').onchange = async (e) => { if (!await needCfg()) return; await aiConfig({ [aiCfg.provider + 'Model']: e.target.value }); aiSwitched(); };

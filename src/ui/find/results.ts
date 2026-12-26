@@ -31,7 +31,7 @@ export function renderFound(applied = -1) {
     const lang = document.createElement('span');
     if (!r.instrumental && (r.syncedLyrics || r.plainLyrics)) {
       if (!r.ja) { lang.className = 'tag nonja'; lang.textContent = '非日文'; }
-      else if (r._mixed ?? (r._mixed = !!LyricClean.clean(LRC.parse(r.syncedLyrics || r.plainLyrics)).removed)) { lang.className = 'tag'; lang.textContent = '日文＋翻譯'; lang.title = '套用時會拿掉翻譯，中文翻譯另外存起來'; }
+      else if (r.mixed ?? (r.mixed = !!LyricClean.clean(LRC.parse(r.syncedLyrics || r.plainLyrics)).removed)) { lang.className = 'tag'; lang.textContent = '日文＋翻譯'; lang.title = '套用時會拿掉翻譯，中文翻譯另外存起來'; }
       else { lang.className = 'tag'; lang.textContent = '日文'; }
     }
     const src = document.createElement('span');

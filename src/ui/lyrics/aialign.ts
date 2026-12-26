@@ -4,7 +4,7 @@ import * as AiAlign from '../../core/aialign-core.ts';
 import * as LRC from '../../core/lrc.ts';
 import { App } from '../base/bus.ts';
 import { notify } from '../base/dialog.ts';
-import { $, setIcon, showToast } from '../base/dom.ts';
+import { $, $$, setIcon, showToast } from '../base/dom.ts';
 import { store } from '../base/store.ts';
 import { lyricSig, markDirty, song } from '../song.ts';
 import { aiCfg, aiConfig, modelText, provCfg } from '../ai/config.ts';
@@ -72,7 +72,7 @@ function spentText(r) {
   else parts.push('花費請看官網');
   return parts.join('，');
 }
-async function startAlign(opt) {
+async function startAlign(opt?: { auto?: boolean }) {
   if (job || starting) return;
   starting = true;
   try { await startAlign0(opt); } finally { starting = false; }
@@ -196,7 +196,7 @@ export function initAiAlign() {
   $('#aaStart').onclick = (e) => { e.target.blur(); startAlign(); };
   $('#aaCancel').onclick = () => { if (job) job.ac.abort(); };
   $('#aaKeepOld').onchange = () => renderResult();
-  document.querySelectorAll('[data-aash]').forEach(b => b.onclick = () => {
+  $$('[data-aash]').forEach(b => b.onclick = () => {
     if (!result) return;
     result.shift = Math.round((result.shift + parseFloat(b.dataset.aash)) * 10) / 10;
     renderResult();

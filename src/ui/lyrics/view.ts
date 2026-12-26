@@ -103,13 +103,14 @@ export function initLyricsView() {
   for (const ev of ['offsetChange', 'tabChange'] as const) App.on(ev, redrawCurrent);
   (() => {
     const view = $('#view'), btn = $('#backToNow');
-    const mark = () => { userScrollUntil = performance.now() + 8000; btn.hidden = false; clearTimeout(mark.t); mark.t = setTimeout(() => { btn.hidden = true; }, 8000); };
+    let timer = 0;
+    const mark = () => { userScrollUntil = performance.now() + 8000; btn.hidden = false; clearTimeout(timer); timer = setTimeout(() => { btn.hidden = true; }, 8000); };
     view.addEventListener('wheel', mark, { passive: true });
     view.addEventListener('touchmove', mark, { passive: true });
     view.addEventListener('keydown', (e) => { if (['PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) mark(); });
     btn.onclick = () => { userScrollUntil = 0; btn.hidden = true; redrawCurrent(); };
   })();
   // 用滑鼠點過歌詞後，焦點不要留在那一行：不然「每行暫停」時按空白鍵會變成跳回那一行，而不是繼續播
-  window.addEventListener('mouseup', () => { const a = document.activeElement; if (a && a.matches('#lyrics li')) a.blur(); }, true);
+  window.addEventListener('mouseup', () => { const a = document.activeElement; if (a instanceof HTMLElement && a.matches('#lyrics li')) a.blur(); }, true);
   scheduleTick();
 }

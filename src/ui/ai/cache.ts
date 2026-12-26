@@ -1,4 +1,5 @@
 import * as ZhTw from '../../core/zhtw.ts';
+import type { AiAnswer } from '../base/saved.ts';
 import { store } from '../base/store.ts';
 import { aiCfg, provCfg } from './config.ts';
 
@@ -6,7 +7,8 @@ import { aiCfg, provCfg } from './config.ts';
 //  - 最近用過的排到最後，滿了先刪最久沒用的（不是最早加入的）
 //  - 自己選了特定模型時，別的模型的舊結果不算（「自動」就都可以用）
 const aiRecent = {};   // storeKey → 上次寫入後用過的 key（照使用順序）
-export function aiCacheGet(storeKey, key, max) {
+type CacheKey = 'aiDict' | 'aiGram' | 'aiExplain' | 'aiTitle2';
+export function aiCacheGet(storeKey: CacheKey, key: string): AiAnswer | undefined {
   const peek = store.peek(storeKey, {});
   const v = peek[key];
   if (!v) return undefined;
@@ -17,7 +19,8 @@ export function aiCacheGet(storeKey, key, max) {
   r.delete(key); r.add(key);
   return storeKey === 'aiTitle2' ? v : ZhTw.answer(v);   // 以前存的說明也轉成繁體（歌名是日文，不能轉）
 }
-export function aiCachePut(storeKey, key, val, max) {
+/** max：最多留幾筆 */
+export function aiCachePut(storeKey: CacheKey, key: string, val: AiAnswer, max: number) {
   const all = store.get(storeKey, {});
   for (const k of aiRecent[storeKey] || []) if (k in all) { const v = all[k]; delete all[k]; all[k] = v; }
   delete aiRecent[storeKey];

@@ -22,7 +22,7 @@ function createNetCache({ getUserDataDir, keepMs = 30 * DAYS, max = 4000, now = 
     } catch { return null; }
   }
   // ok(j)：這個回應值不值得存（空的結果、錯誤訊息不要存）
-  async function put(url, body, ok = () => true) {
+  async function put(url: string, body: Buffer, ok: (json: any) => boolean = () => true) {
     try { if (!ok(JSON.parse(body.toString('utf8')))) return false; } catch { return false; }
     const f = fileOf(url), tmp = `${f}.${process.pid}.${++seq}.tmp`;
     try {

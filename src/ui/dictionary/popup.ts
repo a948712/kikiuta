@@ -1,7 +1,8 @@
 // 查字典的小視窗：字典結果、AI 校驗、加入單字本
+import type { SongCard } from '../base/saved.ts';
 import { posZh } from '../../shared/dictionary.ts';
 import { App } from '../base/bus.ts';
-import { $, el, setIcon } from '../base/dom.ts';
+import { $, el, hit, setIcon } from '../base/dom.ts';
 import { store } from '../base/store.ts';
 import { aiCheckDict, markBest } from './ai.ts';
 import { hira, lookupAll } from './lookup.ts';
@@ -145,7 +146,7 @@ export function initDictPopup() {
     const base = popCtx.lookWord || w.basic;   // 可能形會存成原形（踊れる → 踊る）
     const key = popCardKey(voc);
     const old = voc[key];
-    const card = old ? { ...old } : {
+    const card: SongCard = old ? { ...old } : {
       w: base, added: Date.now(), due: Date.now(), ivl: 0, ease: 2.5, reps: 0, lapses: 0,
     };
     if (key !== base) card.k = key;
@@ -163,6 +164,6 @@ export function initDictPopup() {
     App.emit('vocabChange');
   };
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('#dictPop').hidden && !e.target.closest('#furiEdit')) { closeDict(); e.stopPropagation(); }   // 正在改讀音：先關改讀音的小視窗
+    if (e.key === 'Escape' && !$('#dictPop').hidden && !hit(e, '#furiEdit')) { closeDict(); e.stopPropagation(); }   // 正在改讀音：先關改讀音的小視窗
   }, true);
 }

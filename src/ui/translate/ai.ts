@@ -1,6 +1,8 @@
+import type { AiJob } from './state.ts';
 import * as TransAlign from '../../core/transalign.ts';
 import { api } from '../base/api.ts';
 import { $, showToast } from '../base/dom.ts';
+import type { TransSource } from '../base/saved.ts';
 import { store } from '../base/store.ts';
 import { lyricTexts, song } from '../song.ts';
 import { AI_NAME, aiCfg, aiCfgSig, aiConfig, aiFailed, aiLabel, aiModelLabel, aiReady, aiTried } from '../ai/config.ts';
@@ -15,7 +17,7 @@ export function translateAI(manual) {
   if (!song.id || !song.lines.length) return Promise.resolve(null);
   const cur = aiJobs.get(song.id);
   if (cur) { if (manual) cur.other = false; return cur.promise; }   // 這首已經在翻：等同一個結果，不要再付一次錢
-  const job = { vid: song.id, ac: new AbortController() };
+  const job: AiJob = { vid: song.id, ac: new AbortController() };
   aiJobs.set(job.vid, job);
   paintAiCancel();
   job.promise = runAI(job, manual).finally(() => {
@@ -59,8 +61,8 @@ async function runAI(job, manual) {
     if (r.error || !Array.isArray(r.lines)) return null;
     const map = {};
     texts.forEach((t, i) => { if (r.lines[i]) map[t] = r.lines[i]; });
-    const aiSrc = { type: 'ai', label: aiLabel(AI_NAME[r.provider] || prov, r.model), hit: Object.keys(map).length, total: texts.length };
-    store.set('zhai:' + vid, { map, src: aiSrc });
+    const aiSrc: TransSource = { type: 'ai', label: aiLabel(AI_NAME[r.provider] || prov, r.model), hit: Object.keys(map).length, total: texts.length };
+    store.set(`zhai:${vid}`, { map, src: aiSrc });
     logSpend(r);
     return { map, aiSrc };
   };
@@ -68,8 +70,8 @@ async function runAI(job, manual) {
     // 翻好時已經換歌了：結果照樣存給原本那首，下次播那首直接用；再替現在這首重新檢查
     const k = keep();
     if (k) {
-      const oldSrc = store.get('zhsrc:' + vid, null);
-      if (!job.other && (!oldSrc || oldSrc.type === 'ai' || oldSrc.type === 'google')) { store.set('zh:' + vid, k.map); store.set('zhsrc:' + vid, k.aiSrc); }
+      const oldSrc = store.get(`zhsrc:${vid}`, null);
+      if (!job.other && (!oldSrc || oldSrc.type === 'ai' || oldSrc.type === 'google')) { store.set(`zh:${vid}`, k.map); store.set(`zhsrc:${vid}`, k.aiSrc); }
     }
     if (!transBusyNow()) { trans.progress = ''; setTransBtn(); }
     recheckTrans();
@@ -103,13 +105,13 @@ async function runAI(job, manual) {
     return null;
   }
   aiTried[vid] = new Set([...(aiTried[vid] || []), ...texts]);
-  const old = (transSrc() || {}).type === 'ai' ? transMap() : {};
+  const old = transSrc()?.type === 'ai' ? transMap() : {};
   const map = { ...old };
   texts.forEach((t, i) => { if (r.lines[i]) map[t] = r.lines[i]; });
   const total = texts.length, hit = texts.filter(t => map[t]).length;
-  const aiSrc = { type: 'ai', label: aiLabel(AI_NAME[r.provider] || prov, r.model), hit, total };
+  const aiSrc: TransSource = { type: 'ai', label: aiLabel(AI_NAME[r.provider] || prov, r.model), hit, total };
   setTranslation(map, aiSrc);
-  store.set('zhai:' + vid, { map, src: aiSrc });     // 另存一份：取消網路翻譯後改回 AI 時不用再花錢翻
+  store.set(`zhai:${vid}`, { map, src: aiSrc });     // 另存一份：取消網路翻譯後改回 AI 時不用再花錢翻
   setTransBtn();
   const cost = logSpend(r);
   if (manual) $('#trStatus').textContent = `AI 翻譯完成（${hit}/${total} 行${cost ? '，' + cost : ''}）。`;

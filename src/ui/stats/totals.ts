@@ -31,7 +31,7 @@ function dictKeyValid(map, key) {
 // 每首歌的聽寫成績；成績和歌詞都沒變的歌用上次算好的
 const totalsCache = new Map();   // 影片 ID → { raw, valid, r }
 function totalOf(id) {
-  const k = 'dict:' + id, raw = store.raw(k), valid = validDictLines(id), old = totalsCache.get(id);
+  const k = `dict:${id}` as const, raw = store.raw(k), valid = validDictLines(id), old = totalsCache.get(id);
   if (old && old.raw === raw && old.valid === valid) return old.r;
   const r = { ok: 0, retry: 0, shown: 0 }, entries = Object.entries(store.peek(k, {}));
   // 一行都對不上（例如舊資料格式）就全部照算，不要把紀錄算成 0

@@ -103,7 +103,7 @@ function loadTokenizer() {
   state.textContent = '（字典載入中…）';
   if (typeof Worker === 'undefined') return loadTokenizerMainThread();
   try {
-    kmWorker = window.__kmWorker || new Worker('kuromoji-worker.js');   // 電腦版：boot.js 已經先開始載入了
+    kmWorker = window.__kmWorker || new Worker('kuromoji-worker.js');   // 電腦版：boot.ts 已經先開始載入了
   } catch {
     kmWorker = null;
     return loadTokenizerMainThread();
@@ -140,7 +140,7 @@ function loadTokenizer() {
   };
   kmWorker.onerror = () => workerFailed();
   if (window.__kmWorker) addEventListener('load', () => kmWorker && kmWorker.postMessage({ type: 'go' }));
-  if (kmWorker.early) setTimeout(() => kmWorker && kmWorker.onmessage(kmWorker.early));
+  if (kmWorker.early) setTimeout(() => kmWorker && kmWorker.onmessage(kmWorker.early as MessageEvent));
 }
 
 export function initTokenizer() {

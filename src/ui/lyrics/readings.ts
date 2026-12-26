@@ -1,12 +1,12 @@
 // 手動改讀音
 import * as Furigana from '../../core/furigana.ts';
 import { App } from '../base/bus.ts';
-import { $ } from '../base/dom.ts';
+import { $, hit } from '../base/dom.ts';
 import { store } from '../base/store.ts';
 import { song } from '../song.ts';
 
 const FIX_ALL = 'furiFix:*';
-const fixKey = () => 'furiFix:' + (song.id || '');
+const fixKey = () => `furiFix:${song.id || ''}` as const;
 // 畫每一行都會用到：兩份資料都沒變就用上次合併好的（不要每行重新解析）
 let fixMemo = null;
 export function furiFixes() {
@@ -16,7 +16,7 @@ export function furiFixes() {
   }
   return fixMemo.v;
 }
-function setFix(key, base, reading) {
+function setFix(key: `furiFix:${string}`, base: string, reading: string) {
   const m = store.get(key, {});
   if (reading) m[base] = reading; else delete m[base];
   store.set(key, m);
@@ -59,13 +59,13 @@ function saveFuriEdit(reading) {
 
 export function initReadings() {
   document.addEventListener('click', (e) => {
-    const ruby = e.target.closest && e.target.closest('ruby[data-base]');
+    const ruby = hit(e, 'ruby[data-base]');
     // 版面「劇院」：點字是查字典（study.js），改讀音在字典裡（layout.js）
     if (ruby && !App.wordClick && (ruby.closest('#lyrics') || (ruby.closest('#nowLine') && !document.body.classList.contains('sub-overlay')))) {
       e.stopPropagation(); e.preventDefault();
       return openFuriEdit(ruby);
     }
-    if (editing && !e.target.closest('#furiEdit')) closeFuriEdit();
+    if (editing && !hit(e, '#furiEdit')) closeFuriEdit();
   }, true);
   $('#feSave').onclick = () => saveFuriEdit($('#feInput').value);
   $('#feReset').onclick = () => {

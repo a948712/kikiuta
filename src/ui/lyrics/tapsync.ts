@@ -39,7 +39,7 @@ export function initTapSync() {
     setOffset(0);   // 重新打點記的是影片的原始時間，舊的微調不能再疊上去
     renderSync();
     seek(0);
-    document.activeElement.blur();
+    (document.activeElement as HTMLElement | null)?.blur();
   };
   $('#syncDone').onclick = async () => {
     if (!syncing) return;

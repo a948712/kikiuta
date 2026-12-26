@@ -1,3 +1,4 @@
+import { $, $$ } from '../base/dom.ts';
 import { App } from '../base/bus.ts';
 import { layout } from './switch.ts';
 
@@ -21,9 +22,7 @@ const readPref = (key, fallback) => {
 const writePref = (key, val) => {
   try { localStorage.setItem(key, val); } catch {}
 };
-const qs = (sel) => document.querySelector(sel);
-const qsa = (sel) => [...document.querySelectorAll(sel)];
-const makeEl = (tag, cls, html) => {
+const makeEl = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, html?: string) => {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
   if (html !== undefined) node.innerHTML = html;
@@ -43,15 +42,15 @@ const MODE_MAP = {
   aialign: 'wide',
 };
 function syncDarkMedia() {
-  const src = qs('#darkCss');
-  const dst = qs('#v2DarkCss');
+  const src = $('#darkCss');
+  const dst = $('#v2DarkCss');
   if (src && dst && dst.media !== src.media) dst.media = src.media;
 }
 function getActivePanel() {
-  const activePanel = qs('.panel.active');
+  const activePanel = $('.panel.active');
   if (!activePanel) return 'view';
   if (activePanel.id === 'study') {
-    const activeSub = qs('.subpanel.active');
+    const activeSub = $('.subpanel.active');
     return activeSub ? activeSub.id : 'dict';
   }
   return activePanel.id;
@@ -61,7 +60,7 @@ function syncActiveState() {
   root.dataset.v2Panel = panel;
   root.dataset.v2Mode = MODE_MAP[panel] || 'player';
   const navKey = ['edit', 'sync', 'aialign'].includes(panel) ? 'settings' : panel;
-  qsa('#v2Rail .v2-rail-btn[data-v2-go]').forEach((btn) => {
+  $$('#v2Rail .v2-rail-btn[data-v2-go]').forEach((btn) => {
     const on = btn.dataset.v2Go === navKey;
     btn.classList.toggle('active', on);
     btn.setAttribute('aria-current', on ? 'page' : 'false');
@@ -69,25 +68,25 @@ function syncActiveState() {
 }
 function triggerTab(name) {
   if (['dict', 'vocab', 'stats', 'plist'].includes(name)) {
-    const studyBtn = qs('.tab[data-tab="study"]');
+    const studyBtn = $('.tab[data-tab="study"]');
     if (studyBtn) studyBtn.click();
-    const subBtn = qs(`.subtab[data-tab="${name}"]`);
+    const subBtn = $(`.subtab[data-tab="${name}"]`);
     if (subBtn) subBtn.click();
   } else {
-    const btn = qs(`.tab[data-tab="${name}"]`);
+    const btn = $(`.tab[data-tab="${name}"]`);
     if (btn) btn.click();
   }
   syncActiveState();
 }
 function setSyncOpen(open) {
   root.dataset.v2Sync = open ? 'open' : 'closed';
-  const btn = qs('#v2SyncBtn');
+  const btn = $('#v2SyncBtn');
   if (btn) btn.setAttribute('aria-expanded', String(open));
 }
 function syncMiniTitle() {
-  const label = qs('#v2MiniTitle');
+  const label = $('#v2MiniTitle');
   if (!label) return;
-  const sel = qs('#library');
+  const sel = $('#library');
   const txt = sel && sel.value && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : '';
   label.textContent = txt || '目前播放';
 }
@@ -96,7 +95,7 @@ function setMiniCollapsed(collapsed) {
   writePref(KEY_MINI, collapsed ? 'collapsed' : 'open');
 }
 function buildRail() {
-  if (qs('#v2Rail')) return;
+  if ($('#v2Rail')) return;
   const rail = makeEl('nav', '');
   rail.id = 'v2Rail';
   rail.setAttribute('aria-label', '主導覽');
@@ -140,7 +139,7 @@ function buildRail() {
   themeBtn.type = 'button';
   themeBtn.title = '切換外觀：跟著系統 / 淺色 / 深色';
   themeBtn.addEventListener('click', () => {
-    const sel = qs('#theme');
+    const sel = $('#theme');
     if (!sel) return;
     const order = ['system', 'light', 'dark'];
     const idx = order.indexOf(sel.value);
@@ -153,9 +152,9 @@ function buildRail() {
   document.body.prepend(rail);
 }
 function buildStageControls() {
-  const wrap = qs('#playerWrap');
-  const fsBtn = qs('#fsBtn');
-  if (wrap && !qs('#v2FsBtn')) {
+  const wrap = $('#playerWrap');
+  const fsBtn = $('#fsBtn');
+  if (wrap && !$('#v2FsBtn')) {
     const proxy = makeEl('button', '', '<svg class="ic" aria-hidden="true"><use href="#i-expand"/></svg>');
     proxy.id = 'v2FsBtn';
     proxy.type = 'button';
@@ -173,9 +172,9 @@ function buildStageControls() {
     });
   }
 
-  const c2 = qs('#controls2');
-  const ctlState = qs('#ctlState');
-  if (c2 && !qs('#v2SyncBtn')) {
+  const c2 = $('#controls2');
+  const ctlState = $('#ctlState');
+  if (c2 && !$('#v2SyncBtn')) {
     const syncBtn = makeEl('button', 'tog', '<svg class="ic" aria-hidden="true"><use href="#i-timer"/></svg><span class="lb">對時</span>');
     syncBtn.id = 'v2SyncBtn';
     syncBtn.type = 'button';
@@ -189,8 +188,8 @@ function buildStageControls() {
   // 當對時列 / 逐行調時間開始使用時，自動展開抽屜
   const checkAutoExpand = () => {
     if (!active()) return;
-    const adjOpen = qs('#lineAdjBar') && !qs('#lineAdjBar').hidden;
-    const syncOpen = qs('#syncBox') && !qs('#syncBox').hidden;
+    const adjOpen = $('#lineAdjBar') && !$('#lineAdjBar').hidden;
+    const syncOpen = $('#syncBox') && !$('#syncBox').hidden;
     if (adjOpen || syncOpen || document.body.classList.contains('tapping') || document.body.classList.contains('line-adj')) {
       setSyncOpen(true);
     }
@@ -198,13 +197,13 @@ function buildStageControls() {
   const bodyObs = new MutationObserver(checkAutoExpand);
   bodyObs.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   for (const id of ['#lineAdjBar', '#syncBox']) {
-    const node = qs(id);
+    const node = $(id);
     if (node) new MutationObserver(checkAutoExpand).observe(node, { attributes: true, attributeFilter: ['hidden'] });
   }
 
   // 迷你播放器標題列與還原膠囊
-  const left = qs('#left');
-  if (left && !qs('#v2MiniHead')) {
+  const left = $('#left');
+  if (left && !$('#v2MiniHead')) {
     const mh = makeEl('div', '');
     mh.id = 'v2MiniHead';
     const title = makeEl('b', '', '目前播放');
@@ -222,14 +221,14 @@ function buildStageControls() {
     mh.append(title, backBtn, minBtn);
     left.prepend(mh);
   }
-  if (!qs('#v2MiniRestore')) {
+  if (!$('#v2MiniRestore')) {
     const restore = makeEl('button', '', `${NAV_ICONS.view}<span>顯示影片</span>`);
     restore.id = 'v2MiniRestore';
     restore.type = 'button';
     restore.addEventListener('click', () => setMiniCollapsed(false));
     document.body.appendChild(restore);
   }
-  const libSel = qs('#library');
+  const libSel = $('#library');
   if (libSel) {
     libSel.addEventListener('change', syncMiniTitle);
     new MutationObserver(syncMiniTitle).observe(libSel, { childList: true, subtree: true, attributes: true });
@@ -237,8 +236,8 @@ function buildStageControls() {
   syncMiniTitle();
 }
 function buildViewHeader() {
-  const view = qs('#view');
-  if (!view || qs('#v2ViewHead')) return;
+  const view = $('#view');
+  if (!view || $('#v2ViewHead')) return;
   const head = makeEl('div', '');
   head.id = 'v2ViewHead';
   head.appendChild(makeEl('div', 'v2-vh-title', '同步歌詞'));
@@ -254,8 +253,8 @@ function buildViewHeader() {
   syncShortcut.addEventListener('click', () => {
     const open = root.dataset.v2Sync !== 'open';
     setSyncOpen(open);
-    const left = qs('#left');
-    const ctl = qs('#controls');
+    const left = $('#left');
+    const ctl = $('#controls');
     if (open && left && ctl) ctl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
   acts.appendChild(syncShortcut);
@@ -263,16 +262,16 @@ function buildViewHeader() {
   view.prepend(head);
 }
 function buildSettingsNav() {
-  const settings = qs('#settings');
+  const settings = $('#settings');
   if (!settings) return;
 
   // 設定頁左側分類導覽
-  if (!qs('#v2SetNav')) {
+  if (!$('#v2SetNav')) {
     const nav = makeEl('nav', '');
     nav.id = 'v2SetNav';
     nav.setAttribute('aria-label', '設定分類');
     nav.appendChild(makeEl('div', 'v2-sn-title', '設定分類'));
-    const cards = qsa('#settings > section.card');
+    const cards = $$('#settings > section.card');
     const navBtns = [];
     for (const c of cards) {
       const h = c.querySelector('h3');
@@ -293,18 +292,18 @@ function buildSettingsNav() {
 function bindGlobalShortcuts() {
   document.addEventListener('keydown', (e) => {
     if (!active()) return;
-    if (qs('.askWrap')) return;
-    const tag = (e.target && e.target.tagName) || '';
-    const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable);
+    if ($('.askWrap')) return;
+    const at = e.target instanceof HTMLElement ? e.target : document.body, tag = at.tagName;
+    const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || at.isContentEditable;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      const input = qs('#url');
+      const input = $('#url');
       if (input) { input.focus(); input.select(); }
       return;
     }
     if (!typing && e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
-      const input = qs('#url');
+      const input = $('#url');
       if (input) { input.focus(); input.select(); }
     }
   });
@@ -323,7 +322,7 @@ function build() {
   // 監聽分頁切換（只監聽 .panel / .subpanel 本身，避免卡拉 OK 逐字變色時高頻觸發）
   App.on('panelChange', syncActiveState);
   const panelObs = new MutationObserver(syncActiveState);
-  qsa('#right .panel, #right .subpanel').forEach((el) => {
+  $$('#right .panel, #right .subpanel').forEach((el) => {
     panelObs.observe(el, { attributes: true, attributeFilter: ['class'] });
   });
 }
@@ -337,6 +336,6 @@ export function initKaraokeLayout() {
   App.on('layoutChange', applyKaraoke);
   // 深色樣式表跟著 #darkCss 一起開關
   syncDarkMedia();
-  new MutationObserver(syncDarkMedia).observe(qs('#darkCss'), { attributes: true, attributeFilter: ['media'] });
+  new MutationObserver(syncDarkMedia).observe($('#darkCss'), { attributes: true, attributeFilter: ['media'] });
   applyKaraoke();
 }

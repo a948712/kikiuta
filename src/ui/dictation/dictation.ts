@@ -49,7 +49,7 @@ let dInput = store.oneOf('dInput', ['blocks', 'type', 'choice']);
 const D_INPUT_NAME = { blocks: '點方塊', type: '打字', choice: '四選一' };
 const D_LEVEL_NAME = { 1: '整行', 0.5: '挖空一半', 0.25: '挖空 25%', 0.1: '挖空 10%' };
 // 這次練習的分數（換歌、換難度或作答方式就重新算）；每首歌每種玩法的最高分存在 'dictBest'
-let dPts = { key: '', lines: {} };
+let dPts: { key: string; lines: Record<string, number> } = { key: '', lines: {} };
 const ptsKey = () => `${song.id || ''}|${dLevel}|${dInput}`;
 function lineReadingSegs(text) {
   if (!tokenizer || !tkReady) return null;
@@ -152,7 +152,7 @@ function playSeg() {
   setRate(wantRate());
   playSegment(Math.max(0, song.lines[i].time + song.offset - 0.2), (nextT ? nextT.time : song.lines[i].time + 8) + song.offset);
 }
-function dictRender(focus) {
+function dictRender(focus = false) {
   if (!dict) return;
   $('#dPool').hidden = dict.typing || dict.choice;
   $('#dHelpBlocks').hidden = dict.typing || dict.choice; $('#dHelpType').hidden = !dict.typing; $('#dHelpChoice').hidden = !dict.choice;

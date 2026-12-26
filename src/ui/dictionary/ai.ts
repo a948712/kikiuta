@@ -1,4 +1,5 @@
 // 查字典：AI 依照這句歌詞校驗
+import type { AiAnswer } from '../base/saved.ts';
 import { aiDictResult } from '../../shared/dictionary.ts';
 import { $, el, setIcon } from '../base/dom.ts';
 import { store } from '../base/store.ts';
@@ -11,8 +12,8 @@ import { nearLines } from './pick.ts';
 
 let dictAi = store.get('dictAi', true);
 const AI_DICT_MAX = 400;
-function aiDictCache(key, val) {
-  if (val === undefined) return aiCacheGet('aiDict', key, AI_DICT_MAX);
+function aiDictCache(key: string, val?: AiAnswer): AiAnswer | undefined {
+  if (val === undefined) return aiCacheGet('aiDict', key);
   aiCachePut('aiDict', key, val, AI_DICT_MAX);
 }
 // ctx：字典小視窗現在查的字（關掉、換查別的字時 ctx.aiAbort 會取消）；done：AI 答好、可能改變讀音之後要做的事

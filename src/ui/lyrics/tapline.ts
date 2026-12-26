@@ -1,6 +1,6 @@
 // 對時訊息列（點行對時用）
 import { App } from '../base/bus.ts';
-import { $, setIcon, showToast } from '../base/dom.ts';
+import { $, hit, setIcon, showToast } from '../base/dom.ts';
 import { blurSoon } from '../base/format.ts';
 import { markDirty, song } from '../song.ts';
 import { remapDictKeys } from '../dictation/scores.ts';
@@ -11,7 +11,7 @@ import { showTab } from '../shell/tabs.ts';
 
 let syncUndo = null, syncVid = null;
 const fmtOff = (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} 秒`;
-function showSync(msg, opt = {}) {
+function showSync(msg: string, opt: { undo?: boolean } = {}) {
   syncVid = song.id;
   $('#syncBox').hidden = false;
   $('#syncMsg').textContent = msg;
@@ -50,8 +50,8 @@ export function initTapLine() {
   };
   // 用 window 的捕捉階段，比「點行跳轉」「點詞查字典」先處理
   window.addEventListener('click', (e) => {
-    if (!tapMode || !e.target.closest) return;
-    const li = e.target.closest('#lyrics li');
+    if (!tapMode) return;
+    const li = hit(e, '#lyrics li');
     if (!li) return;
     e.stopPropagation(); e.preventDefault();
     const i = Array.prototype.indexOf.call($('#lyrics').children, li);

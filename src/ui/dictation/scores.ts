@@ -10,7 +10,7 @@ export function playable() {
   }
   return playCache.list;
 }
-export function dictStats() { return store.get('dict:' + (song.id || ''), {}); }
+export function dictStats() { return store.get(`dict:${song.id || ''}`, {}); }
 // 聽寫成績的鍵「時間|歌詞」：時間一律四捨五入到 0.01 秒（跟存檔時 LRC.fmt 一樣），存檔重開後才找得到
 const t2 = (t) => (Math.round(t * 100) / 100).toFixed(2);
 const dictLineKey = (t, text) => t2(t) + '|' + text;
@@ -23,7 +23,7 @@ export function dictStatOf(s, i) { const k = dictKeyIn(s, song.lines[i].time, so
 // 聽寫成績的鍵是「時間|歌詞」：重新打拍對時、重新套用歌詞後，依「同一句歌詞的第幾次出現」把成績搬到新時間
 export function remapDictKeys(oldLines, newLines) {
   if (!song.id || !oldLines || !oldLines.length || oldLines === newLines) return;
-  const k = 'dict:' + song.id, m = store.get(k, null);
+  const k = `dict:${song.id}` as const, m = store.get(k, null);
   if (!m || !Object.keys(m).length) return;
   const nth = (arr) => {
     const seen = {}, out = new Map();
@@ -35,7 +35,7 @@ export function remapDictKeys(oldLines, newLines) {
     return out;
   };
   const a = nth(oldLines), b = nth(newLines);
-  const out = { ...m }, set = {};
+  const out = { ...m }, set: typeof out = {};
   let moved = false;
   for (let [id, oldKey] of a) {
     const newKey = b.get(id);
@@ -53,6 +53,6 @@ export function saveStat(i, v) {
   const old = dictKeyIn(s, song.lines[i].time, song.lines[i].text);
   if (old && old !== key) { if (s[key] === undefined) s[key] = s[old]; delete s[old]; }   // 舊格式的鍵改成新的
   if (!s[key] || v === 'ok' || (v === 'retry' && s[key] === 'shown')) s[key] = v;
-  store.set('dict:' + song.id, s);
+  store.set(`dict:${song.id}`, s);
   logDict(v, playable().length);
 }

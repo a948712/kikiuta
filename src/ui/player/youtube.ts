@@ -10,14 +10,17 @@ export let player = null, playerReady = false, pendingId = null;
 const CAN_PAGE = /Electron\//.test(navigator.userAgent);
 const EMBED_BLOCKED = [101, 150, 152, 153];
 export let mode = 'embed';
-export let webview = null;
-export let pageState = { t: 0, paused: true, rate: 1, at: 0 };
+/** Electron 的 <webview>：只有電腦版的網頁模式有 */
+interface WebView extends HTMLElement { src: string; insertCSS(css: string): Promise<string>; executeJavaScript(code: string, userGesture?: boolean): Promise<any>; reload(): void; getTitle(): string; _badAt?: number; _badDone?: boolean }
+export let webview: WebView | null = null;
+/** 網頁模式的播放狀態（d＝長度，還不知道是 undefined；at＝什麼時候問到的） */
+export let pageState: { t: number; paused: boolean; rate: number; d?: number; at: number } = { t: 0, paused: true, rate: 1, at: 0 };
 let bareIdTried = false;
 let ytLate = false;   // YouTube 很慢或連不到，畫面上正在說明
 const YT_LATE = '連不到 YouTube 播放器，請檢查網路。連上後會自動載入。';
 // 一首播完時照登記的順序問：'playing'＝已經接手（從頭再播、換下一首），'stay'＝停在這裡、不用再問別人，沒有回傳＝問下一個。
 // 順序就是 start.ts 裡 init 的順序：聽寫片段 → 打拍對時 → 單首重播 → 歌單連續播放
-type EndAnswer = 'playing' | 'stay' | undefined;
+export type EndAnswer = 'playing' | 'stay' | undefined;
 const endAsk: (() => EndAnswer)[] = [];
 export function onEnd(fn: () => EndAnswer) { endAsk.push(fn); }
 function songEnded() {
@@ -71,7 +74,7 @@ function usePageMode(id) {
   if (playerReady) player.stopVideo();
   const iframe = document.getElementById('player'); if (iframe) iframe.style.visibility = 'hidden';
   if (webview) webview.remove();
-  const wv = webview = document.createElement('webview');   // 下面延後執行的動作只管這一個，換歌後不要動到新的網頁
+  const wv = webview = document.createElement('webview') as WebView;   // 下面延後執行的動作只管這一個，換歌後不要動到新的網頁
   webview.id = 'pageView';
   webview.setAttribute('partition', 'persist:youtube');
   webview.setAttribute('useragent', navigator.userAgent.replace(/ Electron\/\S+/, '').replace(/ (jp-lyrics-player|kikiuta|Kikiuta[^/]*)\/\S+/, ''));

@@ -3,6 +3,7 @@
 // /yt/music/find?track=&artist= → 同樣格式：在 YouTube Music 找到的「歌曲」版本（MV、翻唱影片通常沒有時間軸歌詞）
 // 結果放在記憶體裡（同一首不重複問）；連不上、看不懂都當作沒有（回 null），不影響 LRCLIB
 import * as LRCLIB from '../../core/lrclib.ts';
+import type { LyricRecord } from '../../core/types.ts';
 import { api } from '../base/api.ts';
 
 const ytmCache = new Map();
@@ -23,7 +24,7 @@ const ytmFind = (track, artist) => ytmGet('/yt/music/find?' + new URLSearchParam
 // 但官方上傳的動畫 OP、宣傳影片等，YouTube Music 給的「歌名」常常還是整串影片標題：這種還是照原本的方式（AI／拆標題）
 export const ytmClean = (m) => !!(m && m.title && m.artist && /^(ATV|OMV|OFFICIAL_SOURCE_MUSIC)$/.test(m.type || '') && !LRCLIB.isLong(m.title));
 // 換成跟 LRCLIB 結果一樣的格式，才能放在同一個清單排序、套用
-export function ytmEntry(m) {
+export function ytmEntry(m): LyricRecord {
   const ly = m.lyrics || {};
   return {
     id: 'ytm:' + m.id, src: 'ytm', ytmType: m.type || '', ytmSource: ly.source || '',

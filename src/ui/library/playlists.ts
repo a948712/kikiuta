@@ -2,6 +2,8 @@
 // 'playlists' = { lists: { 名稱: [影片ID] }, cur: 名稱或 '*'（全部已儲存的歌曲） }
 // 'progress'  = { 影片ID: 'new' | 'learning' | 'done' }（自己標的；沒標就依聽寫紀錄自動判斷）
 // 'plMeta'    = { 影片ID: { title, artist } }：從 YouTube Music／YouTube 播放清單匯入、還沒存歌詞的歌的名字
+import type { Progress } from '../base/saved.ts';
+import type { EndAnswer } from '../player/youtube.ts';
 import { App } from '../base/bus.ts';
 import { askDialog } from '../base/dialog.ts';
 import { $, panelOpen, setIcon, showToast } from '../base/dom.ts';
@@ -20,11 +22,14 @@ import { dictTotals } from '../stats/totals.ts';
 
 const PROGRESS_NAME = { new: '新歌', learning: '練習中', done: '學過' };
 let plIds = [];   // 清單上現在的歌，照順序
-const plData = () => { const d = store.get('playlists', {}); d.lists = d.lists || {}; d.cur = d.cur || '*'; if (d.cur !== '*' && !d.lists[d.cur]) d.cur = '*'; return d; };
+const plData = () => {
+  const { lists = {}, cur = '*' } = store.get('playlists', {});
+  return { lists, cur: cur === '*' || lists[cur] ? cur : '*' };
+};
 function progressOf(id) {
   const p = store.peek('progress', {})[id];
   if (p) return p;
-  const d = store.peek('dict:' + id, null);
+  const d = store.peek(`dict:${id}`, null);
   return d && Object.keys(d).length ? 'learning' : 'new';
 }
 export const progressName = (id) => PROGRESS_NAME[progressOf(id)];
@@ -115,14 +120,14 @@ function plRow({ id, pg, kind, name: title, text, p, real }) {
   const st = document.createElement('select'); st.className = 'pg pg-' + pg; st.title = '學習進度';
   for (const [v, t] of Object.entries(PROGRESS_NAME)) { const o = document.createElement('option'); o.value = v; o.textContent = t; st.appendChild(o); }
   st.value = pg;
-  st.onchange = () => { const m = store.get('progress', {}); m[id] = st.value; store.set('progress', m); renderPlist(); };
+  st.onchange = () => { const m = store.get('progress', {}); m[id] = st.value as Progress; store.set('progress', m); renderPlist(); };
   const info2 = document.createElement('span'); info2.className = 'plinfo muted'; info2.textContent = text;
   const bar = document.createElement('i'); bar.className = 'plbar';
   if (p) bar.style.setProperty('--p', p);
   li.append(songCover(id, name.onclick), name, st);
   if (real) {
     const tools = document.createElement('span'); tools.className = 'pltools';
-    for (const [t, f, tip] of [['up', -1, '往上移'], ['down', 1, '往下移'], ['x', 0, '從這個歌單拿掉']]) {
+    for (const [t, f, tip] of [['up', -1, '往上移'], ['down', 1, '往下移'], ['x', 0, '從這個歌單拿掉']] as const) {
       const b = document.createElement('button'); setIcon(b, t); b.title = tip;
       if (!f) b.className = 'danger'; b.setAttribute('aria-label', tip);
       b.onclick = () => plMove(at(), f);
@@ -173,7 +178,7 @@ function playWhenReady(id) {
   // 只清自己的：換到下一首之後 plWait 已經是新的那首的
   const finish = () => { done = true; clearTimeout(timer); clearInterval(poll); if (plWait === me) plWait = null; App.off('playerState', onState); };
   const timer = setTimeout(finish, 30000);   // 30 秒還沒好就放棄（網路太慢或影片不能播）
-  const tryPlay = (st) => {
+  const tryPlay = (st?: number) => {
     if (done || song.id !== id) return finish();
     if (mode === 'embed') {
       if (!playerReady || !player.getPlayerState) return;
@@ -190,7 +195,7 @@ function playWhenReady(id) {
   };
   App.on('playerState', onState);
   // 網頁模式沒有播放器事件：每 0.5 秒檢查一次，最多 30 秒
-  const poll = setInterval(tryPlay, 500), me = plWait = { cancel: finish };
+  const poll = setInterval(() => tryPlay(), 500), me = plWait = { cancel: finish };
   tryPlay();
 }
 function plStart(ids, from = 0) {
@@ -227,7 +232,7 @@ function skipBroken({ id, why }) {
   plPlayIdx();
 }
 // 一首播完：換下一首
-function playNext() {
+function playNext(): EndAnswer {
   if (!plPlaying || !store.get('plAuto', true)) return undefined;
   if (plAsking) return 'playing';
   if (performance.now() - plEndAt < 3000) return 'playing';   // 同一次播完只處理一次

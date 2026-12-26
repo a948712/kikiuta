@@ -43,7 +43,7 @@ function renderStats() {
     const v = (stats.days[dayKey(d)] || {}).listen || 0;
     const col = document.createElement('div'); col.className = 'sbar';
     col.title = `${d.getMonth() + 1}/${d.getDate()}：聽 ${mins(v)}`;
-    const val = document.createElement('span'); val.className = 'sv'; val.textContent = v ? (v < 60 ? '<1' : Math.round(v / 60)) : '';
+    const val = document.createElement('span'); val.className = 'sv'; val.textContent = v ? (v < 60 ? '<1' : String(Math.round(v / 60))) : '';
     const bar = document.createElement('i'); bar.style.height = Math.max(v ? 3 : 0, v / max * 100) + '%';
     const lab = document.createElement('span'); lab.className = 'sl'; lab.textContent = `${d.getMonth() + 1}/${d.getDate()}`;
     col.append(val, bar, lab); chart.appendChild(col);

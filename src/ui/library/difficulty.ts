@@ -1,5 +1,6 @@
 // 歌曲難度
 // 依 JLPT 等級：表裡有等級的詞，涵蓋 90% 要到哪一級（N5 最簡單）；另外算生字（不會）數和已懂比例
+import type { SongLevel } from '../base/saved.ts';
 import * as LRC from '../../core/lrc.ts';
 import { JLPT } from '../vocab/jlpt-data.ts';
 import { App } from '../base/bus.ts';
@@ -85,7 +86,7 @@ function saveLevel(vid, r) {
 async function markRestKnown() {
   const src = song.lines;
   const texts = [...new Set(src.map(l => l.text).filter(Boolean))];
-  const words = new Set();
+  const words = new Set<string>();
   for (const t of texts) {
     const toks = await tokenizeAsync(t);
     for (const k of toks || []) if (countable(k) && tokStatus(k) === 'unknown') words.add(baseOf(k));
@@ -123,7 +124,7 @@ async function levelLibrary() {
   plBusy = true; plMore = false;
   try {
     const lib = store.peek('library', {}), m = store.peek('songLevel', {});
-    const upd = {};
+    const upd: Record<string, SongLevel> = {};
     let changed = false, t0 = performance.now();
     const breathe = async () => { if (performance.now() - t0 > 8) { await new Promise(res => setTimeout(res, 0)); t0 = performance.now(); } };   // 讓畫面有機會更新
     // 歌詞和熟悉度都沒變的不用重算
@@ -143,7 +144,7 @@ async function levelLibrary() {
     for (const x of todo) {
       const [id, s] = x, o = m[id];
       if (!known(x)) continue;
-      const r = levelOf(libWords.get(id).words);
+      const r: SongLevel = levelOf(libWords.get(id).words);
       await breathe();
       if (!r.total) continue;
       r.sig = strHash(s.lrc) + ':' + famSig();

@@ -1,5 +1,7 @@
 // 歌曲清單（存在本機）
 // 畫面上顯示的歌名（歌名 / 歌手；沒有的話用影片標題），歌曲清單和歌單頁都照這個排序
+import type { SongInfo } from '../player/info.ts';
+import type { SavedSong } from '../base/saved.ts';
 import * as LRC from '../../core/lrc.ts';
 import { App } from '../base/bus.ts';
 import { askDialog, confirmAsk, notify } from '../base/dialog.ts';
@@ -21,7 +23,7 @@ export async function saveIfDirty() {
   if (inLib || await confirmAsk('這首的歌詞或時間改過，要存進歌曲清單嗎？', '儲存')) saveSong();
   song.dirty = false;
 }
-export const libName = (s, id) => { const i = (s && s.info) || {}; return i.track ? `${i.track}${i.artist ? ' / ' + i.artist : ''}` : String((s && s.title) || id || ''); };
+export const libName = (s: SavedSong | undefined, id = '') => { const i: SongInfo = (s && s.info) || {}; return i.track ? `${i.track}${i.artist ? ' / ' + i.artist : ''}` : String((s && s.title) || id || ''); };
 const byName = new Intl.Collator();   // 跟 localeCompare 的順序一樣，但快很多
 let libMemo = null;   // { lib, ids }：清單沒變就不用重排
 export function libIds(lib) {

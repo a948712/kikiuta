@@ -2,7 +2,7 @@
 // 目前唱到的那一行（右邊歌詞串）和影片下方／疊在影片上的字幕：左鍵點詞就查字典。
 // 其他行點了照舊是跳到那一行；漢字上的振假名點了照舊是改讀音（小視窗裡也有查字典）。
 import { App } from '../base/bus.ts';
-import { $ } from '../base/dom.ts';
+import { $, hit } from '../base/dom.ts';
 import { openGrammar } from './grammar.ts';
 import { charAtPoint, lineCtx, lineOf, walkLine, wordAt, wordAtAsync } from './pick.ts';
 import { closeDict, openDict } from './popup.ts';
@@ -12,7 +12,7 @@ let downAt = null;
 
 export function initDictClicks() {
   document.addEventListener('contextmenu', async (e) => {
-    const target = e.target.closest && e.target.closest('#lyrics li, #nowLine, #vLine');
+    const target = hit(e, '#lyrics li, #nowLine, #vLine');
     if (!target) return;
     const el = target.matches('#lyrics li') ? target.querySelector('.txt') : target;
     if (!el) return;
@@ -27,10 +27,10 @@ export function initDictClicks() {
     openDict(w, ctx, e.clientX, e.clientY);
   });
   document.addEventListener('click', (e) => {
-    const r = e.target.closest && e.target.closest('ruby[data-base]');
+    const r = hit(e, 'ruby[data-base]');
     if (r) lastRuby = r;
     const pop = $('#dictPop');
-    if (!pop.hidden && !App.dictDock && !e.target.closest('#dictPop') && !e.target.closest('#feLookup')) closeDict();
+    if (!pop.hidden && !App.dictDock && !hit(e, '#dictPop, #feLookup')) closeDict();
   }, true);
   $('#feLookup').onclick = async () => {
     const r = lastRuby; if (!r || !r.isConnected) return;
@@ -53,11 +53,11 @@ export function initDictClicks() {
   }
   document.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; }, true);
   document.addEventListener('click', async (e) => {
-    if (e.button !== 0 || !e.target.closest) return;
-    if (!App.wordClick && e.target.closest('ruby[data-base]')) return;
-    const li = e.target.closest(App.wordClick ? '#lyrics li' : '#lyrics li.current');
-    const el = li ? li.querySelector('.txt') : e.target.closest('#nowLine');
-    if (!el || (li && !e.target.closest('.txt'))) return;
+    if (e.button !== 0) return;
+    if (!App.wordClick && hit(e, 'ruby[data-base]')) return;
+    const li = hit(e, App.wordClick ? '#lyrics li' : '#lyrics li.current');
+    const el = li ? li.querySelector('.txt') : hit(e, '#nowLine');
+    if (!el || (li && !hit(e, '.txt'))) return;
     if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 4) return;   // 是拖動字幕，不是點
     const pos = charAtPoint(el, e.clientX, e.clientY);
     const text = walkLine(el).text;

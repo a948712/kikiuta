@@ -36,8 +36,7 @@ async function autoFind(title, author, duration) {
 }
 async function autoFindRun(id, title, author, duration) {
   const sig0 = lyricSig(), seq0 = findSeq;
-  const want = LRCLIB.parseTitle(title, author);
-  want.duration = Math.round(duration) || 0;
+  const want: LRCLIB.Want = { ...LRCLIB.parseTitle(title, author), duration: Math.round(duration) || 0 };
   if (store.peek('library', {})[id]) return;
   setInfo({ title, track: info.track || want.track, artist: info.artist || want.artist });
   $('#fTrack').value = want.track; $('#fArtist').value = finder.artistGuess = want.artist;
@@ -122,12 +121,12 @@ function refineByDuration() {
 }
 // 歌名、歌手 → 羅馬拼音（夜に駆ける → yoru ni kakeru），給找歌詞用。振假名字典還沒載好就等一下（最多 8 秒），還是沒有就不用拼音找
 async function romaOf(text) {
-  if (typeof Romaji === 'undefined' || !text) return '';
+  if (!text) return '';
   for (let i = 0; i < 160 && !tkReady; i++) await new Promise(r => setTimeout(r, 50));
   try { const toks = await tokenizeAsync(text); return toks && toks.length ? Romaji.fromTokens(toks) : ''; } catch { return ''; }
 }
 let findSeq = 0;   // 自動找和手動搜尋可能同時在跑：以最後開始的那次為準
-async function runFind(want) {
+async function runFind(want: LRCLIB.Want): Promise<LRCLIB.Found | null> {
   const seq = ++findSeq;
   const status = $('#fStatus');
   if (!want.track) { status.textContent = '請輸入歌名。'; return null; }
@@ -137,7 +136,7 @@ async function runFind(want) {
   if (id) { ytmInfo(id); ccInfo(id); }   // 這部影片自己的 YouTube Music 歌詞、字幕：跟 LRCLIB 同時問
   let lrcErr = null;
   // 先放在區域變數：搜尋還沒回來就換歌時，不能把上一首的結果蓋到 findResults（refineByDuration 會拿去套用）
-  let found;
+  let found: LRCLIB.Found;
   try {
     found = await LRCLIB.find({ ...want, roma: romaOf, ytm: ytmSong(id) });
     lrcErr = found.error || null;   // LRCLIB 連不上，但 YouTube Music 有找到
@@ -185,7 +184,7 @@ async function runFind(want) {
 }
 async function manualFind() {
   userPicked();
-  const want = { track: $('#fTrack').value.trim(), artist: $('#fArtist').value.trim(), duration: Math.round(videoDuration()) || 0 };
+  const want: LRCLIB.Want = { track: $('#fTrack').value.trim(), artist: $('#fArtist').value.trim(), duration: Math.round(videoDuration()) || 0 };
   // 正在播的影片標題：同名的歌很多、又沒填歌手時，用標題裡的歌手來分
   if (song.id && info.title) want.video = { title: info.title, author: finder.want && finder.want.id === song.id ? finder.want.author : '' };
   if (want.artist && want.artist === finder.artistGuess) want.artistGuess = true;

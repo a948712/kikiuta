@@ -6,7 +6,7 @@
 //      沒有時間軸 → 依順序一句對一句（字幕比較多或比較少時，用每句的長短決定哪裡合併、哪裡跳過）
 // 結果對不太上就回 null，照原本的方式（LRCLIB 自己的時間軸，或沒有時間軸）
 import * as LC from './lyricclean.ts';
-import type { Cue, Dict, Line } from './types.ts';
+import type { Cue, Line } from './types.ts';
 
 /** segs：自動產生的字幕才有，每個字自己的時間 */
 export interface TrackCue extends Cue { segs?: { t: number; text: string }[] }

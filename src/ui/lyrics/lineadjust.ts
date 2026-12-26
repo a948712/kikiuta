@@ -18,7 +18,7 @@ function addLineAdj() {
   for (let i = 0; i < items.length && i < song.lines.length; i++) {
     if (song.lines[i].time === null || items[i].querySelector('.ladj')) continue;
     const box = document.createElement('span'); box.className = 'ladj';
-    for (const [txt, act, tip] of [['−0.1', -0.1, '這行早 0.1 秒'], ['+0.1', 0.1, '這行晚 0.1 秒'], ['', 'now', '這行開始唱時按']]) {
+    for (const [txt, act, tip] of [['−0.1', -0.1, '這行早 0.1 秒'], ['+0.1', 0.1, '這行晚 0.1 秒'], ['', 'now', '這行開始唱時按']] as const) {
       const b = document.createElement('button'); if (txt) b.textContent = txt; else setIcon(b, 'timer');
       b.title = tip; b.setAttribute('aria-label', tip);
       b.onclick = (e) => { e.stopPropagation(); e.preventDefault(); b.blur(); adjLine(i, act); };

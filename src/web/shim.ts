@@ -1,3 +1,4 @@
+import { hit } from '../ui/base/dom.ts';
 import * as YTParse from '../shared/ytparse.ts';
 import { googleZhUrl, jotoba } from '../shared/dictionary.ts';
 import { readWebPage, searchWeb } from '../shared/webpage.ts';
@@ -131,8 +132,8 @@ import { PROVIDERS } from '../ai/models.ts';
     catch (err) { return jsonRes({ error: err.message }, 502); }
   }
   window.fetch = async (input, init = {}) => {
-    const url = typeof input === 'string' ? input : input.url;
-    if (typeof url !== 'string' || !url.startsWith('/')) return realFetch(input, init);
+    const url = typeof input === 'string' ? input : '';
+    if (!url.startsWith('/')) return realFetch(input, init);
     const [path, qs = ''] = url.split('?');
     const q = new URLSearchParams(qs);
     if (path === '/version') return jsonRes({ version: __APP_VERSION__ });   // build.js 填入
@@ -143,11 +144,11 @@ import { PROVIDERS } from '../ai/models.ts';
     if (/^\/yt\/(music\/(info|find)|playlist)$/.test(path)) return jsonRes(await ytMusic(path, q));
     if (/^\/yt\/(account|login|logout)$/.test(path)) return jsonRes({ loggedIn: false, web: true });
     if (path === '/yt/captions') return jsonRes(await ytCaptions(q.get('id') || '').catch(err => ({ ok: false, error: err.message, tracks: [] })));
-    if (path === '/web/search') return jsonRes(await searchWeb(q.get('q') || '', (url) => getRaw(url)));
-    if (path === '/web/page') return jsonRes(await readWebPage(q.get('url') || '', (url) => getRaw(url)));
+    if (path === '/web/search') return jsonRes(await searchWeb(q.get('q') || '', getRaw));
+    if (path === '/web/page') return jsonRes(await readWebPage(q.get('url') || '', getRaw));
     if (path.startsWith('/ai/')) {
       let body = {};
-      try { body = JSON.parse(init.body || '{}'); } catch {}
+      try { body = JSON.parse(String(init.body || '{}')); } catch {}
       if (path === '/ai/align') return keepAwake(() => ai(path, body, init.signal));
       return ai(path, body, init.signal);
     }
@@ -184,7 +185,7 @@ import { PROVIDERS } from '../ai/models.ts';
   const PRESS_SEL = '#lyrics li, #nowLine, #vLine';
   document.addEventListener('contextmenu', (e) => { if (e.isTrusted) nativeCtx = true; }, true);
   document.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1 || !e.target.closest || !e.target.closest(PRESS_SEL)) { press = null; return; }
+    if (e.touches.length !== 1 || !hit(e, PRESS_SEL)) { press = null; return; }
     const t = e.touches[0];
     nativeCtx = false;
     const target = e.target;

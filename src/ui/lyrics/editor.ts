@@ -19,7 +19,7 @@ function parseLyricsText(text) {
   }
   return { lines: LRC.parse(text), lf: null };
 }
-function downloadText(text, name, type) {
+function downloadText(text: string, name: string, type?: string) {
   const blob = new Blob([text], { type: (type || 'text/plain') + ';charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name; a.click();

@@ -35,7 +35,7 @@ async function runExplain(force) {
   box.hidden = false;
   explainFor = i;
   const key = line.trim() + '|' + words.map(w => w.word + ':' + w.wrong.join('/')).join(',');
-  const cached = !force && aiCacheGet('aiExplain', key, AI_EXPLAIN_MAX);
+  const cached = !force && aiCacheGet('aiExplain', key);
   if (cached) { renderExplain(cached.e, modelText(cached.model) + '（之前問過）'); return; }
   box.innerHTML = '<p class="muted">讀取 AI 設定…</p>';
   await aiConfig();

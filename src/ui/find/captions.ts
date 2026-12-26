@@ -5,6 +5,7 @@
 import * as CCAlign from '../../core/ccalign.ts';
 import * as LRC from '../../core/lrc.ts';
 import * as LRCLIB from '../../core/lrclib.ts';
+import type { LyricRecord } from '../../core/types.ts';
 import * as ZhTw from '../../core/zhtw.ts';
 import { lyricSig, song } from '../song.ts';
 import { foundWordLines } from './wordlines.ts';
@@ -28,8 +29,8 @@ export async function ccZh(id) {
   return { map: r.map, src: { type: 'ytcc', label: `影片的中文字幕「${ZhTw.text(zh.name || zh.lang)}」（上傳者附的）`, hit: r.hit, total: r.total, sig: lyricSig() } };
 }
 // 這部影片的字幕做成的候選（放在清單最前面）
-export async function ccCands(id, want, list) {
-  if (!id || typeof CCAlign === 'undefined') return [];
+export async function ccCands(id: string, want: LRCLIB.Want, list: LyricRecord[]): Promise<LyricRecord[]> {
+  if (!id) return [];
   const cc = await ccInfo(id);
   if (!cc || !cc.tracks || !cc.tracks.length) return [];
   const dur = want.duration || 0;
@@ -46,7 +47,7 @@ export async function ccCands(id, want, list) {
   }
   // 只拿時間：對上 LRCLIB／YouTube Music 找到的那份歌詞
   const bi = LRCLIB.basePick(list, want);
-  const base = list[bi];
+  const base = list[bi];   // 要拿它的文字
   if (!base) return [];
   const text = base.syncedLyrics || base.plainLyrics;
   if (!text || foundWordLines(base)) return [];   // 有逐字時間的就不動它
@@ -56,7 +57,7 @@ export async function ccCands(id, want, list) {
   const r = CCAlign.align(baseLines, tracks);
   if (!r) return [];
   return [{
-    ...base, id: 'cc:' + base.id, src: 'cc', ccKind: 'time', baseSrc: base.src || 'lrclib', pin: true,
+    ...base, id: 'cc:' + base.id, src: 'cc', ccKind: 'time', baseSrc: base.src === 'ytm' ? 'ytm' : 'lrclib', pin: true,
     ccTrack: ccLangName(r.track), ccHow: r.how,
     syncedLyrics: LRC.stringify(r.lines), plainLyrics: base.plainLyrics || r.lines.map(l => l.text).join('\n'),
   }];

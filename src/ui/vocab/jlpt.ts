@@ -10,7 +10,7 @@ let jlptOn = store.get('jlptOn', false);       // 右邊歌詞串要不要標顏
 let jlptSub = store.get('jlptSub', false);     // 影片字幕（#nowLine，含疊在影片上、全螢幕）要不要也標（預設不標）
 let jlptMode = store.oneOf('jlpt', ['all', 'n4', 'n3']);   // 標哪些：all／n4（不標 N5）／n3（只標 N3～N1）
 const jlptCache = new Map();
-export const jlptOfWord = (base, surface) => (JLPT ? levelOfWord(JLPT, base, surface) : 0);
+export const jlptOfWord = (base: string, surface = base) => (JLPT ? levelOfWord(JLPT, base, surface) : 0);
 export const jlptOfToken = (t) => (JLPT ? levelOfToken(JLPT, t) : 0);
 // 單字表（約 210KB）不在啟動時載入：有開 JLPT 顏色才馬上載，否則等程式閒下來再載（字典等級徽章、Anki 標籤要用）
 let jlptJob = null;

@@ -81,7 +81,8 @@ function isPrivateIp(ip) {
   return false;
 }
 
-async function resolvePublicUrl(rawUrl, lookupFn = (h, opts) => dns.promises.lookup(h, opts), deadline = 0) {
+type LookupFn = (host: string, options: { all: true }) => Promise<dns.LookupAddress[]>;
+async function resolvePublicUrl(rawUrl: string | URL, lookupFn: LookupFn = (h, opts) => dns.promises.lookup(h, opts), deadline = 0): Promise<{ url: URL; lookup?: net.LookupFunction; address?: string; family?: number }> {
   let u;
   try { u = new URL(rawUrl); } catch { throw new Error('bad url'); }
   if (!/^https?:$/.test(u.protocol)) throw new Error('blocked');
@@ -121,9 +122,21 @@ function redirectHeaders(headers, from, to) {
   return Object.fromEntries(Object.entries(headers).filter(([k]) => !PRIVATE_HEADERS.has(k.toLowerCase())));
 }
 
-async function fetchBuf(url, { headers = {}, redirects = 4, max = 4 * 1024 * 1024, lookupFn, deadline = Date.now() + 20000 } = {}) {
+interface FetchOptions {
+  headers?: Record<string, string>;
+  /** 最多跟著轉址幾次 */
+  redirects?: number;
+  /** 最多讀幾個位元組，超過就只留前面的 */
+  max?: number;
+  /** 什麼時候以前一定要好（毫秒時間戳） */
+  deadline?: number;
+  /** 測試用：換掉 DNS 查詢 */
+  lookupFn?: LookupFn;
+}
+interface Fetched { status: number; headers: http.IncomingHttpHeaders; body: Buffer; url: string }
+async function fetchBuf(url: string, { headers = {}, redirects = 4, max = 4 * 1024 * 1024, lookupFn, deadline = Date.now() + 20000 }: FetchOptions = {}): Promise<Fetched> {
   const { url: u, lookup } = await resolvePublicUrl(url, lookupFn, deadline);
-  return new Promise((resolve, reject) => {
+  return new Promise<Fetched>((resolve, reject) => {
     // timeout 只管「多久沒資料」；另外加整體期限，避免對方慢慢吐資料一直拖著（轉址也算在同一個期限內）
     const left = deadline - Date.now();
     if (left <= 0) return reject(new Error('timeout'));

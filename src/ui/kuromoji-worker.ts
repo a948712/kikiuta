@@ -4,18 +4,19 @@ import { readDict } from '../shared/dictfile.ts';
 
 // 背景執行緒載入字典並斷詞，避免阻塞主畫面操作。
 // 平常用 fasttok（結果跟 kuromoji 一樣，載入快很多）；瀏覽器太舊或字典讀不到時改用原本的 kuromoji
-self.window = self;
-const ERR = (err, what) => self.postMessage({ type: 'error', error: err && err.message ? err.message : what });
+const worker = self as unknown as DedicatedWorkerGlobalScope & { window: unknown; kuromoji: any };
+worker.window = worker;   // kuromoji 找的是 window
+const ERR = (err, what) => worker.postMessage({ type: 'error', error: err && err.message ? err.message : what });
 let tk = null;
 
 const dictFile = (name) => readDict('/kuromoji/dict/' + name);
 
 function loadKuromoji() {
   try { importScripts('/kuromoji/build/kuromoji.js'); } catch (err) { return ERR(err, 'kuromoji load error'); }
-  self.kuromoji.builder({ dicPath: '/kuromoji/dict/' }).build((err, tokenizer) => {
+  worker.kuromoji.builder({ dicPath: '/kuromoji/dict/' }).build((err, tokenizer) => {
     if (err) return ERR(err, 'kuromoji build error');
     tk = tokenizer;
-    self.postMessage({ type: 'ready' });
+    worker.postMessage({ type: 'ready' });
   });
 }
 
@@ -44,18 +45,18 @@ async function packed() {
   } catch (err) { console.warn('[字典快取]', err); return null; }
 }
 // 解壓縮很吃 CPU：boot.ts 提早開的話，等畫面出來（app.ts 說 go）再開始，不要拖慢開啟
-let go;
-const pageUp = new Promise((r) => { go = r; if (self.location.search !== '?early') r(); else setTimeout(r, 2000); });
+let go = () => {};
+const pageUp = new Promise<void>((r) => { go = r; if (self.location.search !== '?early') r(); else setTimeout(r, 2000); });
 function fromFiles() {
   helper(['tid_pos.dat.gz']); helper(['base.dat.gz', 'check.dat.gz']);
   return FastTok.load(n => shared.get(n) || dictFile(n));
 }
 
 if (HELP) {
-  for (const n of HELP.split(',')) dictFile(n).then(buf => self.postMessage({ name: n, buf }, [buf]), () => self.postMessage({ name: n }));
+  for (const n of HELP.split(',')) dictFile(n).then(buf => worker.postMessage({ name: n, buf }, [buf]), () => worker.postMessage({ name: n }));
 } else {
   try {
-    packed().then(async t => t || (await pageUp, fromFiles())).then((t) => { tk = t; self.postMessage({ type: 'ready' }); }, loadKuromoji);
+    packed().then(async t => t || (await pageUp, fromFiles())).then((t) => { tk = t; worker.postMessage({ type: 'ready' }); }, loadKuromoji);
   } catch (err) { ERR(err, 'kuromoji load error'); }
 }
 
@@ -81,5 +82,5 @@ self.onmessage = (e) => {
     if (typeof text !== 'string' || !text) continue;
     try { results[text] = Furigana.tokenize(tk, text).map(slim); } catch { results[text] = []; }
   }
-  self.postMessage({ type: 'tokens', id: msg.id, results });
+  worker.postMessage({ type: 'tokens', id: msg.id, results });
 };

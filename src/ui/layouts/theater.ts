@@ -1,7 +1,7 @@
 // 小工具
 import * as LRC from '../../core/lrc.ts';
 import { App } from '../base/bus.ts';
-import { $, setIcon, showToast } from '../base/dom.ts';
+import { $, $$, setIcon, showToast } from '../base/dom.ts';
 import { mmss } from '../base/format.ts';
 import { store } from '../base/store.ts';
 import { hasLyrics, song } from '../song.ts';
@@ -207,7 +207,7 @@ function apply() {
     for (const s of ['#url', '#loadBtn']) put($(s), ui.nav, ui.title);
     put($('#searchPop'), ui.main);   // 搜尋結果放在影片旁邊或下面，不能蓋在影片上
   } else for (const s of ['#playerNotice', '#syncBox', '#lineAdjBar', '#ctlState', '#speed', '#transBtn', '#fsBtn', '#view', '#dictPop', '#url', '#loadBtn', '#searchPop']) home($(s));
-  for (const x of document.querySelectorAll('button.back[data-goto]')) {
+  for (const x of $$('button.back[data-goto]')) {
     x.dataset.goto = on() ? 'view' : 'settings';
     setIcon(x, 'left', on() ? '回歌詞' : '回設定');
   }
@@ -222,8 +222,8 @@ let card = 0;
 function paintCats() {
   const log = App.currentTab === 'stats', box = $(log ? '#stats' : '#settings'), cur = log ? ui.cards.length : card;
   if (ui.cats.parentElement !== box) {
-    const f = ui.cats.contains(document.activeElement) && document.activeElement;
-    box.prepend(ui.cats); if (f) f.focus();
+    const f = document.activeElement, had = ui.cats.contains(f);
+    box.prepend(ui.cats); if (had) (f as HTMLElement).focus();
   }
   ui.cards.forEach((c, k) => c.classList.toggle('kkcur', k === card));
   [...ui.cats.children].forEach((b, k) => { b.classList.toggle('on', k === cur); b.setAttribute('aria-pressed', String(k === cur)); });
@@ -236,7 +236,7 @@ function sync() {
   if (p !== 'play') pop = '';
   d.page = p; d.tab = App.currentTab; d.pop = pop;
   d.side = p === 'play' && (side || pop || App.currentTab !== 'view') ? 'on' : 'off';
-  for (const [t, b] of Object.entries(ui.items)) {
+  for (const [t, b] of Object.entries(ui.items as Record<string, HTMLElement>)) {
     const cur = (PAGE[t] || 'play') === p;
     b.classList.toggle('on', cur);
     if (cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
@@ -258,7 +258,7 @@ let wasSide = false;
 function toNow() { const li = $('#lyrics li.current'); if (li) li.scrollIntoView({ block: 'center' }); }
 function go(tab) {
   if (tab === 'view' && page() === 'play') { pop = ''; if (App.currentTab !== 'view') showTab('view'); else sync(); return; }
-  const b = tab === 'sync' && document.querySelector('[data-goto="sync"]');   // 打拍對時要先排好清單
+  const b = tab === 'sync' && $('[data-goto="sync"]');   // 打拍對時要先排好清單
   if (b) b.click(); else showTab(tab);
 }
 function openPop(v) { pop = pop === v ? '' : v; sync(); }
@@ -365,7 +365,7 @@ function paintDue() {
 // 字很大，太長就縮小到放得進一行（最小到六成，再長才折行）；高度只會變高、不會縮回去，換歌、改字級、改視窗大小才重算
 let keepH = 0;
 const nowBox = $('#nowLine');
-function fitNow(reset) {
+function fitNow(reset = false) {
   if (reset) keepH = 0;
   const use = on() && page() === 'play' && document.body.matches('.sub-below');
   nowBox.style.minHeight = '';

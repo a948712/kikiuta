@@ -14,10 +14,10 @@ function applySubFx() {
   $('#subFx').value = v;
   document.body.dataset.subfx = v === 'auto' ? (layout === 'b' ? 'mark' : 'color') : v;
 }
+let saveTimer = 0;
 function applyLook(save = true) {
   const st = document.body.style;
-  st.setProperty('--sub', look.sub); st.setProperty('--list', look.list); st.setProperty('--rt', look.rt);
-  st.setProperty('--subBg', look.bg); st.setProperty('--zh', look.zh); st.setProperty('--zhList', look.zhList);
+  for (const [name, v] of [['--sub', look.sub], ['--list', look.list], ['--rt', look.rt], ['--subBg', look.bg], ['--zh', look.zh], ['--zhList', look.zhList]] as const) st.setProperty(name, String(v));
   // 顏色沒改過就不寫：用字幕樣式自己的顏色
   for (const [k, name] of [['color', '--subColor'], ['zhColor', '--zhColor']]) {
     if (String(look[k]).toLowerCase() === LOOK_DEFAULT[k]) st.removeProperty(name); else st.setProperty(name, look[k]);
@@ -34,10 +34,10 @@ function applyLook(save = true) {
   if (!save) return;
   App.emit('lookChange');
   // 拉滑桿時每一下都會呼叫：延後一點再存，不要每次都寫檔
-  clearTimeout(applyLook.t); applyLook.t = setTimeout(saveLook, 400);
+  clearTimeout(saveTimer); saveTimer = setTimeout(saveLook, 400);
 }
 // 還沒存的外觀（改完不到 0.4 秒就關程式）：關之前先存
-function saveLook() { if (!applyLook.t) return; clearTimeout(applyLook.t); applyLook.t = 0; store.set('look', look); }
+function saveLook() { if (!saveTimer) return; clearTimeout(saveTimer); saveTimer = 0; store.set('look', look); }
 
 export function initLook() {
   App.on('beforeClose', saveLook);

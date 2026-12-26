@@ -14,7 +14,7 @@ export async function translateAll() {
   if (!srcInfo || srcInfo.type !== 'google') return;   // 只有選了 Google 翻譯才用機器翻譯補
   const vid = song.id, src = song.lines, gen = trans.gen;
   const map = transMap();
-  const still = () => vid === song.id && trans.on && gen === trans.gen && (transSrc() || {}).type === 'google';
+  const still = () => vid === song.id && trans.on && gen === trans.gen && transSrc()?.type === 'google';
   const cur = Math.max(0, LRC.indexAt(src, now() - song.offset));
   const order = src.map((l, i) => i).sort((a, b) => {
     const da = a >= cur ? a - cur : (a - cur) * -3, db = b >= cur ? b - cur : (b - cur) * -3;   // 先翻後面要唱的
@@ -62,7 +62,7 @@ export async function translateAll() {
       }
       done += batch.length;
       if (!still()) return;   // 翻到一半換了影片或改用 AI／貼上的翻譯：不要蓋掉新的
-      store.set('zh:' + vid, map);
+      store.set(`zh:${vid}`, map);
       trans.progress = done < todo.length ? `翻譯中 ${done}/${todo.length} 行` : '';
       setTransBtn();
       if (src === song.lines) paintTrans();
@@ -75,7 +75,7 @@ export async function translateAll() {
     recheckTrans(); return;
   }
   // 翻到一半換了歌詞、或又按了一次「改用 Google 翻譯」：剛才因為還在翻而沒開始的，現在補翻
-  if ((src !== song.lines || gen !== trans.gen) && trans.on && !aiJobs.has(vid) && (transSrc() || {}).type === 'google') return translateAll();
+  if ((src !== song.lines || gen !== trans.gen) && trans.on && !aiJobs.has(vid) && transSrc()?.type === 'google') return translateAll();
   trans.progress = failed && still() ? '部分沒翻成功' : '';
   setTransBtn();
   if (src === song.lines) paintTrans();

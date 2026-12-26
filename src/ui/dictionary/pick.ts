@@ -8,16 +8,16 @@ import { tokenCache, tokenizeAsync, tokenizer } from '../lyrics/tokenizer.ts';
 import { info } from '../player/info.ts';
 import { now } from '../player/youtube.ts';
 
-export function walkLine(el, stopAt) {
+export function walkLine(el: Element, stopAt?: { node: Node; off: number }) {
   let text = '', found = -1;
-  (function walk(n) {
+  (function walk(n: Element) {
     for (const c of n.childNodes) {
-      if (c.nodeType === 3) {
+      if (c instanceof Text) {
         if (stopAt && found < 0 && c === stopAt.node) found = text.length + stopAt.off;
         text += c.nodeValue;
-      } else if (c.nodeType === 1) {
-        if (c.tagName === 'RT' || (c.classList && (c.classList.contains('zhline') || c.classList.contains('roline')))) continue;
-        if (c.dataset && c.dataset.base !== undefined) {
+      } else if (c instanceof HTMLElement) {
+        if (c.tagName === 'RT' || c.classList.contains('zhline') || c.classList.contains('roline')) continue;
+        if (c.dataset.base !== undefined) {
           if (stopAt && found < 0 && (c === stopAt.node || c.contains(stopAt.node))) found = text.length;
           text += c.dataset.base;
           continue;

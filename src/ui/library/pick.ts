@@ -8,7 +8,8 @@ import { setLines } from '../lyrics/view.ts';
 import { loadVideo } from '../player/youtube.ts';
 
 let pickSeq = 0;
-export async function pickVideo(id, opts) {
+/** searched：從搜尋結果選的；fromBareId：使用者只輸入了 11 個字的影片 ID */
+export async function pickVideo(id: string, opts: { searched?: boolean; fromBareId?: boolean } = {}) {
   const seq = ++pickSeq;
   if (song.id && id !== song.id) {
     await saveIfDirty();
@@ -18,7 +19,7 @@ export async function pickVideo(id, opts) {
     if (store.peek('library', {})[id]) await saveIfDirty();
     if (seq !== pickSeq) return;
   }
-  App.emit('pickVideo', !!(opts && opts.searched));   // layout.js：從搜尋選的歌，換到播放頁
+  App.emit('pickVideo', !!opts.searched);   // 從搜尋選的歌：劇院會換到播放頁
   if (store.peek('library', {})[id]) return openSaved(id);
   const pasted = !song.id && hasLyrics();   // 還沒載入影片就先貼好的歌詞：算是這首還沒儲存的歌詞
   $('#library').value = '';

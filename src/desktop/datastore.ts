@@ -8,6 +8,7 @@
 // 啟動時發現哪個資料檔的內容壞了，會自動換成最近一份好的自動備份（見 repair）。
 // 歌多的時候有幾千個檔案，全部讀完才開畫面會很慢：開程式只先讀設定、歌曲清單、單字本…（start），
 // 每首歌一份的翻譯和聽寫成績（LATER）等畫面出來再讀（loadLater）；自動備份也在背景做。
+import type { IncomingMessage } from 'node:http';
 import fs from 'node:fs';
 const fsp = fs.promises;
 import path from 'node:path';
@@ -119,7 +120,7 @@ function createDataStore({ getUserDataDir, now = () => new Date(), onChange = nu
 
   const keep = (p) => { mem.set(p.key, p.raw); if (opened) opened.set(p.key, p.raw); };
   // 讀進一個檔案的內容（err：讀不到）
-  function take(n, txt, err) {
+  function take(n: string, txt: string | null, err?: NodeJS.ErrnoException) {
     later.delete(n);
     if (err) { broken.push(keyOf(n)); console.error('[datastore] 讀不到的資料檔', keyOf(n), err.code || err.message); return; }
     const p = parseFile(n, txt);
@@ -205,7 +206,7 @@ function createDataStore({ getUserDataDir, now = () => new Date(), onChange = nu
     firstBody = null;
     const set = body && typeof body.set === 'object' && body.set ? body.set : {};
     const del = Array.isArray(body && body.del) ? body.del : [];
-    const edit = body && typeof body.edit === 'object' && body.edit ? body.edit : {};
+    const edit: Record<string, { len: number; at: number; was: string; now: string }> = body && typeof body.edit === 'object' && body.edit ? body.edit : {};
     const jobs = [], bad = [], failed = [], errors = {};
     // 還沒讀的先讀進來再改：今天的自動備份才有改之前的內容，之後讀到也不會蓋掉新的
     if (later.size) for (const k of [...Object.keys(set), ...Object.keys(edit), ...del]) { if (validKey(k) && later.has(nameOf(k))) takeSync(nameOf(k)); }
@@ -419,8 +420,8 @@ function createDataStore({ getUserDataDir, now = () => new Date(), onChange = nu
   };
 }
 
-function readBody(req) {
-  return new Promise((resolve, reject) => {
+function readBody(req: IncomingMessage) {
+  return new Promise<any>((resolve, reject) => {
     let n = 0; const parts = [];
     req.on('data', (d) => { n += d.length; if (n > MAX_BODY) { reject(new Error('too large')); req.destroy(); } else parts.push(d); });
     req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(parts).toString('utf8') || '{}')); } catch (e) { reject(e); } });

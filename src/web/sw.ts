@@ -8,15 +8,16 @@ const DICT_VERSION = __DICT__;
 const CACHE = 'kikiuta-' + VERSION;
 const DICT_CACHE = 'kikiuta-dict-' + DICT_VERSION;
 
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/', '/style.css', '/mobile.css', '/web.js'])).then(() => self.skipWaiting()));
+const sw = self as unknown as ServiceWorkerGlobalScope;
+sw.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/', '/style.css', '/mobile.css', '/web.js'])).then(() => sw.skipWaiting()));
 });
-self.addEventListener('activate', (e) => {
+sw.addEventListener('activate', (e) => {
   const keep = new Set([CACHE, DICT_CACHE]);
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('kikiuta-') && !keep.has(k)).map(k => caches.delete(k))))
-    .then(() => self.clients.claim()));
+    .then(() => sw.clients.claim()));
 });
-self.addEventListener('fetch', (e) => {
+sw.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin || isApi(u.pathname)) return;
   // 字典很大又不會變：先用手機裡的；其他畫面檔案：先上網拿新的，沒網路才用舊的

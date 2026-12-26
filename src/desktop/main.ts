@@ -2,6 +2,7 @@
 // 因為 YouTube 內嵌播放器在 file:// 底下會拒絕播放（錯誤 152/153）。
 import { app, BrowserWindow, shell, session, dialog, safeStorage, nativeTheme } from 'electron';
 import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -57,11 +58,12 @@ if (!firstInstance) {
 
   // 外觀（設定 → 外觀）：system＝跟著 Windows、light／dark＝固定。
   // nativeTheme.themeSource 會一起改標題列顏色和畫面的 prefers-color-scheme，所以開視窗前就要設好，才不會閃一下別的顏色。
-  const THEMES = new Set(['system', 'light', 'dark']);
+  const THEMES = ['system', 'light', 'dark'] as const;
   const winBg = () => (nativeTheme.shouldUseDarkColors ? '#161618' : '#f5f5f7');
-  function applyTheme(raw) {
-    let v = 'system';
-    try { const p = raw == null ? null : JSON.parse(raw); if (THEMES.has(p)) v = p; } catch { /* 壞掉的值當成跟著系統 */ }
+  function applyTheme(raw?: string | null) {
+    let p: unknown = null;
+    try { p = raw == null ? null : JSON.parse(raw); } catch { /* 壞掉的值當成跟著系統 */ }
+    const v = THEMES.find(x => x === p) || 'system';
     if (nativeTheme.themeSource !== v) nativeTheme.themeSource = v;
     if (mainWin && !mainWin.isDestroyed()) mainWin.setBackgroundColor(winBg());
   }
@@ -138,7 +140,7 @@ if (!firstInstance) {
     throw lastErr;
   }
   function listenOn(port) {
-    return new Promise((resolve, reject) => {
+    return new Promise<number>((resolve, reject) => {
       const server = http.createServer((req, res) => {
         res.setHeader('X-Frame-Options', 'DENY');
         if (!OK_HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(403); return res.end(); }
@@ -180,7 +182,7 @@ if (!firstInstance) {
         server.off('error', reject);
         // 啟動之後的錯誤（例如同時開太多檔案 EMFILE）只記下來，不要變成主程式沒接住的例外而整個當掉
         server.on('error', (err) => console.error('[server]', err));
-        resolve(server.address().port);
+        resolve((server.address() as AddressInfo).port);
       });
     });
   }
@@ -341,7 +343,7 @@ if (!firstInstance) {
   // 不用等 Electron 準備好就能做的先做：讀設定和歌曲清單、開本機伺服器、讀好畫面的檔案
   warmUp();
   if (FRESH && !dataSvc.isMigrated()) { try { dataSvc.markMigrated(); } catch (err) { console.error('[datastore] 不能寫入資料夾', err); } }
-  const serverUp = startServer().then(port => ({ port }), err => ({ err }));
+  const serverUp: Promise<{ port?: number; err?: any }> = startServer().then(port => ({ port }), err => ({ err }));
   app.whenReady().then(createWindow);
   app.on('will-quit', () => { ytSvc.cleanup(); });
   app.on('window-all-closed', () => app.quit());

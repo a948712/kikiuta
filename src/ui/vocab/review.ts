@@ -1,6 +1,6 @@
 import * as LRC from '../../core/lrc.ts';
 import { App } from '../base/bus.ts';
-import { $, setIcon, showToast } from '../base/dom.ts';
+import { $, $$, setIcon, showToast } from '../base/dom.ts';
 import { blurSoon } from '../base/format.ts';
 import { keyTaken } from '../base/keys.ts';
 import { store } from '../base/store.ts';
@@ -15,7 +15,7 @@ import { logDay } from '../stats/record.ts';
 import { cardKey, dueCards, dueLoad, ivlText, locateWord, putCard, schedule } from './cards.ts';
 
 export let review = null;    // { queue:[word], cur, back }
-export function endReview(msg) {
+export function endReview(msg = '') {
   review = null; $('#vCard').hidden = true; $('#vList').hidden = false;
   App.emit('vocabChange');
   if (msg) $('#vDue').textContent = msg;
@@ -77,7 +77,7 @@ export function initReview() {
   };
   $('#vQuit').onclick = () => endReview();
   $('#vShow').onclick = (e) => { blurSoon(e); showBack(); };
-  document.querySelectorAll('#vGrade [data-grade]').forEach(b => b.onclick = (e) => { blurSoon(e); grade(+b.dataset.grade); });
+  $$('#vGrade [data-grade]').forEach(b => b.onclick = (e) => { blurSoon(e); grade(+b.dataset.grade); });
   $('#vPlay').onclick = async (e) => {
     blurSoon(e);
     if (!review) return;

@@ -115,12 +115,12 @@ function parsesAsJson(body) {
 // ============ YouTube Music（music.youtube.com 的內部介面 youtubei/v1） ============
 // 用途：從影片 ID 取得乾淨的歌名／歌手／專輯、歌詞（有時間軸的優先）、播放清單／專輯的歌曲。
 // 這裡只負責「要送什麼」和「看懂回來的資料」；真正連線由呼叫的人提供 call(ep, payload) → JSON，
-// 桌面版（lib/yt-auth.js）直接連，網頁版（web.js）透過雲端小幫手轉送。這不是公開的 API，格式可能會變，看不懂就當作沒有。
+// 電腦版（desktop/yt-auth.ts）直接連，手機版（web/shim.ts）透過雲端小幫手轉送。這不是公開的 API，格式可能會變，看不懂就當作沒有。
 
 const ymd = () => new Date().toISOString().slice(0, 10).replace(/-/g, '');
 // 送出的內容：WEB_REMIX＝網頁版 YouTube Music；ANDROID_MUSIC＝手機 App（只有它會給歌詞時間軸）
 // 平常用日文介面（歌名、歌手是日文原名）；tw＝台灣中文介面，搜尋結果不一樣，有些歌只有這樣才搜得到
-function musicPayload(body, mobile, tw) {
+function musicPayload(body: Record<string, unknown>, mobile = false, tw = false) {
   const loc = tw ? { hl: 'zh-TW', gl: 'TW' } : { hl: 'ja', gl: 'JP' };
   const client = mobile
     ? { clientName: 'ANDROID_MUSIC', clientVersion: '7.21.50', ...loc }
@@ -210,7 +210,7 @@ function musicLyrics(json) {
 }
 
 // 清單裡的一首（搜尋結果、播放清單、專輯共用）→ { id, title, channel(歌手), artist, album, length('3:45') }
-function musicItem(v, albumName) {
+function musicItem(v, albumName = '') {
   const cols = (v.flexColumns || []).map(c => ((c.musicResponsiveListItemFlexColumnRenderer || {}).text || {}).runs || []);
   const fixed = (v.fixedColumns || []).map(c => text(((c.musicResponsiveListItemFixedColumnRenderer || {}).text)));
   let id = (v.playlistItemData || {}).videoId || '';
@@ -247,7 +247,7 @@ function musicList(json) {
 
 const mnorm = (s) => String(s || '').toLowerCase().normalize('NFKC').replace(/[\s　・\-–—'"’!！?？、。,.()（）「」『』【】\[\]~〜]/g, '');
 
-// ---- 給 main.js／web.js 用的流程（call(ep, payload) 由呼叫的人提供）----
+// ---- 電腦版、手機版、擴充功能都用的流程（call(ep, payload) 由呼叫的人提供）----
 async function musicGetLyrics(lyricsId, call) {
   if (!lyricsId) return null;
   let ly = null;
@@ -259,8 +259,7 @@ async function musicGetLyrics(lyricsId, call) {
 async function musicInfo(id, call) {
   const n = await call('next', musicPayload({ videoId: id, isAudioOnly: true, enablePersistentPlaylistPanel: true, tunerSettingValue: 'AUTOMIX_SETTING_NORMAL' }));
   const v = musicVideo(n, id);
-  v.lyrics = await musicGetLyrics(v.lyricsId, call);
-  return v;
+  return { ...v, lyrics: await musicGetLyrics(v.lyricsId, call) };
 }
 // 用歌名＋歌手在 YouTube Music 找「歌曲」版本，拿它的歌詞（MV、翻唱影片通常沒有時間軸歌詞，歌曲版才有）
 // 找法（跟 LRCLIB 的「歌名＋歌手」／「只用歌名」比較同一個想法）：
@@ -286,7 +285,7 @@ async function musicFind(track, artist, call) {
   const pick = (lists) => {
     const seen = new Set(), cands = [];
     for (let i = 0; i < 20; i++) for (const l of lists) { const x = l[i]; if (x && nameOk(x) && !seen.has(x.id) && !tried.has(x.id)) { seen.add(x.id); cands.push(x); } }
-    return cands.sort((a, b) => (artOk(b) - artOk(a)) || (COVER.test(a.title) - COVER.test(b.title)));
+    return cands.sort((a, b) => (+artOk(b) - +artOk(a)) || (+COVER.test(a.title) - +COVER.test(b.title)));
   };
   const open = async (cands, max) => {
     for (const c of cands.slice(0, max)) {

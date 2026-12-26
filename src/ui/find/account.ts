@@ -25,7 +25,7 @@ function paintAcct(a) {
   else setIcon(el, 'check', `已登入${a.name ? '：' + a.name : ''}${a.handle ? '（' + a.handle + '）' : ''}` +
       (a.premium ? '｜YouTube Premium，播放不會有廣告' : '｜如果是 Premium 會員，播放就不會有廣告'));
 }
-async function loadAcct(force) {
+async function loadAcct(force = false) {
   try { paintAcct(await ytPost('/yt/account' + (force ? '?force=1' : ''))); } catch { paintAcct(null); }
 }
 

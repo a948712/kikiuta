@@ -33,7 +33,7 @@ export const AUTO_NOTE = {
 // 大約的匯率，只用來顯示（主程式的 /ai/config 會給 usdTwd）
 export const usdTwd = () => (aiCfg && aiCfg.usdTwd) || 32;
 export let aiCfgErr = '';   // 最近一次存設定失敗的原因（例如 ai.json 被防毒軟體鎖住）；成功就是 ''
-export async function aiConfig(body) {
+export async function aiConfig(body?: Record<string, unknown>) {
   if (aiCfg && !body) return aiCfg;
   aiCfgErr = '';
   try {

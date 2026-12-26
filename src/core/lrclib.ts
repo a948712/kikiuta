@@ -19,6 +19,8 @@ export interface Want {
   roma?: Roma; ytm?: (track: string, artist: string) => Promise<LyricRecord | null> | LyricRecord | null;
   byAi?: boolean; byArtist?: boolean;
 }
+/** 找到的歌詞，和最後是用什麼找到的：want＝用的歌名歌手，tried＝問了幾次，names＝拆出幾個歌名，roma＝用的拼音，error＝LRCLIB 連不上的原因 */
+export type Found = LyricRecord[] & { want?: Want; tried?: number; names?: number; roma?: string; error?: Error | null };
 /** 比分用的一筆：底線開頭的只在這個檔案裡用，回傳前拿掉 */
 interface Row extends LyricRecord { _has?: boolean; _same?: boolean; _hit?: boolean; _near?: boolean; _g?: Song; _self?: boolean; _ctx?: boolean; romaArtist?: boolean; diff?: number | null; score?: number }
 /** 同一首歌的所有版本 */

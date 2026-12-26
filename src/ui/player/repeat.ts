@@ -1,4 +1,5 @@
 // AB 段落重複
+import type { EndAnswer } from './youtube.ts';
 import * as LRC from '../../core/lrc.ts';
 import { App } from '../base/bus.ts';
 import { $, panelOpen, showToast } from '../base/dom.ts';
@@ -31,7 +32,7 @@ let loopOne = false, loopAt = -Infinity;
 function setLoop(on) { loopOne = on; $('#loopOne').classList.toggle('on', on); $('#loopOne').setAttribute('aria-pressed', String(on)); store.set('loopOne', on); }
 export const looping = () => loopOne;
 // 一首播完：開著單首重播就從頭再播
-function loopSong() {
+function loopSong(): EndAnswer {
   if (!loopOne || playStop !== null) return undefined;   // 單字卡「聽例句」剛好播到影片結尾：不是把歌聽完
   if (performance.now() - loopAt < 1000) return 'playing';   // 同一次播完只處理一次
   loopAt = performance.now(); countAgain();

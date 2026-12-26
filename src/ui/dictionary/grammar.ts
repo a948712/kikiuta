@@ -1,5 +1,6 @@
 // AI 解釋整句文法
-import { $, showToast } from '../base/dom.ts';
+import type { AiAnswer } from '../base/saved.ts';
+import { $, hit, showToast } from '../base/dom.ts';
 import { esc } from '../base/format.ts';
 import { song } from '../song.ts';
 import { aiCacheGet, aiCachePut } from '../ai/cache.ts';
@@ -13,9 +14,9 @@ import { playRange } from '../player/repeat.ts';
 
 let gramCtx = null;
 const AI_GRAM_MAX = 300;
-// 快取規則跟查字典一樣（study.js 的 aiCacheGet／aiCachePut）：最近用過的留著、自己選的模型不一樣就重新問
-function gramCache(key, val) {
-  if (val === undefined) return aiCacheGet('aiGram', key, AI_GRAM_MAX);
+// 快取規則跟查字典一樣（ai/cache.ts）：最近用過的留著、自己選的模型不一樣就重新問
+function gramCache(key: string, val?: AiAnswer): AiAnswer | undefined {
+  if (val === undefined) return aiCacheGet('aiGram', key);
   aiCachePut('aiGram', key, val, AI_GRAM_MAX);
 }
 function placePop(pop, x, y) {
@@ -23,7 +24,7 @@ function placePop(pop, x, y) {
   pop.style.left = Math.max(8, Math.min(innerWidth - W - 8, x - W / 2)) + 'px';
   pop.style.top = (y + 14 + H > innerHeight ? Math.max(8, y - H - 14) : y + 14) + 'px';
 }
-export async function openGrammar(ctx, x, y, force) {
+export async function openGrammar(ctx, x: number, y: number, force = false) {
   if (!ctx || !(ctx.line || '').trim()) return;
   if (!$('#dictPop').hidden) closeDict();
   if (gramCtx && gramCtx.aiAbort) gramCtx.aiAbort.abort();   // 上一次（或按了重新解說）還在跑的請求停掉
@@ -106,7 +107,7 @@ export function initGrammar() {
     openGrammar(ctx, r.left + r.width / 2, r.top);
   };
   document.addEventListener('click', (e) => {
-    if (!$('#gramPop').hidden && !e.target.closest('#gramPop') && !e.target.closest('#dpGram')) closeGram();
+    if (!$('#gramPop').hidden && !hit(e, '#gramPop, #dpGram')) closeGram();
   }, true);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !$('#gramPop').hidden) { closeGram(); e.stopPropagation(); }

@@ -2,7 +2,7 @@
 // 用上方搜尋結果的同一個框列出歌曲：點一首就播放
 import { api } from '../base/api.ts';
 import { App } from '../base/bus.ts';
-import { $, setIcon, showToast } from '../base/dom.ts';
+import { $, hit, setIcon, showToast } from '../base/dom.ts';
 import { store } from '../base/store.ts';
 import { pickVideo } from '../library/pick.ts';
 import { plImport } from '../library/playlists.ts';
@@ -13,7 +13,7 @@ function showUrl(id) {
   $('#url').value = `https://www.youtube.com/watch?v=${id}`;
   if (sPlaylist && sPlaylist.items.some(v => v.id === id)) sLastQ = $('#url').value;
 }
-export async function showPlaylist(link, cur, text, quiet) {
+export async function showPlaylist(link, cur: string | null, text: string, quiet = false) {
   const seq = ++sSeq;
   sLastQ = text; sResults = []; sSel = -1; sPlaylist = null;
   if (!quiet) $('#searchPop').hidden = false;
@@ -114,7 +114,6 @@ export function initSearch() {
   $('#url').onfocus = reopenSearch;
   $('#url').onclick = reopenSearch;
   document.addEventListener('mousedown', (e) => {
-    if ($('#searchPop').hidden || !e.target.closest) return;
-    if (!e.target.closest('#searchPop, #url, #loadBtn')) closeSearch();
+    if (!$('#searchPop').hidden && !hit(e, '#searchPop, #url, #loadBtn')) closeSearch();
   });
 }

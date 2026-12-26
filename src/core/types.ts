@@ -44,9 +44,18 @@ export interface LyricRecord {
   roma?: number;
   ja?: boolean;
   nameOk?: boolean;
+  /** 跟影片差幾秒 */
+  diff?: number | null;
+  /** 歌詞裡附了別的語言（畫面列出來的時候才算） */
+  mixed?: boolean;
   print?: string;
-  /** 畫面用：從哪裡找到的（YouTube Music、影片字幕…） */
-  src?: string;
+  // ---- 不是 LRCLIB 來的 ----
+  /** 從哪裡找到的：YouTube Music、影片字幕 */
+  src?: 'ytm' | 'cc';
+  /** YouTube Music：影片種類（ATV 歌曲版、OMV 官方 MV）、歌詞提供者 */
+  ytmType?: string; ytmSource?: string;
+  /** 影片字幕：ja＝日文字幕直接當歌詞；time＝歌詞來自 baseSrc，只用字幕的時間（ccHow：怎麼對上的） */
+  ccKind?: 'ja' | 'time'; ccTrack?: string; ccHow?: string; baseSrc?: 'ytm' | 'lrclib';
 }
 
 /** 單字卡 */

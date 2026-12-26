@@ -7,7 +7,7 @@
 // 字幕位置、全螢幕用 App.layoutSubHook、App.fullscreenHook 接手（subtitle.ts、fullscreen.ts 會先問這兩個）。
 import * as LRC from '../core/lrc.ts';
 import { App } from '../ui/base/bus.ts';
-import { showToast } from '../ui/base/dom.ts';
+import { $, $$, hit, showToast } from '../ui/base/dom.ts';
 import { store } from '../ui/base/store.ts';
 import { song } from '../ui/song.ts';
 import { subPos } from '../ui/lyrics/subtitle.ts';
@@ -18,9 +18,8 @@ import { trans } from '../ui/translate/state.ts';
 
 export function initMobile() {
   if (!document.documentElement.classList.contains('m')) return;
-  const $ = (s) => document.querySelector(s);
   const body = document.body;
-  const el = (tag, props = {}, kids = []) => {
+  const el = (tag: string, props: Record<string, any> = {}, kids: (Node | null)[] | Node = []) => {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
       if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v;
@@ -29,7 +28,7 @@ export function initMobile() {
     for (const c of [].concat(kids)) if (c) e.append(c);
     return e;
   };
-  const btn = (id, icon, label, onclick, title) => el('button', { id, class: 'mbtn', type: 'button', title: title || label, onclick },
+  const btn = (id: string, icon: string, label: string, onclick: (e: MouseEvent) => void, title = label) => el('button', { id, class: 'mbtn', type: 'button', title, onclick },
     [el('span', { class: 'mi', text: icon }), el('span', { class: 'ml', text: label })]);
   body.classList.add('m');
 
@@ -77,7 +76,7 @@ export function initMobile() {
     return s;
   }
   function openSheet(s) { closeSheets(); s.hidden = false; shade.classList.add('on'); }
-  function closeSheets() { document.querySelectorAll('.msheet').forEach(s => { s.hidden = true; }); shade.classList.remove('on'); }
+  function closeSheets() { $$('.msheet').forEach(s => { s.hidden = true; }); shade.classList.remove('on'); }
   shade.onclick = closeSheets;
 
   // 歌曲清單：原本上方的下拉選單、儲存、刪除搬進來
@@ -128,7 +127,7 @@ export function initMobile() {
 
   // 手指在字幕上不要變成「拖動字幕」（會跟點字查字典打架）；位置在設定裡調
   document.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'mouse' && e.target.closest && e.target.closest('#nowLine')) e.stopPropagation();
+    if (e.pointerType !== 'mouse' && hit(e, '#nowLine')) e.stopPropagation();
   }, true);
 
   // ---------------- 全螢幕 ----------------
@@ -170,7 +169,7 @@ export function initMobile() {
     hideTimer = setTimeout(() => { if (playing() && !seeking) hideUi(); else poke(); }, 4000);
   }
   $('#mfsTap').addEventListener('click', showUi);
-  fsUi.addEventListener('click', (e) => { if (e.target.closest('.mfs-top, .mfs-bottom')) poke(); });
+  fsUi.addEventListener('click', (e) => { if (hit(e, '.mfs-top, .mfs-bottom')) poke(); });
 
   const de = document.documentElement;
   function setFs(on) {
@@ -198,7 +197,7 @@ export function initMobile() {
     $('#fsBtn').textContent = on ? '⛶ 離開全螢幕' : '⛶ 全螢幕';
   }
   // app.js 的全螢幕按鈕、F 鍵都會呼叫 toggleFullscreen
-  const toggleFullscreen = App.fullscreenHook = function (on) { setFs(typeof on === 'boolean' ? on : !body.classList.contains('m-fs')); };
+  const toggleFullscreen = App.fullscreenHook = function (on?: boolean) { setFs(typeof on === 'boolean' ? on : !body.classList.contains('m-fs')); };
   // 用系統的返回鍵／手勢離開真的全螢幕時，一起離開
   const onFsChange = () => { if (!document.fullscreenElement && !document.webkitFullscreenElement && body.classList.contains('m-fs') && !iosPseudo()) setFs(false); };
   document.addEventListener('fullscreenchange', onFsChange);
@@ -209,7 +208,7 @@ export function initMobile() {
 
   // ---------------- 每 250ms 更新按鈕狀態 ----------------
   // 畫面在背景時不更新；值沒變就不動 DOM（省電、不觸發重排）
-  const last = {};
+  const last: Record<string, boolean> = {};
   const setText = (node, v) => { if (node && node.textContent !== v) node.textContent = v; };
   const setOn = (k, ids, v) => { if (last[k] === v) return; last[k] = v; for (const id of ids) { const n = $(id); if (n) n.classList.toggle('on', v); } };
   setInterval(() => {
@@ -255,9 +254,10 @@ export function initMobile() {
   const WORDS = [['在歌詞上按右鍵', '長按歌詞'], ['按右鍵', '長按'], ['會隨 Windows 的設定（設定 → 個人化 → 色彩）自動切換', '會隨手機的淺色／深色模式自動切換']];
   const tw = document.createTreeWalker($('#right'), NodeFilter.SHOW_TEXT);
   while (tw.nextNode()) {
-    let t = tw.currentNode.data;
+    const node = tw.currentNode as Text;
+    let t = node.data;
     for (const [a, b] of WORDS) t = t.split(a).join(b);
-    if (t !== tw.currentNode.data) tw.currentNode.data = t;
+    if (t !== node.data) node.data = t;
   }
 
   // ---------------- 第一次用的提示 ----------------

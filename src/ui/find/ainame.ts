@@ -14,7 +14,7 @@ export async function aiSongName(title, author, duration, signal) {
   if (!aiReady() || (signal && signal.aborted)) return null;
   const key = title + '|' + (author || '');
   // 'aiTitle2'：給 AI 的指示改過（日文原名優先），以前存的回答（'aiTitle'）不再用
-  const cached = aiCacheGet('aiTitle2', key, AI_TITLE_MAX);
+  const cached = aiCacheGet('aiTitle2', key);
   if (cached) return { ...cached.t, model: cached.model, cached: true };
   $('#fStatus').textContent = `${AI_NAME[aiCfg.provider] || 'AI'} 正在從影片標題認出歌名和歌手…`;
   const r = await postAI('/ai/title', { title, author: author || '', duration: duration || 0 }, signal);
