@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { alignParse, alignTime, alignPrompt } = require('../lib/ai.js');
-const A = require('../src/aialign-core.js');
+const A = require('../src/core/aialign-core.ts');
 
 test('alignTime 看得懂秒數和 mm:ss', () => {
   assert.equal(alignTime(83.4), 83.4);

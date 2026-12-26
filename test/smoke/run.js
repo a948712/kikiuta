@@ -1,6 +1,7 @@
 // 畫面冒煙測試：npm run smoke（需要先 npm i -D playwright，並 npx playwright install chromium）
 // 用假的 YouTube 播放器和假的網路資料，把主要流程點一遍，抓畫面上的程式錯誤。
 const { chromium } = require('playwright');
+const HOME = `http://127.0.0.1:${process.env.SMOKE_PORT || 47615}`;
 const fs = require('fs'), os = require('os'), path = require('path');
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'kikiuta-smoke-'));
 process.env.SMOKE_DATA = DATA;
@@ -29,13 +30,13 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
   p.on('console', m => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
   const step = async (name, fn) => { try { await fn(); console.log('✓', name); } catch (e) { console.log('✗', name, e.message); errs.push(name); } };
   // 1. 舊版資料在 localStorage
-  await p.goto('http://127.0.0.1:47615/lrc.js');
+  await p.goto(HOME + '/lrc.js');
   await p.evaluate(() => {
     localStorage.setItem('library', JSON.stringify({ aaaaaaaaaaa: { title: '舊歌', lrc: '[00:01.00]夢を見ていた\n[00:05.00]君の声', offset: 0.5, upd: 1, info: { track: '舊歌', artist: '某人' } } }));
     localStorage.setItem('vocab', JSON.stringify({ 夢: { w: '夢', r: 'ゆめ', m: '夢想', added: 1, due: 0, ivl: 0, ease: 2.5, reps: 0 } }));
     localStorage.setItem('furiFix:*', JSON.stringify({}));
   });
-  await p.goto('http://127.0.0.1:47615/');
+  await p.goto(HOME + '/');
   await p.waitForTimeout(1500);
   await step('舊資料搬到檔案', async () => {
     const files = fs.readdirSync(path.join(DATA, 'data'));
@@ -170,7 +171,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
   });
   const pe = await ctxE.newPage();
   pe.on('pageerror', e => errs.push('pageerror(網頁模式): ' + e.message));
-  await pe.goto('http://127.0.0.1:47615/'); await pe.waitForTimeout(1000);
+  await pe.goto(HOME + '/'); await pe.waitForTimeout(1000);
   const loadE = async (id) => { await pe.evaluate(async (v) => { (await import('/app.js')).loadVideo(v); }, id); await pe.waitForTimeout(100); };
   await step('網頁模式：上一部還沒載入完就換歌，新的一部仍然讀得到時間；webview 還沒接好時可以切分頁', async () => {
     await loadE('eeeeeeeeeee');
@@ -817,7 +818,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
       await new Promise(f => setTimeout(f, 1500));
       await r.fulfill({ json: { lines: l.map(x => 'AI' + x), provider: 'claude', model: 'm', usage: { inTok: 1, outTok: 1, usd: 0.01 } } }).catch(() => {});
     });
-    await p3.goto('http://127.0.0.1:47615/'); await p3.waitForTimeout(700);
+    await p3.goto(HOME + '/'); await p3.waitForTimeout(700);
     const open = (id) => p3.evaluate(v => import('/app.js').then(m => m.openSaved(v)), id);
     const zh = () => p3.$$eval('#lyrics .zh', l => l.map(x => x.textContent).join('|'));
     await open('eeeeeeeeeee'); await p3.waitForTimeout(400);
@@ -847,7 +848,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
       return r.fulfill({ json: [[[q.split('\n').map(x => '中' + x).join('\n'), '']]] });
     });
     await p4.clock.install();
-    await p4.goto('http://127.0.0.1:47615/');
+    await p4.goto(HOME + '/');
     const run = async (sec) => { for (let i = 0; i < sec; i++) { await p4.clock.runFor(1000); await p4.waitForTimeout(8); } };
     await run(3);
     await p4.evaluate(() => import('/app.js').then(m => m.openSaved('hhhhhhhhhhh')));
@@ -869,7 +870,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     for (let i = 0; i < 1000; i++) voc['言葉' + i] = { w: '言葉' + i, r: 'ことば', m: i % 3 ? '語言' : '語言、單字、話語、很長的解釋'.repeat(8), line: i % 2 ? '君の言葉を忘れない' : '', added: i, due: 9e15, ivl: 3, ease: 2.5, reps: 1 };
     await c5.route('**/data/all', r => r.fulfill({ json: { migrated: true, data: { vocab: JSON.stringify(voc) } } }));
     await c5.route('**/data/set', r => r.fulfill({ json: { ok: true } }));
-    await p5.goto('http://127.0.0.1:47615/'); await p5.waitForTimeout(700);
+    await p5.goto(HOME + '/'); await p5.waitForTimeout(700);
     await p5.click('[data-tab="study"]'); await p5.click('.subtab[data-tab="vocab"]'); await p5.waitForTimeout(300);
     if (await p5.$eval('#vList li', x => getComputedStyle(x).contentVisibility) !== 'auto') throw new Error('沒有 content-visibility');
     const at = await p5.$eval('#vList li:nth-child(2)', x => { const r = x.getBoundingClientRect(); return [r.left + 40, r.top + 10]; });
@@ -907,7 +908,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     const data = { library: JSON.stringify({ iiiiiiiiiii: { title: '目前的歌', lrc: '[00:01.00]空', upd: 5, info: {} } }) };
     await c6.route('**/data/all', r => r.fulfill({ json: { migrated: true, data } }));
     await c6.route('**/data/set', r => { const j = r.request().postDataJSON(); Object.assign(data, j.set); for (const k of j.del || []) delete data[k]; return r.fulfill({ json: { ok: true } }); });
-    await p6.goto('http://127.0.0.1:47615/'); await p6.waitForTimeout(700);
+    await p6.goto(HOME + '/'); await p6.waitForTimeout(700);
     const pick = (o) => p6.setInputFiles('#bkFile', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(o)) });
     const msg = async () => { await p6.waitForSelector('.askBox', { timeout: 2000 }); return p6.textContent('.askMsg'); };
     for (const bad of [{ app: 'x', data: {} }, { app: 'jp-lyrics-player', data: [] }]) {
@@ -937,7 +938,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     let posts = 0;
     await p2.route('**/data/all', r => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"disk"}' }));
     await p2.route('**/data/set', r => { posts++; r.continue(); });
-    await p2.goto('http://127.0.0.1:47615/'); await p2.waitForTimeout(1200);
+    await p2.goto(HOME + '/'); await p2.waitForTimeout(1200);
     if (!(await p2.$('#dataWarn'))) throw new Error('no warning');
     await p2.click('[data-tab="settings"]'); await p2.waitForTimeout(300);
     await p2.close();
@@ -945,7 +946,6 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     const lib = JSON.parse((await dataAll()).library);
     if (!lib.aaaaaaaaaaa) throw new Error('library lost');
   });
-  for (const [name, fn] of Object.entries(require('./more'))) await step(name, () => fn(b, errs));   // 後半：每一步各自開新的視窗
   const real = errs.filter(e => !/Failed to load resource/.test(e));
   console.log(real.length ? 'ERRORS:\n' + real.join('\n') : '✓ 沒有程式錯誤');
   await b.close();

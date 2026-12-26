@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const LRCLIB = require('../src/lrclib');
+const LRCLIB = require('../src/core/lrclib.ts');
 const { cleanTitleReply, pickJson } = require('../lib/ai');
 
 test('cleanTitleReply 整理 AI 回的歌名／歌手', () => {

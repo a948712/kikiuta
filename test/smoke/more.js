@@ -1,5 +1,6 @@
 // 冒煙測試後半：每一步自己開新的視窗，彼此不影響（npm run smoke 會一起跑）。
 // 只跑名稱有某個字的：node test/smoke/more.js 單字卡
+const HOME = `http://127.0.0.1:${process.env.SMOKE_PORT || 47615}`;
 const FAKE_YT = `
 window.YT = { loaded: 1, Player: class {
   constructor(id, o) { window.__yt = this; this.o = o; this.t = 0; this.st = -1; this.vid = null; this.rate = 1; this.log = [];
@@ -23,7 +24,7 @@ async function open(b, errs, data, routes = {}, { all = {}, before, ctx } = {}) 
   await c.route('**/data/set', r => { const j = r.request().postDataJSON(); Object.assign(data, j.set); for (const k of j.del || []) delete data[k]; return r.fulfill({ json: { ok: true } }); });
   for (const [url, fn] of Object.entries(routes)) await c.route(url, fn);
   if (before) await before(p);
-  await p.goto('http://127.0.0.1:47615/'); await p.waitForTimeout(500);
+  await p.goto(HOME + '/'); await p.waitForTimeout(500);
   return { c, p, json: (k) => JSON.parse(data[k] || 'null') };
 }
 const song = (lrc, more) => ({ title: '測試歌', lrc, offset: 0, upd: 1, info: { track: '測試歌', artist: '某人' }, ...more });
@@ -695,8 +696,9 @@ if (require.main === module) {
   require('./server');
   (async () => {
     const b = await require('playwright').chromium.launch(), errs = [];
-    for (const [name, fn] of Object.entries(steps)) {
-      if (process.argv[2] && !name.includes(process.argv[2])) continue;
+    const [part, parts] = (process.env.SMOKE_SHARD || '0/1').split('/').map(Number);
+    for (const [i, [name, fn]] of Object.entries(steps).entries()) {
+      if (i % parts !== part || (process.argv[2] && !name.includes(process.argv[2]))) continue;
       const n = errs.length, t = Date.now();
       try { await fn(b, errs); } catch (e) { errs.push(e.message); }
       console.log(errs.length > n ? '✗' : '✓', name, `${Date.now() - t} ms`, errs.slice(n).join('\n  '));

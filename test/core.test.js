@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const TransAlign = require('../src/transalign');
-const Dictation = require('../src/dictation');
-const LRCLIB = require('../src/lrclib');
+const TransAlign = require('../src/core/transalign.ts');
+const Dictation = require('../src/core/dictation.ts');
+const LRCLIB = require('../src/core/lrclib.ts');
 const YT = require('../lib/ytparse');
 
 test('TransAlign.isZh accepts Chinese lines containing occasional Japanese kana', () => {
@@ -77,7 +77,7 @@ test('ytparse extracts search results, account info, and premium status', () => 
 });
 
 test('標題清理不會把 Ed、Op 這類名字當成雜訊；LRCLIB 排序穩定', () => {
-  const L = require('../src/lrclib');
+  const L = require('../src/core/lrclib.ts');
   assert.equal(L.parseTitle('Ed Sheeran - Shape of You').artist, 'Ed Sheeran');
   assert.equal(L.parseTitle('米津玄師 - Lemon MV').track, 'Lemon');
   const list = [

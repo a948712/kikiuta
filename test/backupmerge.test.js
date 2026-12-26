@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { mergeVal, bkAllowed, validate, restoreValue } = require('../src/backupmerge.js');
+const { mergeVal, bkAllowed, validate, restoreValue } = require('../src/core/backupmerge.ts');
 
 const NOW = 1_800_000_000_000;
 

@@ -9,7 +9,7 @@
 const fs = require('fs'), path = require('path'), https = require('https');
 const DIR = __dirname, ROOT = path.join(DIR, '..', '..');
 const YT = require(path.join(ROOT, 'lib', 'ytparse.js'));
-const LRCLIB = require(path.join(ROOT, 'src', 'lrclib.js'));
+const LRCLIB = require(path.join(ROOT, 'src', 'core', 'lrclib.ts'));
 const H = require('./replay.js'), { judge } = require('./evaluate.js');
 const file = (n) => path.join(DIR, n);
 const read = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch { return d; } };

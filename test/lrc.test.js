@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const LRC = require('../src/lrc');
+const LRC = require('../src/core/lrc.ts');
 
 test('LRC.parse parses standard timestamps, multiple timestamps, and offset', () => {
   const input = [
@@ -75,7 +75,7 @@ test('LRC.fmt never prints 60 seconds', () => {
 });
 
 test('LRC 的 [id:]、[tool:]、[au:]、[#:] 資訊行不會變成歌詞', () => {
-  const LRC = require('../src/lrc');
+  const LRC = require('../src/core/lrc.ts');
   const out = LRC.parse('[id: abc]\n[au: someone]\n[#: note]\n[00:01.00]hello\n[tool: x]\n[00:03.00]world');
   assert.deepEqual(out.map(l => l.text), ['hello', 'world']);
 });

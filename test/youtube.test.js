@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), os = require('os'), path = require('path');
-const LRC = require('../src/lrc');
+const LRC = require('../src/core/lrc.ts');
 const YT = require('../lib/ytparse');
 
 test('ytLink：各種影片網址', () => {

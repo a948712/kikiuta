@@ -1,7 +1,7 @@
 // 影片字幕 → 歌詞（日文字幕直接用；其他字幕只拿時間）
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const CC = require('../src/ccalign.js');
+const CC = require('../src/core/ccalign.ts');
 const YT = require('../lib/ytparse.js');
 
 const LY = ['君の笑顔が好きだった', 'あの日の空を覚えてる', 'さよならなんて言わないで', 'もう一度だけ会いたいよ',

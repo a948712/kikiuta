@@ -5,7 +5,9 @@
   "description": "聴き歌 Kikiuta：用 YouTube MV 與同步歌詞學日文",
   "author": "kuroneko",
   "main": "main.js",
-  "engines": { "node": ">=22.12" },
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win nsis --x64",
@@ -14,12 +16,15 @@
     "smoke": "node test/smoke/run.js"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "electron": "45.7.0",
-    "electron-builder": "26.18.1"
+    "electron-builder": "26.18.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
   },
   "dependencies": {
-    "kuromoji": "0.1.2",
-    "@anthropic-ai/sdk": "1.21.0"
+    "@anthropic-ai/sdk": "1.21.0",
+    "kuromoji": "0.1.2"
   },
   "build": {
     "appId": "local.jp-lyrics-player",
@@ -34,7 +39,10 @@
       "enableNodeCliInspectArguments": false,
       "onlyLoadAppFromAsar": true
     },
-    "directories": { "output": "release", "buildResources": "build" },
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
     "files": [
       "main.js",
       "lib/**/*",
@@ -49,7 +57,14 @@
       "node_modules/kuromoji/NOTICE.md"
     ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.ico"
     },
     "nsis": {

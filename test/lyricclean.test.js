@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const LyricClean = require('../src/lyricclean');
+const LyricClean = require('../src/core/lyricclean.ts');
 
 test('LyricClean.clean extracts inline bracketed Chinese translations', () => {
   const lines = [
@@ -70,7 +70,7 @@ test('LyricClean still removes romaji lines and romaji tails', () => {
 });
 
 test('空格後接純漢字詞的日文歌詞不會被當成中文翻譯刪掉', () => {
-  const LC = require('../src/lyricclean');
+  const LC = require('../src/core/lyricclean.ts');
   const src = [
     { time: 1, text: '愛してる 永遠' }, { time: 5, text: '君の声 未来' },
     { time: 9, text: '夢を見た' }, { time: 12, text: '走り出す　明日' },

@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), zlib = require('node:zlib');
-const FastTok = require('../src/fasttok');
+const FastTok = require('../src/core/fasttok.ts');
 const { createDictPack } = require('../lib/dictpack');
 
 // GitHub 上只裝 web/ 的套件，所以也從那裡找
@@ -25,7 +25,7 @@ const slim = (tk, s) => { try { return tk.tokenize(s).map(t => KEYS.map(k => t[k
 // 真的句子（這個專案的說明、測試裡的日文，和 200 個影片標題）＋亂排的字
 function samples() {
   const out = [];
-  for (const f of ['README.md', 'src/furigana.js', 'src/romaji.js', 'test/furigana.test.js', 'test/learn.test.js', 'test/lyricclean.test.js']) out.push(...fs.readFileSync(path.join(root, f), 'utf8').split('\n'));
+  for (const f of ['README.md', 'src/core/furigana.ts', 'src/core/romaji.ts', 'test/furigana.test.js', 'test/learn.test.js', 'test/lyricclean.test.js']) out.push(...fs.readFileSync(path.join(root, f), 'utf8').split('\n'));
   const fx = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'corpus', 'fixture.json.gz'))));
   for (const t of fx.titles) out.push(t.title, t.t, t.a);
   for (const r of Object.values(fx.rec)) out.push(r[0], r[1]);

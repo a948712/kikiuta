@@ -20,7 +20,7 @@ function judge(t, all) {
   return (r) => (nameOk(r) && artOk(r)) || prints.some(p => H.alike(p, r.print) >= 0.4);
 }
 
-async function evaluate({ set = 'all', lib = path.join(__dirname, '..', '..', 'src', 'lrclib.js'), modes = ['自動', '貼標題'], fixture, without } = {}) {
+async function evaluate({ set = 'all', lib = path.join(__dirname, '..', '..', 'src', 'core', 'lrclib.ts'), modes = ['自動', '貼標題'], fixture, without } = {}) {
   const LRCLIB = require(path.resolve(lib)), cache = load(fixture), roma = await H.romaji();
   const titles = cache.titles.filter(t => set === 'all' || t.set === set);
   const rows = [], miss = { lrc: new Set(), ytm: new Map() }, used = { lrc: new Set(), ytm: new Set() };

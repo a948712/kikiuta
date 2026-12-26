@@ -4,9 +4,8 @@ const ROOT = path.join(__dirname, '..', '..');
 const hex = (k) => Buffer.from(k, 'utf8').toString('hex');
 
 function words() {
-  const w = {};
-  new Function('window', fs.readFileSync(path.join(ROOT, 'src', 'jlpt.js'), 'utf8'))(w);
-  return Object.keys(w.JLPT.W).filter(x => /[一-鿿]/.test(x) && x.length <= 4).sort();
+  const { JLPT } = require(path.join(ROOT, 'src', 'core', 'jlpt.ts'));
+  return Object.keys(JLPT.W).filter(x => /[一-鿿]/.test(x) && x.length <= 4).sort();
 }
 // 固定的亂數：每次產生的資料都一樣，前後才能比較
 function rng(seed) { let s = seed >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }

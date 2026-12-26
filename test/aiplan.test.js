@@ -1,8 +1,8 @@
 // 找歌詞：AI 認的歌名是拼音時改用標題裡的日文歌名、選歌名的評分
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const LRCLIB = require('../src/lrclib');
-const Romaji = require('../src/romaji');
+const LRCLIB = require('../src/core/lrclib.ts');
+const Romaji = require('../src/core/romaji.ts');
 
 const TITLE = '最弱テイマーはゴミ拾いの旅を始めました OP『果てのない旅』';
 const JA = '[00:01.00]一人になると 息が吸えるの\n[00:05.00]誰もいない世界にほっとした';
