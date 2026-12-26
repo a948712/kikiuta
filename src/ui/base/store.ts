@@ -1,5 +1,6 @@
 // 資料儲存
-// 學習資料存在主程式的檔案裡（/data/*），不再用 localStorage（有 5～10 MB 上限、而且綁連接埠）。
+// 電腦版：學習資料存在主程式的檔案裡（/data/*），不用 localStorage（有 5～10 MB 上限、而且綁連接埠）。
+// 手機網頁版（__WEB__）：沒有主程式，存在瀏覽器的 localStorage；不用問，沒網路也讀得到。
 // 開程式時一次讀進記憶體，之後 get 是同步的；set 先改記憶體，馬上送去主程式寫檔（同一輪的多次 set 合併成一次）。
 // 每首歌一份的翻譯和聽寫成績（later：主程式說的 key 開頭）可能有幾千筆，畫面出來之後才在背景讀；
 // 還沒讀到就要用的話，當場同步讀進來，所以對其他程式來說跟一次全部讀好是一樣的。
@@ -12,7 +13,7 @@ import type { Saved, SavedKey, SavedMap } from './saved.ts';
 const DATA = new Map();
 export let dataOk = false;
 // 讀不到資料（主程式有回應但出錯）：不要默默改用 localStorage（那次的修改下次開程式會看不到），
-// 改成「唯讀」並在畫面上提示重新開啟。只有主程式根本沒有 /data（例如用很舊的方式開）才退回 localStorage。
+// 改成「唯讀」並在畫面上提示重新開啟。
 export let dataBroken = '';
 let migrateRetry = null;   // 搬移舊資料時沒寫成功的 key：等下面的存檔機制準備好再重送
 export let dataRepaired = [];     // 內容壞掉、主程式已經用自動備份補回來的資料 [{ name, from }]
@@ -74,10 +75,9 @@ export async function laterSoon() {
     else { readFailed(err); App.emit('dataBroken'); }
   }
 }
-(() => {
+if (!__WEB__) (() => {
   try {
     const x = syncGet('/data/all');   // 同步：後面所有程式一開始就要讀設定
-    if (x.status === 404) { console.warn('[store] 主程式沒有 /data，改用 localStorage'); return; }
     if (x.status !== 200) throw new Error('HTTP ' + x.status);
     const j = JSON.parse(x.responseText);
     for (const [k, v] of Object.entries(j.data || {})) DATA.set(k, v);

@@ -8,7 +8,7 @@
 | `../src/worker/` | 雲端小幫手：轉送歌詞（LRCLIB、YouTube Music）、字典（Jisho）、Google 翻譯、YouTube 搜尋、翻譯文章、AI。手機瀏覽器不能直接抓別的網站，所以要它 |
 | `../src/web/shim.ts` | 轉接層：把電腦版呼叫「本機伺服器」的地方改成呼叫雲端小幫手；長按歌詞＝右鍵查字典；iPhone 的全螢幕 |
 | `../src/web/mobile.css`、`mobile.ts` | 手機版面與操作（只在手機上啟用，電腦瀏覽器打開還是原本的樣子）：影片下方大按鈕列、底部分頁、歌曲清單與「更多」改成從下方拉出的面板、手機專用全螢幕 |
-| `../src/web/sw.ts`、`static/`（manifest、圖示） | 加入主畫面（PWA）、沒網路也打得開 |
+| `../src/web/sw.ts`、`static/`（manifest、圖示） | 加入主畫面（PWA）；開過一次之後，沒網路也能打開看存好的歌詞（影片、找歌詞、AI 還是要網路） |
 | `build.js` | 把以上組成 `public/` 資料夾 |
 
 ## 手機上的操作

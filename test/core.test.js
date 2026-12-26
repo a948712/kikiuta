@@ -131,3 +131,13 @@ test('只貼中文、副歌只寫一次：行數剛好等於不重複的歌詞�
   const m = TransAlign.alignPage([...ja.slice(0, 10), ...ja.slice(0, 2), ...ja.slice(10)], zh).map;
   ja.forEach((x, i) => assert.equal(m[x], zh[i]));
 });
+
+test('翻譯：改了幾行歌詞，沒改的照用，改錯字的那行接原本的翻譯', () => {
+  const before = ['君の声が聞こえる', '夢を見ていた', '君の声が聞こえる', '走り出す明日へ'], map = { 君の声が聞こえる: '聽見你的聲音', 夢を見ていた: '做了夢', 走り出す明日へ: '奔向明天' };
+  const add = (after) => { const m = TransAlign.carry(before, after, map); return Object.fromEntries(Object.entries(m).filter(([k]) => !map[k])); };
+  assert.deepEqual(add(['君の声が聞こえる', '夢を見てた', '君の声が聞こえる', '走り出す明日へ']), { 夢を見てた: '做了夢' });          // 改錯字
+  assert.deepEqual(add(['君の声が聞こえる', '夢を見ていた', '君の声が聞こえる', '走りだす明日へ']), { 走りだす明日へ: '奔向明天' });   // 最後一行
+  assert.deepEqual(add(['夢を見ていた', '新しい行', '走り出す明日へ']), {});                                                       // 刪一行、加一行：不猜
+  assert.deepEqual(add(['君の声が聞こえる', 'さよならは言わない', '君の声が聞こえる', '走り出す明日へ']), {});                        // 整句換掉：不是同一句
+  assert.deepEqual(TransAlign.carry([], ['夢'], {}), {});
+});

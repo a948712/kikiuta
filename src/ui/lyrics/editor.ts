@@ -10,6 +10,7 @@ import { cleanLyrics, cleanNote } from './clean.ts';
 import { info, setInfo } from '../player/info.ts';
 import { videoDuration } from '../player/youtube.ts';
 import { showTab } from '../shell/tabs.ts';
+import { holdTranslation } from '../translate/apply.ts';
 
 // 貼上／開啟的歌詞：Lyricsfile（YAML）或 LRC／純文字都可以
 function parseLyricsText(text) {
@@ -37,8 +38,9 @@ export function initEditor() {
     if (lf && lf.instrumental && !lf.lines.some(l => l.text)) return notify('這份 Lyricsfile 標成純音樂（instrumental），沒有歌詞。');
     if (lf && !lf.lines.length) return notify('這份 Lyricsfile 裡沒有歌詞。');
     setInfo(lf ? { source: `Lyricsfile${lf.wordLines ? '（逐字時間）' : ''}`, ...(lf.meta.title ? { track: String(lf.meta.title) } : {}), ...(lf.meta.artist ? { artist: String(lf.meta.artist) } : {}), ...(lf.meta.album ? { album: String(lf.meta.album) } : {}) } : { source: '自己貼上' });
-    const before = song.lines;
+    const before = song.lines, keepZh = holdTranslation();
     const c = cleanLyrics(parsed.lines, lf ? 'Lyricsfile ' : '貼上的歌詞');
+    if (!c.zh) keepZh();   // 新的歌詞自己有附中文就用新的
     remapDictKeys(before, song.lines);
     markDirty();
     if (lf) {

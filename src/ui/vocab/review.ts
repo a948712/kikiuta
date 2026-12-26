@@ -66,7 +66,19 @@ export function grade(g) {
   nextCard();
 }
 
+// 聽別首歌的例句：影片載好就自動播那一句
+let playWhenReady: { id: string; t: number; end: number; until: number } | null = null;
+const playLabel = (text: string) => setIcon($('#vPlay'), 'play', text);
+function playExample() {
+  const w = playWhenReady;
+  if (!w) return;
+  playWhenReady = null; playLabel('聽例句');
+  if (review && w.id === song.id && performance.now() < w.until) playRange(w.t, w.end);
+}
+
 export function initReview() {
+  App.on('videoLength', playExample);
+  App.on('videoChange', () => { if (playWhenReady) { playWhenReady = null; playLabel('聽例句'); } });
   $('#vReview').onclick = (e) => {
     blurSoon(e);
     const q = dueCards().map(cardKey);
@@ -89,8 +101,8 @@ export function initReview() {
       loadVideo(c.vid); setLines(LRC.parse(s.lrc)); setOffset(s.offset || 0);
       setInfo({ ...(s.info || {}), title: s.title, source: '歌曲清單' });
       $('#library').value = c.vid;   // 歌曲清單也要跟著換，不然「刪除」會刪到上一首
-      setIcon($('#vPlay'), 'play', '影片載入中，稍後再按一次');
-      setTimeout(() => { setIcon($('#vPlay'), 'play', '聽例句'); }, 3000);
+      playWhenReady = { id: c.vid, t: c.t, end: c.end || c.t + 8, until: performance.now() + 20000 };   // 太久才好就不要突然出聲
+      playLabel('影片載入中…');
       return;
     }
     playRange(c.t, c.end || c.t + 8);

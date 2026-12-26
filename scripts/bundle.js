@@ -41,10 +41,10 @@ function copyLicenses(km, to) {
 }
 
 /**
- * 畫面（電腦版、手機網頁版共用）。main：進入點；test：留一個 window.__test 給畫面測試用，出貨的版本沒有。
+ * 畫面（電腦版、手機網頁版共用）。main：進入點；test：留一個 window.__test 給畫面測試用，出貨的版本沒有。web：手機網頁版。
  */
-async function buildUi(esbuild, { outdir, main, test = false, html = (s) => s }) {
-  const define = { __TEST__: String(!!test) };
+async function buildUi(esbuild, { outdir, main, test = false, web = false, html = (s) => s }) {
+  const define = { __TEST__: String(!!test), __WEB__: String(!!web) };
   await Promise.all([
     bundle(esbuild, { main }, outdir, { format: 'esm', splitting: true, chunkNames: 'chunk-[hash]', define }),
     bundle(esbuild, { boot: path.join(UI, 'boot.ts'), 'kuromoji-worker': path.join(UI, 'kuromoji-worker.ts') }, outdir, { format: 'iife' }),

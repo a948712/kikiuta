@@ -3,6 +3,8 @@ declare const YT: any;
 declare const kuromoji: any;
 declare const __APP_VERSION__: string;
 declare const __TEST__: boolean;
+/** 手機網頁版：沒有主程式，資料存在瀏覽器裡 */
+declare const __WEB__: boolean;
 /** 有人接手之前就收到的那個訊息先記在 early */
 type EarlyWorker = Worker & { early?: { data: any } };
 interface Window {

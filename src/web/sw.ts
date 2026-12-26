@@ -1,6 +1,7 @@
 import { isApi } from '../worker/routes.ts';
 
 // 讓「加入主畫面」的 Kikiuta 開得比較快：畫面檔案和振假名字典存在手機裡。
+// 畫面檔案（__FILES__，build.js 列好的）安裝時一次存好，所以第一次打開之後就能離線用。
 // 版本號由 build.js 在建置時填入，每次更新網頁版都會換新，舊的畫面快取自動丟掉。
 // 振假名字典（約 17 MB）另外放一個用 kuromoji 版本命名的快取，更新網頁版時不用重新下載。
 const VERSION = __BUILD__;
@@ -10,7 +11,7 @@ const DICT_CACHE = 'kikiuta-dict-' + DICT_VERSION;
 
 const sw = self as unknown as ServiceWorkerGlobalScope;
 sw.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/', '/style.css', '/mobile.css', '/web.js'])).then(() => sw.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/', ...__FILES__.map((f) => '/' + f)])).then(() => sw.skipWaiting()));
 });
 sw.addEventListener('activate', (e) => {
   const keep = new Set([CACHE, DICT_CACHE]);

@@ -152,4 +152,26 @@ function alignPage(jaLines: readonly string[], pageLines: readonly string[], ctx
   return { map, hit, total: uniq.length };
 }
 
-export { norm, sim, isJa, isZh, alignPage };
+/**
+ * 使用者改了幾行歌詞（改錯字、加一行、刪一行）：原本的翻譯接到改過的那幾行。
+ * 前後都找得到的行當作基準，兩個基準之間的行數沒變、又長得夠像，就是同一行改了字。回傳加上新行的翻譯
+ */
+function carry(before: string[], after: string[], map: Dict): Dict {
+  const old = before.map(t => t.trim()), out = { ...map };
+  let from = 0;   // before 用到哪裡
+  for (let i = 0; i < after.length;) {
+    const same = old.indexOf(after[i].trim(), from);
+    if (same >= 0) { from = same + 1; i++; continue; }
+    let j = i, next = -1;   // 改過的這幾行：i～j-1，對到 before 的 from～next-1
+    for (; j < after.length; j++) { next = old.indexOf(after[j].trim(), from); if (next >= 0) break; }
+    const end = next < 0 ? old.length : next;
+    if (end - from === j - i) for (let k = 0; k < j - i; k++) {
+      const a = old[from + k], b = after[i + k].trim();
+      if (b && !(b in out) && map[a] && sim(a, b) >= 0.5) out[b] = map[a];
+    }
+    from = end; i = j;
+  }
+  return out;
+}
+
+export { norm, sim, isJa, isZh, alignPage, carry };

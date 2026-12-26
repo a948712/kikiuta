@@ -135,6 +135,21 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       const lib = await app("m=>m.store.get('library',{})"); must(lib.kkkkkkkkkkk && lib.aaaaaaaaaaa, '沒有還原 ' + Object.keys(lib));
     });
     await c.close();
+    // 第一次打開（只開過這一次）之後沒網路也打得開。程式只在 https 才裝 service worker，測試是 http，所以自己裝
+    const c2 = await b.newContext({ ...devices[dev] }), q = await c2.newPage();
+    try {
+      await c2.route(/^https:/, r => r.fulfill({ status: 404, body: '' }));
+      await q.goto(s.url); await q.evaluate(async () => {
+        localStorage.setItem('library', JSON.stringify({ sssssssssss: { title: '存好的歌', lrc: '[00:01.00]夢を見ていた', offset: 0, upd: 1, info: {} } }));
+        await navigator.serviceWorker.register('/sw.js'); await Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('service worker 沒有裝好')), 15000))]); }); await q.waitForTimeout(500);
+      await c2.setOffline(true); await q.reload();
+      must(await q.isVisible('#mBar') && await q.evaluate(() => !!window.__test), '畫面沒有出來');
+      const saved = await q.evaluate(() => { __test.app.openSaved('sssssssssss'); return document.querySelector('#lyrics').textContent + (document.querySelector('#toast')?.textContent || ''); });
+      must(/夢を見ていた|見ていた/.test(saved) && !/唯讀|讀不到/.test(saved), '存好的歌打不開：' + saved);
+      const lost = await q.evaluate(async () => { const out = []; for (const u of performance.getEntriesByType('resource').map(x => x.name).concat('/redesign.css', '/kuromoji-worker.js')) if (u.startsWith(location.origin) || u[0] === '/') if (!/\/(ai|kuromoji)\//.test(u) && !(await fetch(u).catch(() => ({}))).ok) out.push(u); return out; });
+      must(!lost.length, '離線時少了 ' + lost); console.log('✓', dev, '開過一次之後，離線也打得開');
+    } catch (e) { bad++; console.log('✗', dev, '離線', e.message.split('\n')[0]); }
+    await c2.close();
   }
   await b.close();
   console.log(bad ? `${bad} 個問題` : 'mobile ok');

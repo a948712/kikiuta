@@ -32,15 +32,16 @@ async function build() {
   clean(OUT);
   const src = path.join(ROOT, 'src', 'web'), version = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
   const app = `${require(path.join(ROOT, 'package.json')).version}（網頁版 ${version}）`;   // 設定頁最下面：看得出網頁版更新了沒
+  const define = { __APP_VERSION__: JSON.stringify(app), __BUILD__: JSON.stringify(version), __DICT__: JSON.stringify(require(path.join(km, 'package.json')).version) };
   await Promise.all([
-    buildUi(esbuild, { outdir: OUT, main: path.join(src, 'main.ts'), test: TEST, html: mobileHtml }),
-    bundle(esbuild, { web: path.join(src, 'shim.ts'), sw: path.join(src, 'sw.ts') }, OUT, {
-      format: 'iife',
-      define: { __APP_VERSION__: JSON.stringify(app), __BUILD__: JSON.stringify(version), __DICT__: JSON.stringify(require(path.join(km, 'package.json')).version) },
-    }),
+    buildUi(esbuild, { outdir: OUT, main: path.join(src, 'main.ts'), test: TEST, web: true, html: mobileHtml }),
+    bundle(esbuild, { web: path.join(src, 'shim.ts') }, OUT, { format: 'iife', define }),
   ]);
   copy(path.join(src, 'mobile.css'), path.join(OUT, 'mobile.css'));
   for (const f of fs.readdirSync(path.join(__dirname, 'static'))) copy(path.join(__dirname, 'static', f), path.join(OUT, f));
+  // 離線快取：這時候 OUT 裡的就是畫面用到的全部檔案（字典很大，另外存）
+  const files = fs.readdirSync(OUT).filter(f => f !== 'index.html');
+  await bundle(esbuild, { sw: path.join(src, 'sw.ts') }, OUT, { format: 'iife', define: { ...define, __FILES__: JSON.stringify(files) } });
   copyKuromoji(km, path.join(OUT, 'kuromoji'));
   copyLicenses(km, path.join(OUT, 'licenses'));
   await writeHeaders();

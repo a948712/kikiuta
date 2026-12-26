@@ -39,6 +39,39 @@ const AI_CFG = { provider: 'claude', models: { claude: ['m'], gemini: [], deepse
 const query = (r) => new URL(r.request().url()).searchParams;
 
 const steps = {
+  async '編輯歌詞：改一個錯字，歌詞附的中文、AI 翻的中文都還在，不會重翻'(b, errs) {
+    const zh = Object.fromEntries(LS.map((x, i) => [x, '中文' + i])), sig = (ls) => ls.length + ':' + ls.join('|');
+    const src = { type: 'lrclib', label: '附的中文', hit: 8, total: 8, sig: sig(LS) }; let asked = 0;
+    for (const [name, saved] of [['歌詞附的', { 'zh:ppppppppppp': zh, 'zhsrc:ppppppppppp': src, 'zhlrc:ppppppppppp': { map: zh, src } }], ['AI 翻的', { 'zh:ppppppppppp': zh, 'zhsrc:ppppppppppp': { type: 'ai', label: 'AI' } }]]) {
+      const { c, p, json } = await open(b, errs, { trans: 'true', library: JSON.stringify({ ppppppppppp: song(LONG) }), ...Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, JSON.stringify(v)])) }, {
+        '**/ai/config': r => r.fulfill({ json: AI_CFG }), '**/ai/translate': r => { asked++; return r.fulfill({ json: { error: '不該問' } }); }, '**/zh?*': r => { asked++; return zhAll(r); },
+      });
+      const shown = () => p.$$eval('#lyrics .zh', z => z.map(x => x.textContent).join());
+      await p.selectOption('#library', 'ppppppppppp'); await p.waitForFunction(() => document.querySelectorAll('#lyrics .zh').length === 8, null, { timeout: 8000 });
+      await p.evaluate(() => { __test.app.showTab('edit'); const t = document.querySelector('#lrcText'); t.value = t.value.replace('手を伸ばして', '手をのばして'); document.querySelector('#applyBtn').click(); });
+      await p.waitForTimeout(600);
+      must(await shown() === LS.map((_, i) => '中文' + i).join(), `${name}：${await shown()}`); must(!asked, `${name}：又翻了一次`);
+      await p.waitForTimeout(400); must(json('zh:ppppppppppp')['手をのばして'] === '中文5' && json('zhsrc:ppppppppppp').type === JSON.parse(JSON.stringify(saved['zhsrc:ppppppppppp'])).type, `${name}：沒有存`);
+      // 換成完全不同的歌詞：原本附的翻譯不能留著
+      if (name === '歌詞附的') {
+        await p.evaluate(() => { __test.app.showTab('edit'); document.querySelector('#lrcText').value = '[00:01.00]別の歌\n[00:05.00]別の二行目'; document.querySelector('#applyBtn').click(); });
+        await p.waitForTimeout(600); must(!/中文\d/.test(await shown()), '換了歌詞還是舊的翻譯：' + await shown()); asked = 0;
+      }
+      await c.close();
+    }
+  },
+
+  async '單字卡「聽例句」：例句在別首歌，影片載好就自動播那一句，不用再按一次'(b, errs) {
+    const card = { w: '夢', r: 'ゆめ', m: '夢', line: '夢を見ていた', vid: 'qqqqqqqqqqq', t: 9, end: 13, title: '別首歌', added: 1, due: 1, ivl: 0, ease: 2.5, reps: 0 };
+    const { c, p } = await open(b, errs, { vocab: JSON.stringify({ 夢: card }), library: JSON.stringify({ ppppppppppp: song(LONG), qqqqqqqqqqq: song(LONG) }) });
+    await p.selectOption('#library', 'ppppppppppp'); await p.waitForTimeout(300);
+    await p.evaluate(() => { __test.app.showTab('vocab'); document.querySelector('#vReview').click(); document.querySelector('#vPlay').click(); });
+    await p.waitForFunction(() => window.__yt.vid === 'qqqqqqqqqqq' && window.__yt.getPlayerState() === 1, null, { timeout: 4000 }).catch(() => { throw new Error('沒有自動播'); });
+    const t = await p.evaluate(() => window.__yt.getCurrentTime()); must(t >= 8.5 && t < 11, '播的地方不對：' + t);
+    must(await p.textContent('#vPlay') === '聽例句', await p.textContent('#vPlay'));
+    await c.close();
+  },
+
   async '單字卡：同一個寫法有兩種讀音時存歌詞裡的那個；讀音、意思、筆記可以改'(b, errs) {
     const ent = (word, reading, en) => ({ slug: word + reading, japanese: [{ word, reading }], senses: [{ english_definitions: [en], parts_of_speech: ['I-adjective (keiyoushi)'] }] });
     const { c, p, json } = await open(b, errs, { library: JSON.stringify({ kkkkkkkkkkk: song('[00:01.00]辛い夜でも\n[00:05.00]辛かったね') }) }, {
