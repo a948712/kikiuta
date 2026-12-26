@@ -163,7 +163,7 @@ async function runFind(want: LRCLIB.Want): Promise<LRCLIB.Found | null> {
   }
   if (lrcErr && !results.list.length) {
     status.textContent = `連不到 LRCLIB（${lrcErr.message}）。檢查網路後再按一次搜尋。`;
-    $('#findTab').textContent = '找歌詞';
+    $('#findText').textContent = '找歌詞';
     return null;
   }
   renderFound();

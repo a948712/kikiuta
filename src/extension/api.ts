@@ -79,7 +79,7 @@ export async function findLyrics({ id, title, author, duration, track, artist, a
   } catch (err) { lrcErr = err; }
   const w0 = list.want || want;
   if (song) {
-    note = `🤖 AI 認出「${song.track}${song.artist ? ' / ' + song.artist : ''}」`
+    note = `AI 認出「${song.track}${song.artist ? ' / ' + song.artist : ''}」`
       + (w0.byAi || !list.length ? '。' : `，比較後採用結果最好的「${w0.track}${w0.artist ? ' / ' + w0.artist : ''}」。`);
   }
   // 4. 這部影片自己的 YouTube Music 歌詞放前面

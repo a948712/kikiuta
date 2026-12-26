@@ -7,7 +7,7 @@
 // 字幕位置、全螢幕用 App.layoutSubHook、App.fullscreenHook 接手（subtitle.ts、fullscreen.ts 會先問這兩個）。
 import * as LRC from '../core/lrc.ts';
 import { App } from '../ui/base/bus.ts';
-import { $, $$, hit, showToast } from '../ui/base/dom.ts';
+import { $, $$, hit, icoHtml, setIcon, showToast } from '../ui/base/dom.ts';
 import { store } from '../ui/base/store.ts';
 import { song } from '../ui/song.ts';
 import { subPos } from '../ui/lyrics/subtitle.ts';
@@ -28,8 +28,9 @@ export function initMobile() {
     for (const c of [].concat(kids)) if (c) e.append(c);
     return e;
   };
+  const ico = (name: string) => { const s = el('span', { class: 'mi' }); s.innerHTML = icoHtml(name); return s; };
   const btn = (id: string, icon: string, label: string, onclick: (e: MouseEvent) => void, title = label) => el('button', { id, class: 'mbtn', type: 'button', title, onclick },
-    [el('span', { class: 'mi', text: icon }), el('span', { class: 'ml', text: label })]);
+    [ico(icon), el('span', { class: 'ml', text: label })]);
   body.classList.add('m');
 
   // ---------------- 小工具 ----------------
@@ -51,16 +52,16 @@ export function initMobile() {
     if (song.lines[i] && song.lines[i].time !== null) seek(song.lines[i].time + song.offset - 0.15);
   }
   function toggleRepeat() {
-    if (!hasTimes()) { showToast(song.lines && song.lines.length ? '這份歌詞還沒有時間，先用「⋯ 更多 → AI 對時」加上時間才能重複一行。' : '還沒有歌詞。'); return; }
+    if (!hasTimes()) { showToast(song.lines && song.lines.length ? '這份歌詞還沒有時間，先用「更多 → AI 對時」加上時間才能重複一行。' : '還沒有歌詞。'); return; }
     if (ab) $('#abOff').click(); else $('#abLine').click();
   }
   const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
   // ---------------- 上方：搜尋列＋歌曲清單 ----------------
   const header = $('header');
-  const libBtn = el('button', { id: 'mLibBtn', class: 'micon', type: 'button', title: '歌曲清單', text: '📚' });
+  const libBtn = el('button', { id: 'mLibBtn', class: 'micon', type: 'button', title: '歌曲清單', 'aria-label': '歌曲清單' }, ico('list'));
   header.appendChild(libBtn);
-  $('#loadBtn').textContent = '🔍';
+  setIcon($('#loadBtn'), 'search'); $('#loadBtn').setAttribute('aria-label', '搜尋');
   $('#loadBtn').title = '搜尋';
   $('#url').placeholder = '搜尋歌名、歌手，或貼 YouTube／YT Music 網址';
 
@@ -69,7 +70,7 @@ export function initMobile() {
   body.appendChild(shade);
   function sheet(id, title, kids) {
     const s = el('div', { id, class: 'msheet', hidden: '' }, [
-      el('div', { class: 'msh-head' }, [el('b', { text: title }), el('button', { class: 'msh-close', type: 'button', text: '✕', title: '關閉', onclick: closeSheets })]),
+      el('div', { class: 'msh-head' }, [el('b', { text: title }), el('button', { class: 'msh-close', type: 'button', title: '關閉', 'aria-label': '關閉', onclick: closeSheets }, ico('x'))]),
       el('div', { class: 'msh-body' }, kids),
     ]);
     body.appendChild(s);
@@ -80,20 +81,20 @@ export function initMobile() {
   shade.onclick = closeSheets;
 
   // 歌曲清單：原本上方的下拉選單、儲存、刪除搬進來
-  const libSheet = sheet('mLibSheet', '📚 歌曲清單', [
+  const libSheet = sheet('mLibSheet', '歌曲清單', [
     el('p', { class: 'muted', text: '選一首已儲存的歌就會載入；正在看的這首可以存起來，下次直接打開（歌詞、時間都在）。' }),
     $('#library'),
     el('div', { class: 'row' }, [$('#saveBtn'), $('#deleteBtn')]),
   ]);
-  $('#saveBtn').textContent = '💾 儲存目前這首';
-  $('#deleteBtn').textContent = '🗑 從清單刪除';
+  setIcon($('#saveBtn'), 'save', '儲存目前這首');
+  setIcon($('#deleteBtn'), 'trash', '從清單刪除');
   libBtn.onclick = () => openSheet(libSheet);
   $('#library').addEventListener('change', () => setTimeout(closeSheets, 50));
   $('#saveBtn').addEventListener('click', () => setTimeout(closeSheets, 300));
 
   // 更多：原本影片下方的兩排控制
   const ctl1 = $('#controls'), ctl2 = $('#controls2');
-  const moreSheet = sheet('mMoreSheet', '⋯ 更多控制', [
+  const moreSheet = sheet('mMoreSheet', '更多控制', [
     el('h4', { text: '播放' }), ctl2,
     el('h4', { text: '歌詞時間' }), ctl1,
   ]);
@@ -102,13 +103,13 @@ export function initMobile() {
 
   // ---------------- 影片下方：大按鈕列 ----------------
   const bar = el('div', { id: 'mBar' }, [
-    btn('mPrev', '⏮︎', '上一行', () => gotoLine(-1)),
-    btn('mPlay', '▶︎', '播放', togglePlay),
-    btn('mNext', '⏭︎', '下一行', () => gotoLine(1)),
-    btn('mRep', '↻', '重複', toggleRepeat, '重複目前這一行（再按一次取消）'),
-    btn('mZh', '中', '翻譯', () => $('#transBtn').click(), '中文翻譯開關'),
-    btn('mFsBtn', '⛶', '全螢幕', () => toggleFullscreen()),
-    btn('mMore', '⋯', '更多', () => openSheet(moreSheet), '時間微調、點行對時、速度、AB 重複、跟唱'),
+    btn('mPrev', 'prev', '上一行', () => gotoLine(-1)),
+    btn('mPlay', 'play', '播放', togglePlay),
+    btn('mNext', 'next', '下一行', () => gotoLine(1)),
+    btn('mRep', 'repeat', '重複', toggleRepeat, '重複目前這一行（再按一次取消）'),
+    btn('mZh', 'trans', '翻譯', () => $('#transBtn').click(), '中文翻譯開關'),
+    btn('mFsBtn', 'expand', '全螢幕', () => toggleFullscreen()),
+    btn('mMore', 'more', '更多', () => openSheet(moreSheet), '時間微調、點行對時、速度、AB 重複、跟唱'),
   ]);
   $('#playerNotice').after(bar);
 
@@ -135,7 +136,7 @@ export function initMobile() {
   const fsUi = el('div', { id: 'mFs' }, [
     el('div', { id: 'mfsTap' }),
     el('div', { class: 'mfs-top' }, [
-      el('button', { id: 'mfsExit', class: 'mfsb', type: 'button', text: '✕', title: '離開全螢幕', onclick: () => toggleFullscreen(false) }),
+      el('button', { id: 'mfsExit', class: 'mfsb', type: 'button', title: '離開全螢幕', 'aria-label': '離開全螢幕', onclick: () => toggleFullscreen(false) }, ico('x')),
       el('span', { id: 'mfsTitle' }),
     ]),
     el('div', { class: 'mfs-bottom' }, [
@@ -145,11 +146,11 @@ export function initMobile() {
         el('span', { id: 'mfsDur', text: '0:00' }),
       ]),
       el('div', { class: 'mfs-btns' }, [
-        btn('mfsPrev', '⏮︎', '上一行', () => gotoLine(-1)),
-        btn('mfsPlay', '▶︎', '播放', togglePlay),
-        btn('mfsNext', '⏭︎', '下一行', () => gotoLine(1)),
-        btn('mfsRep', '↻', '重複', toggleRepeat),
-        btn('mfsZh', '中', '翻譯', () => $('#transBtn').click()),
+        btn('mfsPrev', 'prev', '上一行', () => gotoLine(-1)),
+        btn('mfsPlay', 'play', '播放', togglePlay),
+        btn('mfsNext', 'next', '下一行', () => gotoLine(1)),
+        btn('mfsRep', 'repeat', '重複', toggleRepeat),
+        btn('mfsZh', 'trans', '翻譯', () => $('#transBtn').click()),
       ]),
     ]),
   ]);
@@ -194,7 +195,7 @@ export function initMobile() {
       else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
     }
     layoutSub();
-    $('#fsBtn').textContent = on ? '⛶ 離開全螢幕' : '⛶ 全螢幕';
+    setIcon($('#fsBtn'), on ? 'shrink' : 'expand', on ? '離開全螢幕' : '全螢幕');
   }
   // shell/fullscreen.ts 的按鈕、F 鍵都會呼叫 toggleFullscreen
   const toggleFullscreen = App.fullscreenHook = function (on?: boolean) { setFs(typeof on === 'boolean' ? on : !body.classList.contains('m-fs')); };
@@ -205,6 +206,9 @@ export function initMobile() {
   function iosPseudo() { return !(de.requestFullscreen || de.webkitRequestFullscreen); }
   // 手機轉向時字幕位置重算
   window.addEventListener('orientationchange', () => setTimeout(layoutSub, 300));
+
+  // ---------------- 底部分頁的圖示 ----------------
+  for (const [tab, icon] of [['view', 'lyrics'], ['find', 'search'], ['study', 'book'], ['settings', 'gear']]) $(`.tab[data-tab=${tab}]`).prepend(ico(icon));
 
   // ---------------- 每 250ms 更新按鈕狀態 ----------------
   // 畫面在背景時不更新；值沒變就不動 DOM（省電、不觸發重排）
@@ -218,7 +222,7 @@ export function initMobile() {
       last.p = p;
       for (const id of ['#mPlay', '#mfsPlay']) {
         const b = $(id); if (!b) continue;
-        b.querySelector('.mi').textContent = p ? '⏸︎' : '▶︎';
+        b.querySelector('.mi').replaceWith(ico(p ? 'pause' : 'play'));
         b.querySelector('.ml').textContent = p ? '暫停' : '播放';
       }
     }
@@ -237,14 +241,14 @@ export function initMobile() {
   // ---------------- 打拍對時：手機沒有空白鍵，給大按鈕 ----------------
   const key = (k) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
   const tapRow = el('div', { id: 'mTapRow' }, [
-    el('button', { class: 'primary mtapbig', type: 'button', text: '👆 現在開始唱（打點）', onclick: () => key(' ') }),
-    el('button', { type: 'button', text: '↶ 取消上一點', onclick: () => key('Backspace') }),
-    el('button', { type: 'button', text: '⏪ 倒退 3 秒', onclick: () => key('ArrowLeft') }),
+    el('button', { class: 'primary mtapbig', type: 'button', onclick: () => key(' ') }, [ico('tap'), el('span', { text: '現在開始唱（打點）' })]),
+    el('button', { type: 'button', onclick: () => key('Backspace') }, [ico('undo'), el('span', { text: '取消上一點' })]),
+    el('button', { type: 'button', onclick: () => key('ArrowLeft') }, [ico('history'), el('span', { text: '倒退 3 秒' })]),
   ]);
   const syncList = $('#syncList');
   if (syncList) syncList.before(tapRow);
   const syncP = $('#sync .muted');
-  if (syncP) syncP.innerHTML = '按「從頭開始對時」，播放影片，在每一行歌詞<b>開始唱</b>的瞬間按「👆 打點」。點錯了按「取消上一點」。做完按「完成並套用」。';
+  if (syncP) syncP.innerHTML = '按「從頭開始對時」，播放影片，在每一行歌詞<b>開始唱</b>的瞬間按「打點」。點錯了按「取消上一點」。做完按「完成並套用」。';
 
   // ---------------- AI 對時：手機畫面小，長長的說明收成可以點開的 ----------------
   const aaP = $('#aialign > p.muted');

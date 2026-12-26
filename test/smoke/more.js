@@ -473,7 +473,9 @@ const steps = {
   async '版面：劇院篩選過歌單，換成別的版面後歌都還在；劇院一打開就在歌單頁，難度會自己算好（等級資料、字典還沒載好也一樣）'(b, errs) {
     const { c, p, json } = await open(b, errs, { layout: '"b"', library: JSON.stringify({ ppppppppppp: song(LONG), qqqqqqqqqqq: song(LONG) }) });
     await p.waitForFunction(() => /難度 N\d/.test(document.querySelector('#plList').textContent), null, { timeout: 15000 }).catch(async () => { throw new Error('難度沒有算：' + await p.textContent('#plList')); });
-    must(Object.values(json('songLevel') || {}).filter(x => x.lv).length === 2, json('songLevel'));
+    const saved = () => Object.values(json('songLevel') || {}).filter(x => x.lv).length === 2;   // 畫面先出來，檔案晚一點才寫好
+    for (let i = 0; i < 50 && !saved(); i++) await p.waitForTimeout(100);
+    must(saved(), '難度沒有存：' + JSON.stringify(json('songLevel')));
     const seen = () => p.$$eval('#plList li', ls => ls.filter(x => getComputedStyle(x).display !== 'none').length);
     await p.click('#kkFilter button:has-text("學過")'); must(await seen() === 0, '劇院的篩選沒有作用');
     for (const v of ['classic', 'k']) {

@@ -14,7 +14,7 @@
   <button data-tab="lyrics" class="on">歌詞</button>
   <button data-tab="find" id="findTab">找歌詞</button>
   <button data-tab="vocab" id="vocabTab">單字本</button>
-  <button data-tab="settings">⚙ 設定</button>
+  <button data-tab="settings">設定</button>
 </nav>
 
 <section id="lyrics" class="tab on">
@@ -23,14 +23,14 @@
     <button data-off="-0.5">−0.5</button><button data-off="-0.1">−0.1</button>
     <b id="offVal">0.0</b>
     <button data-off="0.1">+0.1</button><button data-off="0.5">+0.5</button>
-    <button id="tapSync" title="按下後，在某一行開始唱的瞬間點那一行，整首歌詞就對準了">⏱ 對時</button>
+    <button id="tapSync" title="按下後，在某一行開始唱的瞬間點那一行，整首歌詞就對準了"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9.5 2.5h5M12 2.5V6"/></svg>對時</button>
   </div>
   <div class="bar">
     <button id="zhBtn" title="在歌詞下面顯示中文翻譯">中文</button>
     <button id="furiBtn" title="振假名">振假名</button>
     <select id="rate" title="播放速度"><option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option></select>
     <button id="ovBtn" title="在影片上顯示字幕">影片字幕</button>
-    <button id="aiZhBtn" title="用 AI 重新翻譯整首（歌詞的故事、語氣會比較通順）" hidden>🤖 AI 翻譯</button>
+    <button id="aiZhBtn" title="用 AI 重新翻譯整首（歌詞的故事、語氣會比較通順）" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.5c.7 4.6 2.4 6.3 7 7-4.6.7-6.3 2.4-7 7-.7-4.6-2.4-6.3-7-7 4.6-.7 6.3-2.4 7-7Z"/><path d="M18.5 3v4M16.5 5h4M19 17.5v3M17.5 19h3"/></svg>AI 翻譯</button>
   </div>
   <p id="msg" class="muted"></p>
   <ol id="list" lang="ja"></ol>
@@ -42,7 +42,7 @@
   <ol id="fList"></ol>
   <details id="pasteBox">
     <summary>自己貼上歌詞（LRC 或純文字）</summary>
-    <textarea id="paste" rows="10" placeholder="[00:12.34]歌詞……&#10;沒有時間的純文字也可以，之後用「⏱ 對時」"></textarea>
+    <textarea id="paste" rows="10" placeholder="[00:12.34]歌詞……&#10;沒有時間的純文字也可以，之後用「對時」"></textarea>
     <button id="pasteGo">套用</button>
   </details>
 </section>
@@ -86,7 +86,7 @@
 </section>
 
 <div id="dict" hidden>
-  <div class="dh"><b id="dWord"></b><span id="dRead"></span><span class="sp"></span><button id="dAdd">＋單字本</button><button id="dClose">✕</button></div>
+  <div class="dh"><b id="dWord"></b><span id="dRead"></span><span class="sp"></span><button id="dAdd">＋單字本</button><button id="dClose" aria-label="關閉"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div id="dMorph" class="muted"></div>
   <div id="dAi" class="kk-ai" hidden></div>
   <div id="dBody"></div>

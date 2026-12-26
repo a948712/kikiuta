@@ -1,21 +1,10 @@
-import { $, $$ } from '../base/dom.ts';
+import { $, $$, icoHtml } from '../base/dom.ts';
 import { App } from '../base/bus.ts';
 import { layout } from './switch.ts';
 
 const KEY_MINI = 'kikiuta.v2Mini';
 const active = () => layout === 'k';
-const NAV_ICONS = {
-  view: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="17.5" r="2.5"/><circle cx="17" cy="15.5" r="2.5"/><path d="M9.5 17.5V6.5l10-2v11"/></svg>',
-  find: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15.2 15.2 4.3 4.3"/></svg>',
-  dict: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 11h10M4 16h7"/><path d="M15 15.5 17.5 18l4-4.5"/></svg>',
-  vocab: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="15" rx="2.5"/><path d="M8.5 9.5h7M8.5 13.5h4.5"/></svg>',
-  plist: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11M4 12h11M4 17h7"/><path d="m15.5 13.5 5 3-5 3v-6Z"/></svg>',
-  stats: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19.5V13M10 19.5V8.5M15 19.5v-5M20 19.5V5.5"/></svg>',
-  settings: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z"/></svg>',
-  theme: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.4 0-.8-.1-1.2a6.5 6.5 0 0 1-7.7-7.7C12.8 3 12.4 3 12 3Z"/></svg>',
-  minus: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>',
-  back: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5H6v8M6 5l9 9"/></svg>',
-};
+const NAV_ICONS = { view: 'music', find: 'search', dict: 'fill', vocab: 'card', plist: 'playlist', stats: 'chart' };
 const readPref = (key, fallback) => {
   try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
 };
@@ -106,7 +95,7 @@ function buildRail() {
 
   const g1 = makeEl('div', 'v2-nav-group');
   for (const [id, text] of [['view', '播放'], ['find', '找歌']]) {
-    const b = makeEl('button', 'v2-rail-btn', `${NAV_ICONS[id]}<span>${text}</span>`);
+    const b = makeEl('button', 'v2-rail-btn', `${icoHtml(NAV_ICONS[id])}<span>${text}</span>`);
     b.type = 'button';
     b.dataset.v2Go = id;
     b.title = text;
@@ -118,7 +107,7 @@ function buildRail() {
 
   const g2 = makeEl('div', 'v2-nav-group');
   for (const [id, text] of [['dict', '聽寫'], ['vocab', '單字'], ['plist', '歌單'], ['stats', '紀錄']]) {
-    const b = makeEl('button', 'v2-rail-btn', `${NAV_ICONS[id]}<span>${text}</span>`);
+    const b = makeEl('button', 'v2-rail-btn', `${icoHtml(NAV_ICONS[id])}<span>${text}</span>`);
     b.type = 'button';
     b.dataset.v2Go = id;
     b.title = text;
@@ -128,14 +117,14 @@ function buildRail() {
   rail.appendChild(g2);
   rail.appendChild(makeEl('div', 'v2-spacer'));
 
-  const setBtn = makeEl('button', 'v2-rail-btn', `${NAV_ICONS.settings}<span>設定</span>`);
+  const setBtn = makeEl('button', 'v2-rail-btn', `${icoHtml('gear')}<span>設定</span>`);
   setBtn.type = 'button';
   setBtn.dataset.v2Go = 'settings';
   setBtn.title = '設定';
   setBtn.addEventListener('click', () => triggerTab('settings'));
   rail.appendChild(setBtn);
 
-  const themeBtn = makeEl('button', 'v2-rail-btn mini', `${NAV_ICONS.theme}<span>明暗</span>`);
+  const themeBtn = makeEl('button', 'v2-rail-btn mini', `${icoHtml('moon')}<span>明暗</span>`);
   themeBtn.type = 'button';
   themeBtn.title = '切換外觀：跟著系統 / 淺色 / 深色';
   themeBtn.addEventListener('click', () => {
@@ -155,7 +144,7 @@ function buildStageControls() {
   const wrap = $('#playerWrap');
   const fsBtn = $('#fsBtn');
   if (wrap && !$('#v2FsBtn')) {
-    const proxy = makeEl('button', '', '<svg class="ic" aria-hidden="true"><use href="#i-expand"/></svg>');
+    const proxy = makeEl('button', '', icoHtml('expand'));
     proxy.id = 'v2FsBtn';
     proxy.type = 'button';
     proxy.title = '全螢幕（F），按 Esc 離開';
@@ -167,7 +156,7 @@ function buildStageControls() {
     wrap.appendChild(proxy);
     document.addEventListener('fullscreenchange', () => {
       const full = Boolean(document.fullscreenElement);
-      proxy.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-${full ? 'shrink' : 'expand'}"/></svg>`;
+      proxy.innerHTML = icoHtml(full ? 'shrink' : 'expand');
       proxy.title = full ? '離開全螢幕（Esc）' : '全螢幕（F）';
     });
   }
@@ -175,7 +164,7 @@ function buildStageControls() {
   const c2 = $('#controls2');
   const ctlState = $('#ctlState');
   if (c2 && !$('#v2SyncBtn')) {
-    const syncBtn = makeEl('button', 'tog', '<svg class="ic" aria-hidden="true"><use href="#i-timer"/></svg><span class="lb">對時</span>');
+    const syncBtn = makeEl('button', 'tog', `${icoHtml('timer')}<span class="lb">對時</span>`);
     syncBtn.id = 'v2SyncBtn';
     syncBtn.type = 'button';
     syncBtn.title = '展開／收合對時工具（微調秒數、點行對時、AI 對時、逐行調時間）';
@@ -208,12 +197,12 @@ function buildStageControls() {
     mh.id = 'v2MiniHead';
     const title = makeEl('b', '', '目前播放');
     title.id = 'v2MiniTitle';
-    const backBtn = makeEl('button', '', NAV_ICONS.back);
+    const backBtn = makeEl('button', '', icoHtml('corner'));
     backBtn.type = 'button';
     backBtn.title = '回到播放室';
     backBtn.setAttribute('aria-label', '回到播放室');
     backBtn.addEventListener('click', () => triggerTab('view'));
-    const minBtn = makeEl('button', '', NAV_ICONS.minus);
+    const minBtn = makeEl('button', '', icoHtml('minus'));
     minBtn.type = 'button';
     minBtn.title = '縮小迷你播放器';
     minBtn.setAttribute('aria-label', '縮小迷你播放器');
@@ -222,7 +211,7 @@ function buildStageControls() {
     left.prepend(mh);
   }
   if (!$('#v2MiniRestore')) {
-    const restore = makeEl('button', '', `${NAV_ICONS.view}<span>顯示影片</span>`);
+    const restore = makeEl('button', '', `${icoHtml('music')}<span>顯示影片</span>`);
     restore.id = 'v2MiniRestore';
     restore.type = 'button';
     restore.addEventListener('click', () => setMiniCollapsed(false));

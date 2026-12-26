@@ -78,7 +78,7 @@ export function renderAi(box, st, w?) {
   box.textContent = '';
   if (!st) { box.hidden = true; return; }
   box.hidden = false;
-  const t = el(doc, 'div', 'kk-ait', '🤖 AI 依照這句歌詞校驗');
+  const t = el(doc, 'div', 'kk-ait', 'AI 依照這句歌詞校驗');
   if (st.model) t.appendChild(el(doc, 'span', 'kk-muted', ' ' + st.model + (st.cached ? '（之前查過）' : '')));
   box.appendChild(t);
   if (st.wait) { box.appendChild(el(doc, 'div', 'kk-muted', 'AI 正在看這句歌詞確認意思…')); return; }
@@ -128,7 +128,7 @@ export function renderGrammar(body, st) {
     body.appendChild(d);
   }
   if (g.note) body.appendChild(el(doc, 'div', 'kk-note', g.note));
-  if (st.model) body.appendChild(el(doc, 'div', 'kk-muted', '🤖 ' + st.model + (st.cached ? '（之前問過）' : '')));
+  if (st.model) body.appendChild(el(doc, 'div', 'kk-muted', '' + st.model + (st.cached ? '（之前問過）' : '')));
 }
 
 // storage 裡的小快取（AI 查過的字典、文法），最多 max 筆

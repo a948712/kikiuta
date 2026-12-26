@@ -567,7 +567,7 @@ function start() {
   async function needZh() {
     if (!ov || !ov.lines.some(l => l.p && !l.z)) return;
     const id = vid;
-    setMsg(aiOn && cfg.zhAi ? '🤖 AI 正在翻譯整首（約 10～60 秒）…' : '翻譯中…');
+    setMsg(aiOn && cfg.zhAi ? 'AI 正在翻譯整首（約 10～60 秒）…' : '翻譯中…');
     try { const r = await send('eng:zh', { id }); if (vid === id) setMsg(r && r.note ? r.note : '', 5000); }
     catch (err) { if (vid === id) setMsg('翻譯失敗：' + err.message, 6000); }
   }
@@ -628,7 +628,7 @@ function start() {
       }
     }
     pick.busy = true;
-    pick.msg = cfg.aiSong && aiOn && !args ? '🤖 AI 認歌名後搜尋 YouTube Music、LRCLIB…' : '搜尋 YouTube Music、LRCLIB…';
+    pick.msg = cfg.aiSong && aiOn && !args ? 'AI 認歌名後搜尋 YouTube Music、LRCLIB…' : '搜尋 YouTube Music、LRCLIB…';
     updatePick();
     let r;
     try { r = await send('eng:find', { video: meta(), args }); }
@@ -648,7 +648,7 @@ function start() {
       await send('eng:apply', { id, index: r.i });
       if (vid !== id) return;
       pick.applied = r.i;
-      pick.msg = r.synced ? `✓ 已套用：${r.track}${r.artist ? ' / ' + r.artist : ''}` : '✓ 已套用（這份沒有時間軸，要到完整面板用「⏱ 對時」）';
+      pick.msg = r.synced ? `✓ 已套用：${r.track}${r.artist ? ' / ' + r.artist : ''}` : '✓ 已套用（這份沒有時間軸，要到完整面板用「對時」）';
       state = 'ok'; paintBtn();
     } catch (err) { pick.msg = '套用失敗：' + err.message; }
     updatePick();

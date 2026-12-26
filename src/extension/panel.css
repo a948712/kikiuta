@@ -95,3 +95,6 @@ nav button.on { color: #fff; background: var(--bg3); border: 0; }
 .kk-part b { min-width: 30%; font-weight: 600; font-family: var(--jp); }
 .kk-pt { margin-bottom: 8px; font-size: 13px; } .kk-pth { font-weight: 700; color: #a9c7ff; } .kk-ex { color: var(--mut); font-size: 12.5px; }
 #aiState.ok { color: #84e6ab; }
+/* 圖示：跟電腦版同一套細線圖 */
+.ic { width:1.2em; height:1.2em; vertical-align:-.24em; margin-right:3px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+#dClose .ic { margin:0; }

@@ -1,4 +1,4 @@
-// AI 翻譯（Gemini / DeepSeek / Claude，金鑰在 ⚙設定）
+// AI 翻譯（Gemini / DeepSeek / Claude，金鑰在 設定）
 import { api } from '../base/api.ts';
 import { App } from '../base/bus.ts';
 

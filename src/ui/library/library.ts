@@ -116,13 +116,13 @@ export function initLibrary() {
     if (hasLyrics()) { saveSong(); return; }
     // 剛按搜尋／載入就按儲存：歌詞還沒找到，等找完再存（不要存一首空的歌詞）
     if (saveWaiting) return;
-    const btn = $('#saveBtn'), label = btn.textContent, id = song.id;
+    const btn = $('#saveBtn'), label = [...btn.childNodes], id = song.id;
     if (lyricsPending()) {
       saveWaiting = true; btn.disabled = true; btn.textContent = '等歌詞…';
       showToast('歌詞還在找，找到後會自動儲存。');
       let ok;
       try { ok = await waitForLyrics(id); }
-      finally { saveWaiting = false; btn.disabled = false; btn.textContent = label; }
+      finally { saveWaiting = false; btn.disabled = false; btn.replaceChildren(...label); }
       if (id !== song.id) return;
       if (ok) { if (saveSong()) showToast('已儲存（含歌詞）。'); return; }
     }

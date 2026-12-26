@@ -17,7 +17,7 @@ import { showTab } from '../shell/tabs.ts';
 
 export function renderFound(applied = -1) {
   const ol = $('#fResults'); ol.innerHTML = '';
-  $('#findTab').textContent = results.list.length ? `找歌詞 (${results.list.length})` : '找歌詞';
+  $('#findText').textContent = results.list.length ? `找歌詞 (${results.list.length})` : '找歌詞';
   results.list.slice(0, 30).forEach((r, i) => {
     const li = document.createElement('li');
     if (i === applied) li.classList.add('applied');

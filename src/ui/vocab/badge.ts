@@ -14,7 +14,7 @@ export function updateDueBadge() {
   if (n !== lastDue && lastDue !== -1 && panelOpen('vocab') && !review && !$('#vList .vedit')) { lastDue = n; renderVocab(); }
   lastDue = n;
   $('#vocabTab').textContent = n ? `單字本 (${n})` : '單字本';
-  $('#studyTab').textContent = n ? `學習 (${n})` : '學習';
+  $('#studyText').textContent = n ? `學習 (${n})` : '學習';
   $('#studyTab').title = n ? `聽寫、單字本、學習紀錄｜有 ${n} 個單字該複習了` : '聽寫、單字本、學習紀錄';
 }
 

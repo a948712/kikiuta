@@ -113,7 +113,7 @@ async function onVideo(m) {
   const saved = await get('song:' + m.id, null);
   if (!video || video.id !== m.id) return;
   if (saved && Array.isArray(saved.lines)) await loadSong(saved);
-  else $('#msg').textContent = cfg.autoFind ? '🔍 正在找歌詞…（找到會自動出現）' : '這首還沒有歌詞，到「找歌詞」搜尋。';
+  else $('#msg').textContent = cfg.autoFind ? '正在找歌詞…（找到會自動出現）' : '這首還沒有歌詞，到「找歌詞」搜尋。';
   await showLastFound(!song);
 }
 // 找歌詞由影片頁（content.ts）請背景程式做，結果存在 storage：這裡只要跟著顯示
@@ -136,7 +136,7 @@ const showWant = (w) => { $('#fTrack').value = w.track || ''; $('#fArtist').valu
 async function runFind(args?) {
   if (!video) return;
   const id = video.id;
-  $('#fStatus').textContent = cfg.aiSong && aiOn && !args ? '🤖 AI 正在從影片標題認出歌名、歌手，再搜尋…' : '搜尋中（YouTube Music、LRCLIB）…';
+  $('#fStatus').textContent = cfg.aiSong && aiOn && !args ? 'AI 正在從影片標題認出歌名、歌手，再搜尋…' : '搜尋中（YouTube Music、LRCLIB）…';
   $('#fList').replaceChildren();
   let r;
   try { r = await api('eng:find', { video, args }); }
@@ -173,7 +173,7 @@ async function apply(k) {
   renderResults(r.i);
   const saved = await get('song:' + id, null);
   if (saved) await loadSong(saved);
-  $('#msg').textContent = `已套用：${song.track}${song.artist ? ' / ' + song.artist : ''}（${song.src}）` + (r.synced ? '' : '。這份沒有時間：按「⏱ 對時」後，在每一行開始唱時點那一行。');
+  $('#msg').textContent = `已套用：${song.track}${song.artist ? ' / ' + song.artist : ''}（${song.src}）` + (r.synced ? '' : '。這份沒有時間：按「對時」後，在每一行開始唱時點那一行。');
   tab('lyrics');
 }
 $('#fGo').onclick = () => {
@@ -188,7 +188,7 @@ $('#pasteGo').onclick = async () => {
   song = Engine.prepare({ lrc: text, track: video.title, artist: video.author, src: '自己貼上', offset: 0, zh: null });
   await loadSong(song, true);
   $('#paste').value = '';
-  $('#msg').textContent = LRC.parse(text).some(l => l.time !== null) ? '已套用貼上的歌詞。' : '已套用（沒有時間）：按「⏱ 對時」後，在每一行開始唱時點那一行。';
+  $('#msg').textContent = LRC.parse(text).some(l => l.time !== null) ? '已套用貼上的歌詞。' : '已套用（沒有時間）：按「對時」後，在每一行開始唱時點那一行。';
   tab('lyrics');
 };
 
@@ -314,7 +314,7 @@ async function ensureZh(forceAi = false) {
   if (!forceAi && !lines.some(l => l.text.trim() && !(l.text.trim() in zh))) return;
   zhBusy = true;
   const id = video.id;
-  $('#msg').textContent = aiOn && (cfg.zhAi || forceAi) ? '🤖 AI 正在讀整首歌詞翻譯（約 10～60 秒）…' : '翻譯中…';
+  $('#msg').textContent = aiOn && (cfg.zhAi || forceAi) ? 'AI 正在讀整首歌詞翻譯（約 10～60 秒）…' : '翻譯中…';
   try {
     const r = await api('eng:zh', { id, forceAi: !!forceAi });
     if (video && video.id === id) $('#msg').textContent = (r && r.note) || '';
@@ -334,7 +334,7 @@ async function openGrammar(i) {
   dictWord = null;
   const me = { grammar: l.text };
   gramReq = me;
-  $('#dWord').textContent = '📖 文法解說';
+  $('#dWord').textContent = '文法解說';
   $('#dRead').textContent = '';
   $('#dMorph').textContent = l.text;
   $('#dAdd').hidden = true;
