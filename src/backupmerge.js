@@ -8,7 +8,7 @@
   const BK_KEYS = new Set([
     'library', 'vocab', 'stats', 'playlists', 'progress', 'aiSpend', 'aiDict', 'aiGram', 'aiExplain', 'lastAnki', 'lastBackup',
     'speed', 'sing', 'furi', 'look', 'big', 'subPos', 'subXY', 'trans', 'dictZh', 'dictAi', 'jlptOn', 'jlptSub', 'jlpt',
-    'studySub', 'plAuto', 'plShuffle', 'theme', 'plMeta', 'titleAi',
+    'studySub', 'plAuto', 'plShuffle', 'theme', 'layout', 'subPosB', 'plMeta', 'titleAi',
     'dLevel', 'dInput', 'dMode', 'dAuto', 'dictBest', 'wordStatus', 'songLevel', 'famOn', 'famSub', 'famAuto', 'romaji', 'roWhere', 'autoPause', 'loopOne', 'progOn',
     'aiAlignAuto',
   ]);

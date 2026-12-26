@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <title>Kikiuta 聴き歌</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="layouts.css">
 <link rel="stylesheet" href="dark.css" id="darkCss" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="redesign.css" id="v2Css">
+<link rel="stylesheet" href="redesign-dark.css" id="v2DarkCss" media="(prefers-color-scheme: dark)">
 </head>
 <body>
 <!-- 介面圖示：24×24 細線，顏色跟著文字。用法：<svg class="ic"><use href="#i-名稱"/></svg>，程式裡用 app.js 的 setIcon／icoHtml -->
@@ -36,6 +39,10 @@
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
   <symbol id="i-trans" viewBox="0 0 24 24"><path d="M3.5 6h10M8.5 3.5V6M11.5 6c-.7 3.5-3.5 6.5-7.5 8M5.5 9c1 2.200 3 4 5.5 5M12.5 20.5l4-10 4 10M14 17h5"/></symbol>
   <symbol id="i-music" viewBox="0 0 24 24"><circle cx="7" cy="17.5" r="2.5"/><circle cx="17" cy="15.5" r="2.5"/><path d="M9.5 17.5V6.5l10-2v11"/></symbol>
+  <symbol id="i-ear" viewBox="0 0 24 24"><path d="M7 9a5 5 0 0 1 10 0c0 4-4 4.500-4 8a3 3 0 0 1-5.500 1.500M10 9.500a2 2 0 0 1 4 0c0 1.500-1.500 2-2 3"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 5v14L8 12zM6 5v14"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5v14l10-7zM18 5v14"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
   <symbol id="i-lyrics" viewBox="0 0 24 24"><path d="M4.5 6h15M4.5 10.5h9M4.5 15h11M4.5 19.5h6"/></symbol>
 </svg>
 <header>
@@ -178,7 +185,16 @@
           <option value="light">淺色</option>
           <option value="dark">深色</option>
         </select>
-        <span class="muted hint">影片和下方字幕固定是深色。</span>
+        <span class="muted hint" id="themeHint">影片和下方字幕固定是深色。</span>
+      </div>
+      <div class="setrow" id="layoutRow">
+        <span class="lbl">版面</span>
+        <select id="layout" aria-label="版面">
+          <option value="classic">原版</option>
+          <option value="b">劇院</option>
+          <option value="k">深夜卡拉 OK</option>
+        </select>
+        <span class="muted hint">劇院：影片最大，一次看一行。深夜卡拉 OK：選單在左邊，紫色光暈。</span>
       </div>
       </section>
 
@@ -277,12 +293,22 @@
       </div>
       <div class="setrow">
         <label class="sw"><input type="checkbox" id="progOn"> 演唱進度效果（測試功能）</label>
-        <span class="muted hint">像卡拉 OK 一樣，唱到的字會變色。歌詞時間不準時也會跟著偏。</span>
+        <span class="muted hint">像卡拉 OK 一樣，標出唱到哪個字。歌詞時間不準時也會跟著偏。</span>
+      </div>
+      <div class="setrow">
+        <span class="lbl">字幕樣式</span>
+        <select id="subFx" aria-label="字幕樣式">
+          <option value="auto">跟著版面</option>
+          <option value="mark">螢光筆</option>
+          <option value="color">文字變色</option>
+        </select>
+        <span class="fxdemo" aria-hidden="true" lang="ja"><ruby class="k-done"><span class="kb">君</span><rt>きみ</rt></ruby><span class="kc k-done">の</span><ruby class="k-now" style="--kp:.5"><span class="kb">名前</span><rt>なまえ</rt></ruby><span class="kc">は</span></span>
+        <span class="muted hint">選了之後，每個版面、影片下方和全螢幕都一樣。要先打開「演唱進度效果」。</span>
       </div>
       <div class="setrow">
         <span class="lbl">恢復預設</span>
         <button id="subReset">只有字幕位置</button>
-        <button id="resetLook" title="字幕的大小、顏色和位置">大小、顏色和位置</button>
+        <button id="resetLook" title="字幕的樣式、大小、顏色和位置">樣式、大小、顏色和位置</button>
         <span class="muted hint">字幕疊在影片上或全螢幕時，可以用滑鼠拖動。</span>
       </div>
       <div class="setrow">
@@ -595,6 +621,7 @@
 <script src="lrclib.js"></script>
 <script src="furigana.js"></script>
 <script src="lyricclean.js"></script>
+<script src="zhtw.js"></script>
 <script src="ccalign.js"></script>
 <script src="aialign-core.js"></script>
 <script src="dictation.js"></script>
@@ -606,6 +633,8 @@
 <script type="module" src="extra.js"></script>
 <script type="module" src="learn.js"></script>
 <script type="module" src="aialign.js"></script>
+<script type="module" src="layout.js"></script>
+<script type="module" src="ui-v2.js"></script>
 <!-- YouTube 播放器的程式（iframe_api）由 app.js 載入：放在這裡的話，YouTube 很慢時整個畫面都要等它 -->
 </body>
 </html>

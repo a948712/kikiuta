@@ -275,7 +275,8 @@ const steps = {
     const { c, p, json } = await open(b, errs, data);
     const yt = () => p.evaluate(() => { const y = window.__yt; return `${y.vid} ${y.st} ${y.t}`; });
     const end = async () => { await p.evaluate(() => { window.__yt.t = 200; window.__yt._set(0); }); await p.waitForTimeout(150); return yt(); };
-    const listen = () => p.waitForTimeout(1300), toast = () => p.evaluate(() => (document.querySelector('#toast.show') || {}).textContent || '');
+    // 聽的時間每秒記一次：要等超過兩次，不然剛好錯開就少算
+    const listen = () => p.waitForTimeout(2200), toast = () => p.evaluate(() => (document.querySelector('#toast.show') || {}).textContent || '');
     await p.selectOption('#library', 'nnnnnnnnnnn'); await p.waitForTimeout(150);
     await p.keyboard.press(' '); must(await end() === 'nnnnnnnnnnn 5 0', '關著：' + await yt());
     const on = () => p.$eval('#loopOne', x => x.classList.contains('on') && x.getAttribute('aria-pressed') === 'true');
@@ -335,6 +336,7 @@ const steps = {
     const { c, p } = await open(b, errs, { theme: '"dark"', famOn: 'true', progOn: 'true', wordStatus: JSON.stringify({ 声: 'learning', 君: 'unknown' }), library: JSON.stringify({ ppppppppppp: song(lrc) }) }, {}, { ctx: { viewport: { width: 1280, height: 800 } } });
     must(await p.isVisible('#hintSearch') && /歌詞會顯示在這裡/.test(await p.textContent('#emptyMsg')), '沒有開始的說明');
     await p.selectOption('#library', 'ppppppppppp'); await p.waitForSelector('#lyrics .fam-l', { timeout: 15000 });
+    await p.waitForSelector('#songLevel', { state: 'visible' });   // 難度那一行晚一點才出來，會把歌詞往下推：等它出來再量
     const h = await p.$$eval('#controls, #controls2', l => l.map(x => x.offsetHeight)); must(h.every(x => x < 40), '控制列折行 ' + h);
     const at = async (t) => { await p.evaluate((t) => { window.__yt.t = t; window.__yt._set(1); }, t); await p.waitForTimeout(250); return p.$$eval('#lyrics li', l => l.map(x => [x.offsetTop, x.offsetHeight].join())); };
     const [x, y] = [await at(1.5), await at(9.5)]; must(x.join('|') === y.join('|') && await p.$('#lyrics li:nth-child(3).current'), { x, y });
@@ -353,6 +355,189 @@ const steps = {
       return bad;
     });
     must(!low.length, low.slice(0, 5)); await c.close();
+  },
+  async '簡體的中文翻譯一律轉成繁體：影片字幕、歌詞附的、貼上的、以前存的；日文歌詞不動'(b, errs) {
+    const JA = ['会いたいよ', '国へ帰る', '長い髪が揺れて', '僕の心', '学校の鐘'], CN = ['我想见你', '回到祖国', '长发随风飘动', '我的心里', '学校的钟声'], TW = '我想見你|回到祖國|長髮隨風飄動|我的心裡|學校的鐘聲';
+    const lrc = (f) => JA.map((x, i) => `[00:${String(i * 4 + 1).padStart(2, '0')}.00]${f(x, i)}`).join('\n');
+    const data = { trans: 'true', library: JSON.stringify({ ccccccccccc: song(lrc(x => x)), ooooooooooo: song(lrc(x => x)) }),
+      'zh:ooooooooooo': JSON.stringify(Object.fromEntries(JA.map((x, i) => [x, CN[i]]))), 'zhsrc:ooooooooooo': JSON.stringify({ type: 'paste', label: '自己貼上的翻譯', hit: 5, total: 5 }) };
+    let google = 0;
+    const { c, p, json } = await open(b, errs, data, {
+      '**/yt/captions?*': r => { const tracks = query(r).get('id') === 'ccccccccccc' ? [{ lang: 'zh-Hans', name: '中文（简体）', asr: false, cues: CN.map((text, i) => ({ s: i * 4 + 1, e: i * 4 + 4, text, segs: [] })) }] : []; return r.fulfill({ json: { ok: true, all: tracks, tracks } }); },
+      '**/zh?*': r => { google++; return zhAll(r); },
+    });
+    const shown = () => p.$$eval('#lyrics .zh', l => l.map(x => x.textContent).join('|'));
+    const wait = async (what) => { await p.waitForFunction((t) => [...document.querySelectorAll('#lyrics .zh')].map(x => x.textContent).join('|') === t, TW, { timeout: 5000 }).catch(async () => must(false, `${what}：${await shown()}`)); };
+    // 存檔會晚一點才寫：最多等 3 秒
+    const saved = async (k, f = (x) => x) => { for (let i = 0; i < 30; i++) { if (Object.values(f(json(k)) || {}).join('|') === TW) return; await p.waitForTimeout(100); } must(false, [k, json(k)]); };
+    await p.selectOption('#library', 'ccccccccccc'); await wait('影片的簡體字幕'); await saved('zh:ccccccccccc');
+    must(/「中文（簡體）」.*簡體已轉成繁體/.test(json('zhsrc:ccccccccccc').label), json('zhsrc:ccccccccccc'));
+    must((await p.evaluate(() => import('/app.js').then(m => m.lines.map(l => l.text).join('|')))) === JA.join('|'), '日文歌詞被改了');
+    await p.selectOption('#library', 'ooooooooooo'); await wait('以前存的簡體翻譯');
+    // 貼上的翻譯（一行日文一行中文）
+    await p.evaluate(([j, z]) => { document.querySelector('#trPaste').value = j.map((x, i) => x + '\n' + z[i]).join('\n'); document.querySelector('#trPasteApply').click(); }, [JA, CN]); await wait('貼上的簡體翻譯');
+    await saved('zh:ooooooooooo');
+    // 歌詞後面附的
+    await p.evaluate((t) => import('/app.js').then(m => { m.cleanLyrics(LRC.parse(t), '歌詞'); }), lrc((x, i) => `${x} 【${CN[i]}】`)); await saved('zhlrc:ooooooooooo', (x) => x && x.map);
+    must(!google, '不應該用到 Google 翻譯');
+    await c.close();
+  },
+  async '字幕樣式：選了之後三種版面、影片下方、疊在影片上、全螢幕都一樣；跟著版面時全螢幕也跟影片下方一樣；重開會記得、可以恢復預設'(b, errs) {
+    const lrc = LS.map((x, i) => `[00:${String(i * 4 + 1).padStart(2, '0')}.00]${x}`).join('\n');
+    for (const colorScheme of ['light', 'dark']) {
+      const { c, p, json } = await open(b, errs, { progOn: 'true', trans: 'true', library: JSON.stringify({ ppppppppppp: song(lrc) }) }, {}, { ctx: { colorScheme, viewport: { width: 1366, height: 768 } } });
+      const set = (id, v) => p.evaluate(([id, v]) => { const s = document.querySelector(id); s.value = v; s.dispatchEvent(new Event(s.type === 'color' ? 'input' : 'change', { bubbles: true })); }, [id, v]);
+      const play = async () => {
+        await p.evaluate(() => { const s = document.querySelector('#library'); s.value = 'ppppppppppp'; s.dispatchEvent(new Event('change')); }); await p.waitForSelector('#lyrics ruby', { timeout: 15000, state: 'attached' });
+        await p.evaluate(() => { window.__yt.t = 11; window.__yt._set(1); }); await p.waitForSelector('#nowLine ruby.k-now', { timeout: 5000, state: 'attached' }); await p.waitForSelector('#nowLine .zhline', { timeout: 5000, state: 'attached' });
+      };
+      await play();
+      // 字幕長什麼樣子：文字、振假名、中文、唱過的字、正在唱的字
+      const style = () => p.evaluate(async () => {
+        document.querySelectorAll('#nowLine *').forEach(e => { e.style.transition = 'none'; });
+        const q = (s) => document.querySelector('#nowLine ' + s), css = (e) => getComputedStyle(e), nl = css(document.querySelector('#nowLine'));
+        const bar = (e) => (css(e).backgroundImage.match(/rgba?\([^)]*\)/) || ['沒有'])[0] + ' ' + css(e).backgroundSize.split(' ').pop().replace(/[\d.]+px/, (v) => (parseFloat(v) > 4 ? '粗' : '細'));
+        const done = q('ruby.k-done'), now = q('ruby.k-now');
+        return { font: nl.fontFamily.slice(0, 20) + nl.fontWeight, text: nl.color, zh: css(q('.zhline')).color, rt: css(done.querySelector('rt')).color, done: css(done).color, doneBar: bar(done.querySelector('.kb')), now: css(now).color, nowBar: bar(now.querySelector('.kb')) };
+      });
+      const everywhere = async () => {
+        const out = {};
+        for (const v of ['classic', 'b', 'k']) {
+          await set('#layout', v);
+          for (const pos of ['below', 'overlay', 'full']) {
+            if (pos === 'full') await p.evaluate(() => document.querySelector('#playerWrap').requestFullscreen()); else await set('#subPos', pos);
+            await p.waitForTimeout(120); must(await p.evaluate((x) => document.body.classList.contains(x), pos === 'below' ? 'sub-below' : 'sub-overlay'), pos);
+            out[v + ' ' + pos] = await style();
+            if (pos === 'full') await p.evaluate(() => document.exitFullscreen()); await p.waitForTimeout(80);
+          }
+          await set('#subPos', 'below');
+        }
+        return out;
+      };
+      const same = (all, keys, what) => { const x = JSON.stringify(all[keys[0]]); for (const k of keys) must(JSON.stringify(all[k]) === x, { what: `${colorScheme} ${what} ${k}`, 這裡: all[k], 應該: all[keys[0]] }); };
+      const auto = await everywhere(), at = Object.keys(auto), lightBelow = colorScheme === 'light' ? ['b below'] : [];   // 淺色的劇院：影片下方是淺色底，用同一種樣式的深色字
+      const near = (o) => { const r = { ...o }; delete r.text; delete r.now; delete r.rt; delete r.zh; return r; };   // 文字變色：劇院的字是米白，跟原版的白差一點點
+      must(auto['b full'].doneBar.endsWith('粗') && auto['b below'].doneBar.endsWith('粗') && auto['classic full'].done === 'rgb(184, 173, 255)' && auto['k full'].done === 'rgb(184, 173, 255)', auto);
+      if (!lightBelow.length) same(auto, ['b below', 'b overlay', 'b full'], '跟著版面');
+      await set('#subFx', 'mark'); const mark = await everywhere(); same(mark, at.filter(k => !lightBelow.includes(k)), '螢光筆');
+      must(mark['classic full'].doneBar.endsWith('粗') && mark['classic full'].done === mark['classic full'].text && mark['b below'].doneBar.endsWith('粗') && mark['b below'].font === mark['k full'].font, mark);
+      await set('#subFx', 'color'); const color = await everywhere(); same(Object.fromEntries(at.map(k => [k, near(color[k])])), at.filter(k => !lightBelow.includes(k)), '文字變色');
+      must(at.every(k => color[k].doneBar.startsWith('沒有') && color[k].nowBar.endsWith('細') && color[k].done !== color[k].text), color);
+      // 自己選的字幕顏色：每個深色底的位置都要用
+      await set('#cColor', '#ffee00'); const yellow = await everywhere(); must(at.every(k => (yellow[k].text === 'rgb(255, 238, 0)') === !lightBelow.includes(k)), yellow);
+      // 重開會記得；恢復預設
+      await p.waitForTimeout(500); must(json('look').fx === 'color', json('look')); await p.reload(); await p.waitForFunction(() => document.body.dataset.subfx === 'color', null, { timeout: 10000 }); must(await p.inputValue('#subFx') === 'color', '重開沒記得');
+      await p.evaluate(() => document.querySelector('#resetLook').click()); must(await p.inputValue('#subFx') === 'auto' && !await p.evaluate(() => document.body.style.getPropertyValue('--subColor')), '沒有恢復預設');
+      await c.close();
+    }
+  },
+  async '字幕在影片下方：長短不一的歌詞、間奏，影片大小和按鈕的位置都不會跳；字級調小會跟著縮；疊在影片上時不留空白'(_, errs) {
+    const L = ['行きたいよ今すぐ', '消えない悲しみも綻びもあなたといればそれでよかったねと笑えるのがどんなに嬉しいか', '', '夢', '君の声が聞こえる夜空の下で僕らはずっと手を繋いで歩いていた', '走り出す明日へ'];
+    // 測試用的瀏覽器平常不畫捲軸：這裡要有捲軸，跟真的程式一樣
+    const b = await require('playwright').chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+    try {
+      await Promise.all([['classic', 1366, 768], ['classic', 1540, 860], ['k', 1366, 768], ['b', 1366, 768]].map(async ([v, width, height]) => {
+        const { c, p } = await open(b, errs, { layout: JSON.stringify(v), trans: 'true', romaji: 'true', progOn: 'true', library: JSON.stringify({ ppppppppppp: song(L.map((x, i) => `[00:${String(i * 4 + 1).padStart(2, '0')}.00]${x}`).join('\n')) }) }, {}, { ctx: { viewport: { width, height } } });
+        await p.evaluate(() => { const s = document.querySelector('#library'); s.value = 'ppppppppppp'; s.dispatchEvent(new Event('change')); });
+        await p.waitForSelector('#lyrics ruby', { timeout: 15000, state: 'attached' }); await p.waitForSelector('#lyrics .zh', { timeout: 5000, state: 'attached' });
+        const at = async (i) => {
+          await p.evaluate((i) => { window.__yt.t = i * 4 + 2; window.__yt._set(1); }, i);
+          await p.waitForFunction((t) => { const n = document.querySelector('#nowLine'); return t ? n.querySelector('.zhline') && [...n.childNodes].filter(x => !/zhline|roline/.test(x.className)).map(x => { const r = x.cloneNode(true); if (r.querySelectorAll) r.querySelectorAll('rt').forEach(y => y.remove()); return r.textContent; }).join('') === t : !n.textContent; }, L[i], { timeout: 5000 });
+          await p.waitForTimeout(100);
+          return p.evaluate(() => { const y = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, r.x, r.y, r.width, r.height].map(x => (x.toFixed ? Math.round(x) : x)).join(' '); }; return [y('#playerWrap'), y('#nowLine'), document.querySelector('#kkBar') && document.querySelector('#kkBar').offsetHeight ? y('#kkBar') : y('#controls2')].join('｜'); });
+        };
+        const seen = {}; for (let i = 0; i < L.length; i++) (seen[await at(i)] ||= []).push(i);
+        must(Object.keys(seen).length === 1, { 版面: v, width, 位置: seen });
+        if (v !== 'b') {
+          const high = () => p.evaluate(() => document.querySelector('#nowLine').offsetHeight), h = await high();
+          await p.evaluate(() => { const s = document.querySelector('#cSub'); s.value = 0.6; s.dispatchEvent(new Event('input', { bubbles: true })); }); must(await high() < h - 10, [v, h, await high()]);
+        }
+        await p.evaluate(() => { const s = document.querySelector('#subPos'); s.value = 'overlay'; s.dispatchEvent(new Event('change')); }); must(!await p.evaluate(() => document.querySelector('#nowLine').style.minHeight), v + '：疊在影片上還留著高度');
+        await c.close();
+      }));
+    } finally { await b.close(); }
+  },
+  async '版面：劇院、深夜卡拉 OK 切換時影片不重新載入、每一頁影片都沒被蓋住、字看得清楚、重開會記得、可以換回原版'(b, errs) {
+    const lrc = LS.map((x, i) => `[00:${String(i * 4 + 1).padStart(2, '0')}.00]${x}`).join('\n'), day = 864e5;
+    const data = () => ({
+      progOn: 'true', library: JSON.stringify({ ppppppppppp: song(lrc), qqqqqqqqqqq: song(lrc, { title: '第二首', info: { track: '第二首' } }) }),
+      vocab: JSON.stringify({ 夢: { w: '夢', r: 'ゆめ', m: '夢想', added: 1, due: 0, line: LS[2], title: '測試歌' }, 声: { w: '声', r: 'こえ', m: '聲音', added: 2, due: Date.now() + 9 * day, line: LS[0], title: '測試歌' } }),
+    });
+    const where = (p) => p.evaluate(() => ['#playerWrap', '#nowLine', '#controls', '#controls2', '#tabs', '#view', '#url', '#speed', '#fsBtn'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, r.x, r.y, r.width, r.height].map(v => (v.toFixed ? Math.round(v) : v)).join(' '); }).join('|'));
+    const pick = (p, v) => p.evaluate((v) => { const s = document.querySelector('#layout'); s.value = v; s.dispatchEvent(new Event('change')); }, v);
+    for (const [v, colorScheme] of [['b', 'light'], ['b', 'dark'], ['k', 'light'], ['k', 'dark']]) {
+      const at = (x) => `${v}/${colorScheme} ${x}`;
+      const { c, p, json } = await open(b, errs, data(), { '**/yt/search?*': r => r.fulfill({ json: { items: [...Array(12)].map((_, i) => ({ id: 'sssssssss' + String(i).padStart(2, '0'), title: '搜尋到的歌 ' + i, channel: '頻道', length: '4:00' })) } }) },
+        { ctx: { colorScheme, viewport: { width: 1366, height: 768 } } });
+      await p.selectOption('#library', 'ppppppppppp'); await p.waitForSelector('#lyrics ruby', { timeout: 15000 });
+      await p.evaluate(() => { window.__yt.t = 9.5; window.__yt._set(1); window.__loads = 0; const f = window.__f = document.querySelector('#playerWrap iframe'); f.addEventListener('load', () => window.__loads++); });
+      await p.waitForSelector('#lyrics li:nth-child(3).current');
+      const old = await where(p);
+      await pick(p, v); must(json('layout') === null || json('layout') === v, json('layout'));
+      const look = () => p.evaluate((v) => {
+        const out = [], r = document.querySelector('#playerWrap').getBoundingClientRect(), root = document.documentElement;
+        if (r.width < 200 || r.height < (v === 'b' ? 200 : 150)) out.push('影片太小');
+        for (const [x, y] of [[0.5, 0.5], [0.05, 0.05], [0.95, 0.95]]) { const e = document.elementFromPoint(r.x + r.width * x, r.y + r.height * y); if (!e || !e.closest('#playerWrap')) out.push('影片被蓋住：' + (e && (e.id || e.className))); }
+        if (root.scrollWidth > innerWidth || root.scrollHeight > innerHeight) out.push('整頁會捲動');
+        // 對比：把底色一層層疊起來算
+        const rgb = (s) => { const m = s.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m[3] ?? 1]; }, mix = (a, b) => [0, 1, 2].map(i => a[i] * a[3] + b[i] * (1 - a[3]));
+        const lum = (k) => k.map(v => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+        for (const e of document.querySelectorAll('body *')) {
+          if (e.closest('#playerWrap, svg, option, :disabled, .used, #toast') || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()) || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+          const g = e.closest('button, .v2-brand'); if (g && getComputedStyle(g).backgroundImage.includes('gradient')) continue;   // 漸層底的按鈕：底色算不出來
+          const q = e.getBoundingClientRect(); if (q.width < 3 || q.height < 3) continue;
+          const chain = []; for (let n = e; n; n = n.parentElement) chain.unshift(rgb(getComputedStyle(n).backgroundColor));
+          const bg = chain.reduce((a, k) => mix(k, a), [255, 255, 255]), a = lum(mix(rgb(getComputedStyle(e).color), bg)), z = lum(bg), k = (Math.max(a, z) + 0.05) / (Math.min(a, z) + 0.05);
+          if (k < 4.5) out.push(`看不清楚 ${k.toFixed(2)} ${e.id || e.className || e.tagName}「${e.textContent.trim().slice(0, 12)}」`);
+        }
+        return out;
+      }, v);
+      for (const t of ['plist', 'dict', 'vocab', 'stats', 'settings', 'view']) {
+        if (v === 'b' && t === 'stats') { await p.click('#kkNav [data-nav="settings"]'); await p.click('#kkCats button:has-text("紀錄")'); must(await p.isVisible('#stats #kkCats'), at('設定裡沒有紀錄')); }
+        else await p.click(v === 'b' ? `#kkNav [data-nav="${t}"]` : `#v2Rail [data-v2-go="${t}"]`);
+        await p.waitForTimeout(350);
+        let bad = await look(); must(!bad.length, at(t + '：' + bad.slice(0, 6).join('、')));
+        if (v !== 'b') continue;
+        // 搜尋框每一頁都在選單上（設定和歌名中間）；結果不能蓋住影片
+        await p.fill('#kkNav #url', '測試'); await p.click('#kkNav #loadBtn'); await p.waitForSelector('#sList li', { timeout: 3000 }); await p.waitForTimeout(150);
+        bad = await look(); must(!bad.length, at(t + ' 搜尋：' + bad.slice(0, 6).join('、')));
+        await p.keyboard.press('Escape'); must(!await p.isVisible('#searchPop'), at(t + '：Esc 沒關掉搜尋結果'));
+      }
+      if (v === 'b') {
+        must(await p.evaluate(() => { const x = (q) => document.querySelector(q).getBoundingClientRect(); return x('[data-nav="settings"]').right <= x('#url').left && x('#url').right <= x('#loadBtn').left && x('#loadBtn').right <= x('#kkTitle').left; }), at('搜尋框不在設定和歌名中間'));
+        must(!/聴き歌|生字|紀錄/.test(await p.textContent('#kkNav') + await p.textContent('#kkSide #kkHint')), at('選單上還有不要的東西'));
+        await p.click('#kkAll');
+        await p.waitForTimeout(300);
+        const r = await (await p.$('#lyrics li.current ruby')).boundingBox();
+        await p.mouse.click(r.x + r.width / 2, r.y + r.height * 0.7);
+        await p.waitForFunction(() => document.querySelector('#kkSide #dictPop:not([hidden]) b')?.textContent, null, { timeout: 3000 });
+        must(await p.isVisible('#kkFix button'), at('字典裡沒有改讀音'));
+        await p.click('#lyrics li:nth-child(5) .t'); must(await p.evaluate(() => window.__yt.t) === 17, at('點時間沒有跳'));
+        await p.click('#kkTool'); must(await p.isVisible('#tapSync .lb'), at('調整歌詞沒打開')); await p.keyboard.press('Escape'); must(!await p.isVisible('#tapSync'), at('Esc 沒關掉'));
+        await p.click('#kkNav [data-nav="plist"]'); await p.click('#plList li:has-text("第二首") .plcover'); await p.waitForTimeout(300);
+        must(await p.evaluate(() => document.documentElement.dataset.page) === 'play' && /第二首/.test(await p.textContent('#kkTitle')), at('點封面沒有播'));
+        await p.click('#kkNav [data-nav="vocab"]'); await p.fill('#url', '測試'); await p.keyboard.press('Enter'); await p.click('#sList li:nth-child(2)'); await p.waitForTimeout(300);
+        must(await p.evaluate(() => document.documentElement.dataset.page === 'play' && window.__yt.vid.startsWith('sssssssss')), at('選搜尋結果沒有換到播放頁'));
+      } else {
+        must(!await p.isVisible('#controls'), at('對時工具應該先收著')); await p.click('#v2SyncBtn'); must(await p.isVisible('#tapSync'), at('對時沒打開')); await p.click('#v2SyncBtn');
+        // 跟劇院換來換去，元件要回到原位
+        await pick(p, 'b'); await p.click('#kkNav [data-nav="view"]'); must(!await p.isVisible('#v2Rail') && await p.isVisible('#kkBar'), at('換到劇院'));
+        await pick(p, 'k'); must(await p.isVisible('#v2Rail') && !await p.isVisible('#kkNav') && await p.isVisible('#controls2 #speed'), at('從劇院換回來'));
+      }
+      must(await p.evaluate(() => window.__loads === 0 && window.__f === document.querySelector('#playerWrap iframe')), at('影片重新載入了'));
+      await pick(p, 'classic'); await p.selectOption('#library', 'ppppppppppp'); await p.waitForTimeout(400);
+      await p.evaluate(() => { window.__yt.t = 9.5; window.__yt._set(1); }); await p.waitForTimeout(400);
+      const now = await where(p); must(now === old, at('換回原版不一樣：' + JSON.stringify([old, now])));
+      await c.close();
+    }
+    // 存過的版面重開還在；已經刪掉的版面（a）回到原版
+    for (const [v, layout, ui] of [['b', 'b', ''], ['k', '', 'v2'], ['a', '', '']]) {
+      const { c, p } = await open(b, errs, { layout: JSON.stringify(v) });
+      const d = await p.evaluate(() => { const r = document.documentElement.dataset; return [r.layout || '', r.ui || '', document.querySelector('#layout').value, [...document.querySelectorAll('#layout option')].map(o => o.textContent).join('、')]; });
+      must(d[0] === layout && d[1] === ui && d[2] === (v === 'a' ? 'classic' : v) && d[3] === '原版、劇院、深夜卡拉 OK', `重開 ${v}：${d}`);
+      must(await p.isVisible('#v2Rail') === (v === 'k') && await p.isVisible('#kkNav') === (v === 'b'), `重開 ${v}：選單`);
+      await c.close();
+    }
   },
 };
 

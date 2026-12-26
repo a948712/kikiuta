@@ -1,0 +1,1186 @@
+/* =====================================================================
+   Kikiuta 聴き歌：版面「深夜卡拉 OK」（設定 → 外觀 → 版面；元件由 ui-v2.js 加）
+   - 全部規則限定在 html[data-ui="v2"] 之下，換成別的版面時完全不影響 style.css / dark.css
+   - 深色變數放在 redesign-dark.css，由 ui-v2.js 跟著 #darkCss 同步 media
+   - 保留所有原有 id / data-* / ARIA / 卡拉 OK 振假名繪製與全螢幕行為
+   ===================================================================== */
+
+/* ---------- 換成別的版面時，這裡加的元件都不顯示 ---------- */
+html:not([data-ui="v2"]) #v2Rail,
+html:not([data-ui="v2"]) #v2FsBtn,
+html:not([data-ui="v2"]) #v2SyncBtn,
+html:not([data-ui="v2"]) #v2SetNav,
+html:not([data-ui="v2"]) #v2MiniHead,
+html:not([data-ui="v2"]) #v2MiniRestore,
+html:not([data-ui="v2"]) #v2ViewHead {
+  display: none !important;
+}
+
+/* =====================================================================
+   1. 淺色 Design Tokens
+   ===================================================================== */
+
+html[data-ui="v2"] {
+  --bg-window: #eceef7;
+  --bg-rail: #e2e5f3;
+  --bg-content: #f8f9fd;
+  --bg-grouped: #eceef7;
+  --bg-cell: #ffffff;
+  --bg-elevated: rgba(250, 251, 255, 0.84);
+  --bg-elevated-solid: #ffffff;
+  --bg-backdrop: rgba(12, 10, 28, 0.34);
+  --stage: #090a12;
+  --stage-glow: radial-gradient(ellipse 80% 60% at 25% 10%, rgba(109, 40, 217, 0.14), transparent 65%),
+                radial-gradient(ellipse 60% 50% at 85% 90%, rgba(14, 165, 233, 0.10), transparent 65%);
+
+  --label: #131126;
+  --label-2: #4e4a6b;
+  --label-3: #7d7899;
+  --separator: rgba(19, 17, 38, 0.11);
+  --card-border: rgba(109, 40, 217, 0.12);
+  --fill: rgba(19, 17, 38, 0.09);
+  --fill-2: rgba(109, 40, 217, 0.055);
+
+  --btn-bg: #ffffff;
+  --btn-hover: #f3f1ff;
+  --btn-active: #e7e2ff;
+  --btn-shadow: 0 0 0 1px rgba(109, 40, 217, 0.14), 0 2px 6px rgba(19, 17, 38, 0.05);
+  --field-bg: #ffffff;
+  --field-border: rgba(109, 40, 217, 0.18);
+  --seg-track: rgba(109, 40, 217, 0.08);
+  --seg-sel: #ffffff;
+  --seg-sel-shadow: 0 2px 8px rgba(109, 40, 217, 0.16), 0 0 0 1px rgba(109, 40, 217, 0.14);
+  --switch-off: rgba(19, 17, 38, 0.22);
+
+  --tint: #6d28d9;
+  --tint-fill: linear-gradient(135deg, #6d28d9, #4f46e5);
+  --tint-fill-hover: linear-gradient(135deg, #5b21b6, #4338ca);
+  --tint-text: #5b21b6;
+  --tint-soft: rgba(109, 40, 217, 0.11);
+  --focus: rgba(109, 40, 217, 0.36);
+
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 18px;
+  --r-xl: 22px;
+  --r-pill: 999px;
+  --card-shadow: 0 4px 20px rgba(79, 70, 229, 0.07), 0 0 0 1px rgba(109, 40, 217, 0.08);
+  --stage-shadow: 0 18px 46px rgba(19, 17, 38, 0.24), 0 0 0 1px rgba(109, 40, 217, 0.20);
+  --shadow-pop: 0 20px 54px rgba(19, 17, 38, 0.22), 0 0 0 1px rgba(109, 40, 217, 0.14);
+  --backdrop-blur: blur(32px) saturate(190%);
+  --rail-w: 70px;
+  --top-h: 56px;
+  --lyric-size: 21px;
+}
+
+/* =====================================================================
+   2. App Shell：左側細導覽軌 + 頂部精簡列 + 主工作區 Grid
+   ===================================================================== */
+html[data-ui="v2"] body {
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  grid-template-rows: var(--top-h) minmax(0, 1fr);
+  grid-template-areas:
+    "rail top"
+    "rail main";
+  height: 100%;
+  background: var(--bg-window);
+  background-image: var(--stage-glow);
+  overflow: hidden;
+}
+
+html[data-ui="v2"] body:has(> #dataWarn) {
+  grid-template-rows: auto var(--top-h) minmax(0, 1fr);
+  grid-template-areas:
+    "warn warn"
+    "rail top"
+    "rail main";
+}
+html[data-ui="v2"] #dataWarn { grid-area: warn; z-index: 60; }
+
+/* --- 左側導覽軌 #v2Rail --- */
+html[data-ui="v2"] #v2Rail {
+  grid-area: rail;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 6px 12px;
+  background: var(--bg-rail);
+  border-right: 1px solid var(--separator);
+  z-index: 35;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+html[data-ui="v2"] #v2Rail .v2-brand {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--r-md);
+  display: grid;
+  place-items: center;
+  margin-bottom: 6px;
+  background: var(--tint-fill);
+  color: #fff;
+  font-family: var(--font-ja);
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 1;
+  flex: none;
+  box-shadow: 0 3px 10px var(--tint-soft);
+  user-select: none;
+}
+html[data-ui="v2"] #v2Rail .v2-nav-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+html[data-ui="v2"] #v2Rail .v2-sep {
+  width: 28px;
+  height: 1px;
+  background: var(--separator);
+  margin: 4px 0;
+  flex: none;
+}
+html[data-ui="v2"] #v2Rail .v2-spacer { flex: 1; min-height: 8px; }
+html[data-ui="v2"] .v2-rail-btn {
+  position: relative;
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  box-shadow: none;
+  color: var(--label-2);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.1;
+  cursor: pointer;
+  transition: background-color .16s, color .16s, transform .12s;
+}
+html[data-ui="v2"] .v2-rail-btn .ic {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.75;
+}
+html[data-ui="v2"] .v2-rail-btn:hover {
+  background: var(--fill);
+  color: var(--label);
+}
+html[data-ui="v2"] .v2-rail-btn:active { transform: scale(0.95); }
+html[data-ui="v2"] .v2-rail-btn.active {
+  background: var(--tint-soft);
+  color: var(--tint-text);
+  font-weight: 600;
+}
+html[data-ui="v2"] .v2-rail-btn.active::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 11px;
+  bottom: 11px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--tint);
+}
+html[data-ui="v2"] .v2-rail-btn.active {
+  box-shadow: inset 0 0 0 1px var(--tint-soft);
+}
+html[data-ui="v2"] .v2-rail-btn.mini {
+  min-height: 36px;
+  padding: 4px 2px;
+}
+
+/* --- 頂部列 header --- */
+html[data-ui="v2"] header {
+  grid-area: top;
+  height: var(--top-h);
+  padding: 0 16px;
+  gap: 8px;
+  background: transparent;
+  border-bottom: 1px solid var(--separator);
+  z-index: 30;
+}
+html[data-ui="v2"] header #url {
+  flex: 1 1 260px;
+  max-width: 520px;
+  min-width: 150px;
+  min-height: 34px;
+  border-radius: var(--r-pill);
+  padding-left: 34px;
+  padding-right: 14px;
+  background-color: var(--field-bg);
+  border: 1px solid var(--field-border);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+html[data-ui="v2"] header #url:focus {
+  border-color: var(--tint);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+html[data-ui="v2"] header #loadBtn {
+  min-height: 34px;
+  border-radius: var(--r-pill);
+  padding: 4px 14px;
+}
+html[data-ui="v2"] header #library {
+  margin-left: auto;
+  min-height: 34px;
+  max-width: 240px;
+  border-radius: var(--r-md);
+}
+html[data-ui="v2"] header #saveBtn,
+html[data-ui="v2"] header #deleteBtn {
+  min-height: 34px;
+  border-radius: var(--r-md);
+}
+
+
+/* 搜尋結果 popover 對齊 */
+html[data-ui="v2"] #searchPop {
+  left: 16px;
+  top: calc(100% + 8px);
+  width: min(720px, calc(100vw - var(--rail-w) - 32px));
+  background: var(--bg-elevated);
+  -webkit-backdrop-filter: var(--backdrop-blur);
+  backdrop-filter: var(--backdrop-blur);
+  border: 1px solid var(--card-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+}
+
+/* --- 隱藏原本的 #tabs / #subtabs（改由左側導覽軌接管） --- */
+html[data-ui="v2"] #tabs { display: none; }
+html[data-ui="v2"] #subtabs { display: none; }
+
+/* --- 通用按鈕質感微調 --- */
+html[data-ui="v2"] button {
+  border-radius: var(--r-sm);
+  transition: background-color .15s, color .15s, box-shadow .15s, border-color .15s, transform .1s, opacity .15s;
+}
+html[data-ui="v2"] button:active:not(:disabled) { transform: scale(0.98); }
+html[data-ui="v2"] button.primary {
+  background: var(--tint-fill);
+  color: #fff;
+  border: 0;
+}
+html[data-ui="v2"] button.primary:hover {
+  background: var(--tint-fill-hover);
+  filter: none;
+}
+html[data-ui="v2"] button.on,
+html[data-ui="v2"] button.tog[aria-pressed="true"],
+html[data-ui="v2"] #v2SyncBtn[aria-expanded="true"] {
+  background: var(--tint-soft);
+  color: var(--tint-text);
+  box-shadow: inset 0 0 0 1px var(--tint);
+  font-weight: 600;
+}
+html[data-ui="v2"] button.danger:hover {
+  background: var(--red-soft);
+  color: var(--red-text);
+  box-shadow: inset 0 0 0 1px var(--red);
+}
+html[data-ui="v2"] .seg {
+  border-radius: var(--r-sm);
+  background: var(--btn-bg);
+  box-shadow: var(--btn-shadow);
+}
+html[data-ui="v2"] .seg > * + * { border-left: 1px solid var(--separator); }
+
+/* =====================================================================
+   3. 三種工作區模式：player / focus / wide
+   ===================================================================== */
+html[data-ui="v2"] main {
+  grid-area: main;
+  display: grid;
+  height: auto;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+/* --- 模式 A：播放室（view / find） --- */
+html[data-ui="v2"][data-v2-mode="player"] main {
+  grid-template-columns: minmax(0, 1.28fr) minmax(360px, 1fr);
+}
+html[data-ui="v2"][data-v2-mode="player"] #left {
+  display: flex;
+  flex-direction: column;
+  padding: 20px 8px 20px 24px;   /* 右邊另外有 12px 留給捲軸（style.css 的 scrollbar-gutter） */
+  gap: 12px;
+  overflow: auto;
+  min-width: 0;
+  background: transparent;
+}
+html[data-ui="v2"][data-v2-mode="player"] #right {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-content);
+  border-left: 1px solid var(--separator);
+}
+
+/* --- 模式 B：聽寫專注（dict） --- */
+html[data-ui="v2"][data-v2-mode="focus"] main {
+  grid-template-columns: 340px minmax(0, 1fr);
+}
+html[data-ui="v2"][data-v2-mode="focus"] #left {
+  display: flex;
+  flex-direction: column;
+  padding: 18px 2px 18px 18px;
+  gap: 10px;
+  overflow: auto;
+  background: transparent;
+  border-right: 1px solid var(--separator);
+}
+html[data-ui="v2"][data-v2-mode="focus"] #left #nowLine {
+  font-size: calc(18px * var(--sub, 1));
+  min-height: 2.8em;
+}
+html[data-ui="v2"][data-v2-mode="focus"] #controls2 .glbl .lb,
+html[data-ui="v2"][data-v2-mode="focus"] #controls2 .tog .lb,
+html[data-ui="v2"][data-v2-mode="focus"] #controls2 #v2SyncBtn .lb {
+  display: none;
+}
+html[data-ui="v2"][data-v2-mode="focus"] #controls2 {
+  gap: 6px;
+}
+html[data-ui="v2"][data-v2-mode="focus"] #controls2 .seg > button {
+  padding: 4px 7px;
+  font-size: 12px;
+}
+html[data-ui="v2"][data-v2-mode="focus"] #right {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-content);
+  border-left: 0;
+}
+
+/* --- 模式 C：全寬工作區（vocab / plist / stats / settings / edit / sync / aialign） --- */
+html[data-ui="v2"][data-v2-mode="wide"] main {
+  grid-template-columns: minmax(0, 1fr);
+}
+html[data-ui="v2"][data-v2-mode="wide"] #right {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  background: var(--bg-grouped);
+  border-left: 0;
+}
+/* 迷你播放器浮窗（左下角，不中斷播放與聽例句，全螢幕時還原） */
+html[data-ui="v2"][data-v2-mode="wide"] #left {
+  position: fixed;
+  left: calc(var(--rail-w) + 16px);
+  bottom: 16px;
+  width: 276px;
+  max-width: calc(100vw - var(--rail-w) - 32px);
+  padding: 0;
+  gap: 0;
+  border-radius: var(--r-lg);
+  background: var(--bg-elevated);
+  -webkit-backdrop-filter: var(--backdrop-blur);
+  backdrop-filter: var(--backdrop-blur);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--shadow-pop);
+  z-index: 25;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  transition: opacity .2s, transform .25s cubic-bezier(0.32, 0.72, 0, 1);
+}
+html[data-ui="v2"][data-v2-mode="wide"] #left #v2MiniHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 10px;
+  border-bottom: 1px solid var(--separator);
+  font-size: 12px;
+  color: var(--label-2);
+  order: -1;
+}
+html[data-ui="v2"][data-v2-mode="wide"] #left #v2MiniHead b {
+  flex: 1;
+  font-weight: 600;
+  color: var(--label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-ui="v2"][data-v2-mode="wide"] #left #v2MiniHead button {
+  min-height: 22px;
+  width: 22px;
+  padding: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  box-shadow: none;
+  color: var(--label-2);
+  display: grid;
+  place-items: center;
+}
+html[data-ui="v2"][data-v2-mode="wide"] #left #v2MiniHead button:hover {
+  background: var(--fill);
+  color: var(--label);
+}
+html[data-ui="v2"][data-v2-mode="wide"] #left #playerWrap {
+  border-radius: 0;
+  box-shadow: none;
+}
+html[data-ui="v2"][data-v2-mode="wide"] #left #nowLine,
+html[data-ui="v2"][data-v2-mode="wide"] #left #controls,
+html[data-ui="v2"][data-v2-mode="wide"] #left #controls2,
+html[data-ui="v2"][data-v2-mode="wide"] #left #songInfo,
+html[data-ui="v2"][data-v2-mode="wide"] #left #lineAdjBar,
+html[data-ui="v2"][data-v2-mode="wide"] #left #syncBox,
+html[data-ui="v2"][data-v2-mode="wide"] #left #playerNotice {
+  display: none !important;
+}
+/* 迷你播放器縮起狀態（保留寬高 > 0 讓 YouTube iframe 持續運作） */
+html[data-ui="v2"][data-v2-mode="wide"][data-v2-mini="collapsed"] #left {
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  box-shadow: none;
+}
+html[data-ui="v2"][data-v2-mode="wide"][data-v2-mini="collapsed"] #v2MiniRestore {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  position: fixed;
+  left: calc(var(--rail-w) + 16px);
+  bottom: 16px;
+  z-index: 26;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: var(--r-pill);
+  background: var(--bg-elevated);
+  -webkit-backdrop-filter: var(--backdrop-blur);
+  backdrop-filter: var(--backdrop-blur);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--shadow-pop);
+  color: var(--label);
+  font-size: 13px;
+  font-weight: 600;
+}
+html[data-ui="v2"]:not([data-v2-mini="collapsed"]) #v2MiniRestore { display: none; }
+html[data-ui="v2"]:not([data-v2-mode="wide"]) #v2MiniHead,
+html[data-ui="v2"]:not([data-v2-mode="wide"]) #v2MiniRestore { display: none; }
+/* 寬版內容底部保留空間避免被迷你播放器遮擋 */
+html[data-ui="v2"][data-v2-mode="wide"]:not([data-v2-mini="collapsed"]) .panel.active,
+html[data-ui="v2"][data-v2-mode="wide"]:not([data-v2-mini="collapsed"]) .subpanel.active {
+  padding-bottom: 220px;
+}
+
+/* 全螢幕永遠滿版不受迷你窗影響 */
+html[data-ui="v2"] #playerWrap:fullscreen {
+  width: 100vw !important;
+  height: 100vh !important;
+  aspect-ratio: auto !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+html[data-ui="v2"]:has(#playerWrap:fullscreen) #left {
+  position: static;
+  width: auto;
+  height: auto;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* =====================================================================
+   4. 播放舞台、懸浮全螢幕鍵、單列播放膠囊 & 可收合對時抽屜
+   ===================================================================== */
+html[data-ui="v2"] #playerWrap {
+  border-radius: var(--r-xl);
+  background: var(--stage);
+  box-shadow: var(--stage-shadow);
+  flex: none;
+}
+html[data-ui="v2"] body.sub-below #playerWrap {
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+}
+html[data-ui="v2"] body.sub-below #nowLine {
+  background: var(--stage);
+  margin-top: -12px;
+  padding: 0.38em 0.95em 0.52em;
+  border-radius: 0 0 var(--r-xl) var(--r-xl);
+  box-shadow: var(--stage-shadow);
+}
+html[data-ui="v2"] body.sub-below #nowLine {
+  background: #101222 linear-gradient(180deg, #090a12 0%, #101222 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+html[data-ui="v2"] #playerHint {
+  background: radial-gradient(circle at 50% 42%, rgba(90, 82, 220, 0.16), transparent 64%);
+  gap: 8px;
+}
+
+/* 舞台右上角浮動全螢幕鈕（由 ui-v2.js 掛進 #playerWrap） */
+html[data-ui="v2"] #v2FsBtn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 8;
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: rgba(15, 16, 22, 0.62);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  color: #f5f5f7;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: none;
+  opacity: 0;
+  transition: opacity .18s, background-color .15s, transform .12s;
+}
+html[data-ui="v2"] #playerWrap:hover #v2FsBtn,
+html[data-ui="v2"] #playerWrap:focus-within #v2FsBtn,
+html[data-ui="v2"] #playerWrap:fullscreen #v2FsBtn {
+  opacity: 1;
+}
+html[data-ui="v2"] #v2FsBtn:hover {
+  background: rgba(15, 16, 22, 0.85);
+}
+html[data-ui="v2"] #controls #fsBtn {
+  display: none;
+}
+
+/* --- 播放控制膠囊列 (#controls2) --- */
+html[data-ui="v2"] #controls2 {
+  order: 2;
+  margin-top: 2px;
+  padding: 8px 12px;
+  gap: 8px 10px;
+  border-radius: var(--r-lg);
+  background: var(--bg-cell);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  align-items: center;
+}
+html[data-ui="v2"] #controls2 .glbl {
+  font-size: 12px;
+  color: var(--label-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+html[data-ui="v2"] #controls2 #autoPause {
+  margin-left: 0;
+}
+html[data-ui="v2"] #v2SyncBtn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 11px;
+  font-size: 12.5px;
+}
+html[data-ui="v2"] #v2SyncBtn .ic { width: 14px; height: 14px; }
+html[data-ui="v2"] #controls2 #ctlState {
+  order: 1;   /* 從劇院換過來時，元件的先後會不一樣 */
+  padding-top: 4px;
+  border-top: 1px solid var(--separator);
+  margin-top: 2px;
+}
+
+/* --- 對時工具抽屜 (#controls)：預設收合 --- */
+html[data-ui="v2"] #controls {
+  order: 3;
+  padding: 10px 12px;
+  border-radius: var(--r-lg);
+  background: var(--bg-cell);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  gap: 8px 10px;
+}
+html[data-ui="v2"]:not([data-v2-sync="open"]) #controls {
+  display: none;
+}
+html[data-ui="v2"][data-v2-sync="open"] #controls {
+  animation: v2SlideIn .18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html[data-ui="v2"] #lineAdjBar,
+html[data-ui="v2"] #syncBox {
+  order: 4;
+  border: 1px solid var(--tint-soft);
+  border-radius: var(--r-lg);
+}
+html[data-ui="v2"] #playerNotice {
+  order: 5;
+  border-radius: var(--r-md);
+}
+
+/* --- 歌曲資訊橫向卡片 (#songInfo) --- */
+html[data-ui="v2"] #songInfo {
+  order: 6;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 14px;
+  padding: 12px 16px;
+  border-radius: var(--r-lg);
+  background: var(--bg-cell);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  font-size: 13px;
+}
+html[data-ui="v2"] #songInfo dt {
+  color: var(--label-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+html[data-ui="v2"] #songInfo dd {
+  color: var(--label);
+}
+
+/* =====================================================================
+   5. 右側同步歌詞區（#view）與找歌詞（#find）
+   ===================================================================== */
+html[data-ui="v2"] #view.panel {
+  padding: 0;
+  overflow: hidden;
+  position: relative;
+}
+html[data-ui="v2"] #v2ViewHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 22px 10px;
+  border-bottom: 1px solid var(--separator);
+  flex: none;
+  background: var(--bg-content);
+}
+html[data-ui="v2"] #v2ViewHead .v2-vh-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--label);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+html[data-ui="v2"] #v2ViewHead .v2-vh-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+html[data-ui="v2"] #v2ViewHead button {
+  min-height: 26px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+html[data-ui="v2"] #view #trSrcView {
+  padding: 8px 22px 0;
+  margin: 0;
+  flex: none;
+}
+html[data-ui="v2"] #view #songLevel {
+  padding: 8px 22px 4px;
+  margin: 0;
+  flex: none;
+}
+/* 歌詞主捲動區：上下柔和遮罩 */
+html[data-ui="v2"] #lyrics {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 20px 42vh;
+  scroll-behavior: smooth;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 22px, #000 calc(100% - 48px), transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 22px, #000 calc(100% - 48px), transparent 100%);
+}
+html[data-ui="v2"] #lyrics:empty {
+  display: none;
+}
+html[data-ui="v2"] #lyrics li {
+  padding: 10px 14px;
+  margin-bottom: 3px;
+  border-radius: var(--r-md);
+  font-size: calc(var(--lyric-size, 20px) * var(--list, 1));
+  line-height: 1.55;
+  color: var(--label-2);
+  transition: color .2s, background-color .2s, box-shadow .2s;
+}
+html[data-ui="v2"] #lyrics li:hover {
+  background: var(--fill-2);
+  color: var(--label);
+}
+html[data-ui="v2"] #lyrics li.current {
+  color: var(--label);
+  background: var(--tint-soft);
+  box-shadow: inset 3px 0 0 var(--tint);
+}
+html[data-ui="v2"] #lyrics li.current {
+  box-shadow: inset 3px 0 0 var(--tint), 0 4px 18px var(--tint-soft);
+}
+html[data-ui="v2"] #lyrics li .t {
+  font-size: 11.5px;
+  opacity: 0.72;
+}
+html[data-ui="v2"] #emptyMsg {
+  flex: 1;
+  display: flex;
+  padding: 36px 24px 12vh;
+}
+html[data-ui="v2"] #backToNow {
+  position: absolute;
+  bottom: 18px;
+  right: 22px;
+  left: auto;
+  margin: 0;
+  z-index: 6;
+  background: var(--bg-elevated);
+  -webkit-backdrop-filter: var(--backdrop-blur);
+  backdrop-filter: var(--backdrop-blur);
+  border: 1px solid var(--card-border);
+  border-radius: var(--r-pill);
+}
+
+/* 找歌詞 (#find) */
+html[data-ui="v2"] #find.panel {
+  padding: 20px 22px 48px;
+  gap: 4px;
+}
+html[data-ui="v2"] #fResults,
+html[data-ui="v2"] #trResults {
+  border-radius: var(--r-lg);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  background: var(--bg-cell);
+}
+html[data-ui="v2"] #fResults li,
+html[data-ui="v2"] #trResults li {
+  padding: 12px 16px;
+}
+
+/* =====================================================================
+   6. 學習模組寬版設計：聽寫 / 單字本 / 歌單 / 紀錄
+   ===================================================================== */
+html[data-ui="v2"] #study.panel {
+  padding: 0;
+  background: var(--bg-grouped);
+  overflow: hidden;
+}
+html[data-ui="v2"] .subpanel.active {
+  overflow-y: auto;
+  height: 100%;
+  animation: v2FadeUp .2s ease-out;
+}
+html[data-ui="v2"] .panel.active {
+  animation: v2FadeUp .2s ease-out;
+}
+
+/* --- 聽寫 (#dict)：專注寬版 --- */
+html[data-ui="v2"] #dict.subpanel {
+  padding: 28px clamp(20px, 4vw, 56px) 56px;
+  background: var(--bg-content);
+}
+html[data-ui="v2"] #dict > * {
+  max-width: 920px;
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+html[data-ui="v2"] #dict .dhead {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--separator);
+  margin-bottom: 12px;
+}
+html[data-ui="v2"] #dict .dopts {
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--bg-grouped);
+  border: 1px solid var(--card-border);
+  margin-bottom: 14px;
+  gap: 12px 18px;
+}
+html[data-ui="v2"] #dict .slots,
+html[data-ui="v2"] #dict .pool {
+  padding: 18px 20px;
+  border-radius: var(--r-lg);
+  min-height: 76px;
+  gap: 10px;
+}
+html[data-ui="v2"] #dict .slots {
+  background: var(--bg-grouped);
+  border: 1px solid var(--card-border);
+  box-shadow: none;
+}
+html[data-ui="v2"] #dict .pool {
+  background: var(--bg-cell);
+  border: 1px dashed var(--field-border);
+  box-shadow: none;
+}
+html[data-ui="v2"] #dict .slot,
+html[data-ui="v2"] #dict .block {
+  font-size: 24px;
+  padding: 8px 14px;
+  min-height: 48px;
+  border-radius: var(--r-md);
+}
+html[data-ui="v2"] #dict .choices .choice {
+  min-height: 60px;
+  font-size: 22px;
+  padding: 10px 16px;
+  border-radius: var(--r-md);
+}
+
+/* --- 單字本 (#vocab)：全寬閃卡 + 雙欄卡片清單 --- */
+html[data-ui="v2"] #vocab.subpanel {
+  padding: 26px clamp(20px, 4vw, 48px) 60px;
+}
+html[data-ui="v2"] #vocab > * {
+  max-width: 1080px;
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+html[data-ui="v2"] #vocab .vhead {
+  background: var(--bg-cell);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  padding: 12px 16px;
+  border-radius: var(--r-lg);
+  margin: 0 0 12px;
+}
+html[data-ui="v2"] #vocab .vhead #vFilter {
+  width: 240px;
+  border-radius: var(--r-pill);
+}
+html[data-ui="v2"] #vCard {
+  max-width: 680px;
+  padding: 36px 28px 28px;
+  margin: 14px auto 24px;
+  border-radius: var(--r-xl);
+  background: var(--bg-cell);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--shadow-pop);
+}
+html[data-ui="v2"] #vCard .vword {
+  font-size: clamp(40px, 5vw, 56px);
+  letter-spacing: 0.02em;
+}
+html[data-ui="v2"] #vGrade button {
+  min-width: 112px;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+}
+html[data-ui="v2"] #vList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 12px;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  overflow: visible;
+  padding: 0;
+}
+html[data-ui="v2"] #vList li {
+  background: var(--bg-cell);
+  border: 1px solid var(--card-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--card-shadow);
+  padding: 14px 16px;
+  border-top: 1px solid var(--card-border);
+}
+html[data-ui="v2"] #vList li + li {
+  border-top: 1px solid var(--card-border);
+}
+html[data-ui="v2"] #vList li:hover {
+  background: var(--bg-cell);
+  border-color: var(--tint);
+  transform: translateY(-1px);
+}
+html[data-ui="v2"] #vList li.editing {
+  grid-column: 1 / -1;
+}
+
+/* --- 歌單 (#plist)：全寬卡片化清單 --- */
+html[data-ui="v2"] #plist.subpanel {
+  padding: 26px clamp(20px, 4vw, 48px) 60px;
+}
+html[data-ui="v2"] #plist > * {
+  max-width: 1040px;
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+html[data-ui="v2"] #plList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  overflow: visible;
+}
+html[data-ui="v2"] #plList li {
+  background: var(--bg-cell);
+  border: 1px solid var(--card-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--card-shadow);
+  padding: 14px 16px 16px;
+  transition: border-color .15s, transform .15s;
+}
+html[data-ui="v2"] #plList li + li { border-top: 1px solid var(--card-border); }
+html[data-ui="v2"] #plList li:hover { border-color: var(--tint); }
+html[data-ui="v2"] #plList li.playing {
+  background: var(--tint-soft);
+  border-color: var(--tint);
+}
+
+/* --- 學習紀錄 (#stats)：全寬儀表板 --- */
+html[data-ui="v2"] #stats.subpanel {
+  padding: 26px clamp(20px, 4vw, 48px) 60px;
+}
+html[data-ui="v2"] #stats > * {
+  max-width: 1080px;
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+html[data-ui="v2"] #stats .scards {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+html[data-ui="v2"] #stats .scard {
+  padding: 16px 18px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+}
+html[data-ui="v2"] #stats .scard b {
+  font-size: 26px;
+  color: var(--tint-text);
+}
+html[data-ui="v2"] #sChart {
+  background: var(--bg-cell);
+  border: 1px solid var(--card-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--card-shadow);
+  padding: 18px 20px 14px;
+  height: 196px;
+  gap: 8px;
+}
+html[data-ui="v2"] .sbar i {
+  max-width: 34px;
+  border-radius: 6px 6px 2px 2px;
+  background: var(--tint-fill);
+  transition: opacity .15s, transform .15s;
+}
+html[data-ui="v2"] .sbar:hover i {
+  opacity: 0.85;
+  transform: translateY(-2px);
+}
+html[data-ui="v2"] #sSongs {
+  background: var(--bg-cell);
+  border: 1px solid var(--card-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+  display: table;
+}
+html[data-ui="v2"] #sSongs th,
+html[data-ui="v2"] #sSongs td {
+  padding: 10px 14px;
+}
+html[data-ui="v2"] #sSongs th {
+  background: var(--fill-2);
+}
+html[data-ui="v2"] #sSongs tbody tr:hover {
+  background: var(--fill-2);
+}
+
+/* =====================================================================
+   7. 設定頁：左分類導覽 + 右設定內容 + 新舊/ABC 預覽卡片
+   ===================================================================== */
+html[data-ui="v2"] #settings.panel.active {
+  display: grid;
+  grid-template-columns: 196px minmax(0, 760px);
+  justify-content: center;
+  align-content: start;
+  gap: 16px 28px;
+  padding: 26px clamp(18px, 3vw, 40px) 80px;
+  background: var(--bg-grouped);
+  overflow-y: auto;
+}
+html[data-ui="v2"] #v2SetNav {
+  grid-column: 1;
+  grid-row: 1 / span 12;
+  position: sticky;
+  top: 0;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px;
+  border-radius: var(--r-lg);
+  background: var(--bg-cell);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+}
+html[data-ui="v2"] #v2SetNav .v2-sn-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--label-2);
+  padding: 6px 10px 4px;
+  letter-spacing: 0.04em;
+}
+html[data-ui="v2"] #v2SetNav button {
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 34px;
+  padding: 6px 10px;
+  background: transparent;
+  box-shadow: none;
+  border-radius: var(--r-sm);
+  color: var(--label-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+html[data-ui="v2"] #v2SetNav button:hover {
+  background: var(--fill-2);
+  color: var(--label);
+}
+html[data-ui="v2"] #v2SetNav button.active {
+  background: var(--tint-soft);
+  color: var(--tint-text);
+  font-weight: 600;
+}
+html[data-ui="v2"] #settings > .card,
+html[data-ui="v2"] #settings > #appVer {
+  grid-column: 2;
+}
+html[data-ui="v2"] #settings .card {
+  background: var(--bg-cell);
+  border: 1px solid var(--card-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--card-shadow);
+  padding: 8px 20px 10px;
+}
+
+
+/* 編輯歌詞 / 打拍對時 / AI 對時 寬版置中 */
+html[data-ui="v2"] #edit.panel.active,
+html[data-ui="v2"] #sync.panel.active,
+html[data-ui="v2"] #aialign.panel.active {
+  padding: 26px clamp(20px, 4vw, 56px) 60px;
+  background: var(--bg-content);
+}
+html[data-ui="v2"] #edit > *,
+html[data-ui="v2"] #sync > *,
+html[data-ui="v2"] #aialign > * {
+  max-width: 920px;
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* =====================================================================
+   8. 浮層（字典 / 文法 / 改讀音 / Toast / 風格快選浮窗）
+   ===================================================================== */
+html[data-ui="v2"] #dictPop,
+html[data-ui="v2"] #gramPop,
+html[data-ui="v2"] #furiEdit,
+html[data-ui="v2"] #toast,
+html[data-ui="v2"] .askBox {
+  background: var(--bg-elevated);
+  -webkit-backdrop-filter: var(--backdrop-blur);
+  backdrop-filter: var(--backdrop-blur);
+  border: 1px solid var(--card-border);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-pop);
+}
+
+/* =====================================================================
+   9. 動畫（遵守 prefers-reduced-motion）
+   ===================================================================== */
+@keyframes v2FadeUp {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes v2SlideIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  html[data-ui="v2"] #dictPop,
+  html[data-ui="v2"] #gramPop,
+  html[data-ui="v2"] #furiEdit,
+  html[data-ui="v2"] #searchPop,
+  html[data-ui="v2"] #toast,
+  html[data-ui="v2"] .askBox,
+  html[data-ui="v2"] #backToNow,
+  html[data-ui="v2"][data-v2-mode="wide"] #left,
+  html[data-ui="v2"] #v2MiniRestore {
+    background: var(--bg-elevated-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* =====================================================================
+   10. 響應式斷點（900×600 ～ 1920×1080）
+   ===================================================================== */
+@media (max-width: 1280px) {
+  html[data-ui="v2"] #controls2 .glbl .lb {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  html[data-ui="v2"] #controls2 .glbl { position: relative; }
+  html[data-ui="v2"] header #library { max-width: 170px; }
+}
+@media (max-width: 1120px) {
+  html[data-ui="v2"][data-v2-mode="player"] main {
+    grid-template-columns: minmax(0, 1.15fr) minmax(320px, 1fr);
+  }
+  html[data-ui="v2"][data-v2-mode="focus"] main {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+  html[data-ui="v2"] #settings.panel.active {
+    grid-template-columns: 1fr;
+  }
+  html[data-ui="v2"] #v2SetNav {
+    grid-column: 1;
+    grid-row: auto;
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  html[data-ui="v2"] #v2SetNav .v2-sn-title { display: none; }
+  html[data-ui="v2"] #settings > .card,
+  html[data-ui="v2"] #settings > #appVer {
+    grid-column: 1;
+  }
+}
+@media (max-width: 960px) {
+  html[data-ui="v2"] { --rail-w: 56px; }
+  html[data-ui="v2"] #v2Rail .v2-rail-btn span { font-size: 10px; }
+  html[data-ui="v2"] #controls2 .tog .lb,
+  html[data-ui="v2"] #controls2 #v2SyncBtn .lb {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  html[data-ui="v2"] header #url { min-width: 120px; }
+  html[data-ui="v2"] header #library { max-width: 130px; }
+  html[data-ui="v2"][data-v2-mode="wide"] #left { width: 224px; }
+  html[data-ui="v2"] #vList { grid-template-columns: 1fr; }
+  html[data-ui="v2"] #plList { grid-template-columns: 1fr; }
+}

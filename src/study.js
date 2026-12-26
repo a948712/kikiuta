@@ -4,7 +4,7 @@ import {
   confirmAsk, App, player, playerReady, videoId, lines, offset, syncing,
   dict, speed, singMode, mode, webview, pageState, lyricSig, tokenizer,
   tokenCache, info, ccZh, videoDuration, remapDictKeys, furiFixes,
-  setIcon, icoHtml,
+  setIcon, icoHtml, CN_NOTE,
 } from './app.js';
 // 學習功能：查字典、單字本（間隔重複）、段落重複與速度、跟唱模式、學習紀錄。
 // 這個檔案在 app.js 之後載入，直接使用 app.js 裡的變數和函式。
@@ -258,7 +258,7 @@ document.addEventListener('click', (e) => {
   const r = e.target.closest && e.target.closest('ruby[data-base]');
   if (r) lastRuby = r;
   const pop = $('#dictPop');
-  if (!pop.hidden && !e.target.closest('#dictPop') && !e.target.closest('#feLookup')) closeDict();
+  if (!pop.hidden && !App.dictDock && !e.target.closest('#dictPop') && !e.target.closest('#feLookup')) closeDict();
 }, true);
 $('#feLookup').onclick = async () => {
   const r = lastRuby; if (!r || !r.isConnected) return;
@@ -554,7 +554,7 @@ $('#dpAdd').onclick = () => {
   if ($('#vocab').classList.contains('active')) renderVocab();
 };
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !$('#dictPop').hidden) { closeDict(); e.stopPropagation(); }
+  if (e.key === 'Escape' && !$('#dictPop').hidden && !e.target.closest('#furiEdit')) { closeDict(); e.stopPropagation(); }   // 正在改讀音：先關改讀音的小視窗
 }, true);
 
 // ============ 單字本＋間隔重複 ============
@@ -1021,8 +1021,8 @@ export let downAt = null;
 document.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; }, true);
 document.addEventListener('click', async (e) => {
   if (e.button !== 0 || !e.target.closest) return;
-  if (e.target.closest('ruby[data-base]')) return;
-  const li = e.target.closest('#lyrics li.current');
+  if (!App.wordClick && e.target.closest('ruby[data-base]')) return;
+  const li = e.target.closest(App.wordClick ? '#lyrics li' : '#lyrics li.current');
   const el = li ? li.querySelector('.txt') : e.target.closest('#nowLine');
   if (!el || (li && !e.target.closest('.txt'))) return;
   if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 4) return;   // 是拖動字幕，不是點
@@ -1049,7 +1049,8 @@ export const transBusyNow = () => !!videoId && (transBusyVid === videoId || aiJo
 export function paintAiCancel() { $('#trAiCancel').hidden = !(videoId && aiJobs.has(videoId)); }
 export function abortAllAi() { for (const j of aiJobs.values()) j.ac.abort(); }
 export const transKey = () => 'zh:' + (videoId || '');
-export function transMap() { return videoId ? store.get(transKey(), {}) : {}; }
+// 以前存的翻譯可能是簡體：讀出來一律先轉成繁體（沒有簡體就是原本那份）
+export function transMap() { return videoId ? ZhTw.map(store.get(transKey(), {})) : {}; }
 
 export let transProg = '';
 export let transGen = 0;          // 每次換翻譯來源 +1：還在跑的 Google 翻譯發現代數變了就不要再寫入
@@ -1246,8 +1247,10 @@ export function showSrc() {
   $('#trClear').hidden = !s || !['web', 'paste'].includes(s.type);
   $('#trSrcView').textContent = transOn && s ? `中文翻譯來源：${s.label}${s.type === 'google' ? '' : cov}　（到「找歌詞」分頁可以換）` : '';
 }
-export function setTranslation(map, src) {
+// 所有來源的翻譯都從這裡套用：簡體先轉成繁體再存
+export function setTranslation(raw, from) {
   if (!videoId) return;
+  const map = ZhTw.map(raw), src = map === raw ? from : { ...from, label: from.label + CN_NOTE };
   transGen++;
   const job = aiJobs.get(videoId);
   if (job) job.other = true;   // AI 還在翻時選了別的翻譯：AI 翻好只存起來，不要蓋掉
@@ -1314,7 +1317,7 @@ export function renderCands() {
     const a = document.createElement('a'); a.href = '#'; a.textContent = '開網頁';
     a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); window.open(c.url); };
     const peek = document.createElement('div'); peek.className = 'peek';
-    peek.textContent = Object.entries(c.map).slice(0, 2).map(([j, z]) => `${j} → ${z}`).join('\n');
+    peek.textContent = Object.entries(ZhTw.map(c.map)).slice(0, 2).map(([j, z]) => `${j} → ${z}`).join('\n');
     li.append(b, meta, a, peek);
     li.title = li.classList.contains('applied') ? '再點一次取消套用' : '點一下套用這篇翻譯';
     li.onclick = () => {
@@ -1754,7 +1757,8 @@ showSrc();
 export async function postAI(path, body, signal) {
   try {
     const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App': 'lyrics-player' }, body: JSON.stringify(body), signal });
-    return await readJson(r);
+    const j = await readJson(r);
+    return /^\/ai\/(dict|grammar|explain)$/.test(path) ? ZhTw.answer(j) : j;   // 中文說明偶爾會夾簡體；歌名是日文，不能轉
   } catch (err) {
     if (signal && signal.aborted) return { error: '已取消', cancelled: true };
     return { error: '連不到程式本身：' + err.message };
@@ -1800,7 +1804,7 @@ export function aiCacheGet(storeKey, key, max) {
   // 讀的時候不要整份重寫到硬碟：先記在記憶體，下次 aiCachePut 寫入時再一起排到最後
   const r = aiRecent[storeKey] || (aiRecent[storeKey] = new Set());
   r.delete(key); r.add(key);
-  return v;
+  return storeKey === 'aiTitle2' ? v : ZhTw.answer(v);   // 以前存的說明也轉成繁體（歌名是日文，不能轉）
 }
 export function aiCachePut(storeKey, key, val, max) {
   const all = store.get(storeKey, {});

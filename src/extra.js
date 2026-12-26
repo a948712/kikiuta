@@ -1,7 +1,7 @@
 import {
   now, seek, repaintLyrics, showTab, openSaved, pickVideo, $, store, App,
   player, playerReady, videoId, lines, offset, mode, pageState, tokenizer,
-  info, remapDictKeys, dataBroken, LOOK_DEFAULT, libName, libIds, setIcon,
+  info, remapDictKeys, dataBroken, LOOK_DEFAULT, libName, libIds, setIcon, paintStamp,
 } from './app.js';
 import {
   closeDict, cardMatches, locateWord, flushStats, reloadStats, dictTotals, aiConfig, aiReady,
@@ -284,7 +284,7 @@ function applyTimes(times) {
   const items = $('#lyrics').children;
   lines.forEach((l, i) => {
     const t = items[i] && items[i].querySelector('.t');
-    if (t && l.time !== null) t.textContent = LRC.fmt(l.time).slice(1, -1);
+    if (t && l.time !== null) paintStamp(t, l.time);
   });
   $('#lrcText').value = LRC.stringify(lines);
   App.refreshCurrent();
@@ -396,6 +396,15 @@ function plImport(title, items) {
   toast(added ? `已把 ${added} 首加入歌單「${name}」。播放時會自動找歌詞。` : `「${name}」裡已經有這些歌了。`);
 }
 
+// 版面「劇院」的封面：影片縮圖（其他版面不顯示，圖片也不會下載）
+function songCover(id, onclick) {
+  const box = document.createElement('div'); box.className = 'plcover'; box.setAttribute('aria-hidden', 'true');
+  const img = document.createElement('img'); img.loading = 'lazy'; img.alt = ''; img.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+  img.onerror = () => img.remove();
+  box.append(img); box.onclick = onclick || null;
+  return box;
+}
+
 App.renderPlist = () => renderPlist();
 function renderPlist() {
   flushStats();
@@ -415,7 +424,7 @@ function renderPlist() {
     const s = lib[id], pg = progressOf(id), sc = songScore(id, dt);
     cnt[pg]++;
     const r = dt[id]; if (r) { ok += r.ok; all += r.ok + r.retry + r.shown; }
-    const li = document.createElement('li');
+    const li = document.createElement('li'); li.dataset.pg = pg;
     if (id === videoId) li.classList.add('playing');
     const m = !s && meta[id];
     if (!s && !m) li.classList.add('gone');
@@ -436,7 +445,7 @@ function renderPlist() {
     ].filter(Boolean).join('　');
     const bar = document.createElement('i'); bar.className = 'plbar';
     if (sc.n && sc.total) bar.style.setProperty('--p', Math.min(100, sc.n / sc.total * 100) + '%');
-    li.append(name, st);
+    li.append(songCover(id, name.onclick), name, st);
     if (real) {
       const tools = document.createElement('span'); tools.className = 'pltools';
       for (const [t, f, tip] of [['up', -1, '往上移'], ['down', 1, '往下移'], ['x', 0, '從這個歌單拿掉']]) {

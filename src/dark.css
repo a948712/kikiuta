@@ -58,3 +58,17 @@
 
 /* 單字熟悉度底色（深色背景要淡一點才不刺眼） */
 :root { --fam-u: rgba(255, 69, 58, 0.24); --fam-l: rgba(255, 214, 10, 0.165); }
+/* 字幕樣式「螢光筆」的顏色 */
+:root { --mark: #a83f52; }
+
+/* ---------- 版面「劇院」的深色（淺色在 layouts.css） ---------- */
+:root[data-layout="b"] {
+  --obi: #ff9d8a; --oink: #2a1a2e; --room: #1a0f1e;
+  --bg-window: #2a1a2e; --bg-content: #2a1a2e; --bg-grouped: #2a1a2e; --bg-cell: #2f1e34; --bg-elevated: rgba(64, 41, 74, 0.97); --bg-elevated-solid: #40294a;
+  --label: #fff4f2; --label-2: #dcc3cf; --label-3: #9a7d94; --separator: #6b4a68; --fill: #56395f; --fill-2: #3a2543;
+  --btn-bg: #40294a; --btn-hover: #4d3358; --btn-active: #5a3d66; --field-bg: #341f3a; --field-border: #7d5a79;
+  --tint: #ffb0a0; --tint-fill: #ff9d8a; --tint-fill-hover: #ffb0a0; --tint-text: #ffc2b5; --tint-soft: #5b3450; --focus: rgba(255, 176, 160, .6);
+  --green-text: #30d158; --orange-text: #ff9f0a; --red-text: #ffa39d; --n5: #30d158; --n4: #85c0ff; --n3: #dfabff; --n2: #ff9f0a; --n1: #ffa39d;
+  --sung: #b8adff; --sung-now: #fff; --sung-glow: 0 0 .35em rgba(160, 145, 255, .95), 0 0 .12em rgba(160, 145, 255, .9); --kline: #b8adff;
+}
+html[data-layout] body:not(.sub-overlay) #nowLine { --subColor: inherit; --zhColor: inherit; }

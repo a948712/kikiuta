@@ -212,6 +212,24 @@ export function setTheme(v, save = true) {
 setTheme(store.get('theme', 'system'), false);
 $('#theme').onchange = (e) => setTheme(e.target.value);
 
+// ---------- 版面（設定 → 外觀 → 版面：classic 原版／b 劇院／k 深夜卡拉 OK） ----------
+//  - 劇院：<html data-layout="b">，樣式在 layouts.css，主選單、播放列在 layout.js
+//  - 深夜卡拉 OK：<html data-ui="v2">，樣式在 redesign.css、redesign-dark.css，左邊選單在 ui-v2.js
+//  - 原版兩個屬性都沒有。手機網頁版固定用自己的版面
+export let layout = 'classic';
+export function setLayout(v, save = true) {
+  if (save) store.set('layout', v);
+  const root = document.documentElement;
+  if (!['b', 'k'].includes(v) || root.classList.contains('m')) v = 'classic';   // 刪掉的版面也回到原版
+  layout = v;
+  if (v === 'b') root.dataset.layout = v; else delete root.dataset.layout;
+  if (v === 'k') root.dataset.ui = 'v2'; else delete root.dataset.ui;
+  $('#layout').value = v;
+  if (save) { setSubPos(store.get(subPosKey(), 'below'), false); applySubFx(); App.emit('layoutChange', v); }
+}
+setLayout(store.get('layout', 'classic'), false);
+$('#layout').onchange = (e) => setLayout(e.target.value);
+
 // 程式內的對話框（取代會卡住整個畫面的 alert／confirm）：
 // askDialog('訊息', ['確定', '取消']) → Promise<按了第幾個按鈕>（按 Esc 或點外面 = 最後一個）
 let askSeq = 0;
@@ -297,6 +315,8 @@ export const App = window.App = {
   setPlayStop: null,
   openGrammar: null,
   isPlaying: null,
+  wordClick: false,   // 版面「劇院」：每一行的字都可以點來查字典（點時間才跳到那一行）
+  dictDock: false,    // 字典固定在畫面上（不是浮出的小視窗）：點別的地方不用關掉
 };
 
 // 輸入法選字中按的鍵（Enter 選字、方向鍵、Esc 取消）不是快捷鍵，也不要當成送出：最早攔下來，所有輸入框一次處理
@@ -621,17 +641,19 @@ export function setRate(r) {
 }
 
 // ---------- 整理歌詞：拿掉附在日文後面的其他語言，中文存成這首的翻譯 ----------
+export const CN_NOTE = '（簡體已轉成繁體）';
 export const lyricSig = () => lines.length + ':' + lines.map(l => l.text || '').join('|').slice(0, 300);
 export function cleanLyrics(parsed, label) {
   const c = LyricClean.clean(parsed);
   setLines(c.lines);
-  const n = Object.keys(c.zh).length;
+  const zh = ZhTw.map(c.zh);   // 附的是簡體就轉成繁體
+  const n = Object.keys(zh).length;
   if (videoId && n) {
     const total = new Set(c.lines.map(l => (l.text || '').trim()).filter(Boolean)).size;
-    const src = { type: 'lrclib', label: `${label}附的中文翻譯`, hit: n, total, sig: lyricSig() };
-    store.set('zhlrc:' + videoId, { map: c.zh, src });
+    const src = { type: 'lrclib', label: `${label}附的中文翻譯${zh === c.zh ? '' : CN_NOTE}`, hit: n, total, sig: lyricSig() };
+    store.set('zhlrc:' + videoId, { map: zh, src });
     // 只附了少數幾行：不當成整首的翻譯，照平常的順序用 AI 或 Google 翻（study.js 的 autoTranslate）
-    if (LyricClean.enough(c.lines.map(l => l.text), c.zh)) { store.set('zh:' + videoId, c.zh); store.set('zhsrc:' + videoId, src); }
+    if (LyricClean.enough(c.lines.map(l => l.text), zh)) { store.set('zh:' + videoId, zh); store.set('zhsrc:' + videoId, src); }
   } else if (videoId) store.set('zhlrc:' + videoId, null);
   return { removed: c.removed, zh: n };
 }
@@ -644,6 +666,12 @@ export function renderEmpty() {
   $('#emptyTitle').textContent = videoId ? '這首歌還沒有歌詞' : '歌詞會顯示在這裡';
   $('#emptyText').textContent = videoId ? '搜尋歌詞，或貼上自己找到的。' : '載入歌曲後會自動找歌詞，跟著影片捲動。';
   $('#emptyActs').hidden = !videoId;
+}
+// 歌詞前面的時間。小數另外包起來：版面「劇院」平常不顯示（layouts.css）
+export function paintStamp(box, time) {
+  const s = LRC.fmt(time).slice(1, -1), cs = document.createElement('span');
+  cs.className = 'cs'; cs.textContent = s.slice(-3);
+  box.replaceChildren(s.slice(0, -3), cs);
 }
 export function setLines(newLines) {
   lines = newLines;
@@ -660,7 +688,7 @@ export function setLines(newLines) {
     if (l.text && !seenText.has(l.text)) { seenText.add(l.text); uniqTexts.push(l.text); }
     const li = document.createElement('li');
     if (l.time !== null) {
-      const t = document.createElement('span'); t.className = 't'; t.textContent = LRC.fmt(l.time).slice(1, -1);
+      const t = document.createElement('span'); t.className = 't'; paintStamp(t, l.time);
       li.appendChild(t);
     }
     const txt = document.createElement('span'); txt.className = 'txt';
@@ -740,7 +768,7 @@ export function tick() {
 }
 scheduleTick();
 
-// ---------- 演唱進度（測試功能，卡拉 OK 效果）：唱到哪個字，那個字就變色發亮 ----------
+// ---------- 演唱進度（測試功能，卡拉 OK 效果）：唱到哪個字就標示那個字（樣子看「字幕樣式」） ----------
 // 這行從自己的時間開始，到下一行的時間結束；中間空很久（間奏）時，用字數估計這行大概唱多久。
 // 這行裡每個字分到的時間依「拍數」分配：漢字看振假名有幾個假名、拗音小字（ゃゅょ）和標點不佔時間。
 export let progOn = store.get('progOn', true);
@@ -1025,7 +1053,7 @@ export function setFix(key, base, reading) {
 }
 
 export let editing = null;
-export function openFuriEdit(ruby) {
+export function openFuriEdit(ruby, at = ruby) {   // at：小視窗要放在哪個元件旁邊
   const box = $('#furiEdit');
   const base = ruby.dataset.base, orig = ruby.dataset.orig;
   editing = { base, orig };
@@ -1036,7 +1064,7 @@ export function openFuriEdit(ruby) {
   $('#feInput').value = song || all || orig;
   $('#feAll').checked = !song && !!all;
   box.hidden = false;
-  const r = ruby.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight;
+  const r = at.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight;
   box.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
   box.style.top = (r.bottom + 8 + h > innerHeight ? r.top - h - 8 : r.bottom + 8) + 'px';
   $('#feInput').focus(); $('#feInput').select();
@@ -1061,7 +1089,8 @@ export function saveFuriEdit(reading) {
 }
 document.addEventListener('click', (e) => {
   const ruby = e.target.closest && e.target.closest('ruby[data-base]');
-  if (ruby && (ruby.closest('#lyrics') || (ruby.closest('#nowLine') && !document.body.classList.contains('sub-overlay')))) {
+  // 版面「劇院」：點字是查字典（study.js），改讀音在字典裡（layout.js）
+  if (ruby && !App.wordClick && (ruby.closest('#lyrics') || (ruby.closest('#nowLine') && !document.body.classList.contains('sub-overlay')))) {
     e.stopPropagation(); e.preventDefault();
     return openFuriEdit(ruby);
   }
@@ -1088,6 +1117,7 @@ export function repaintLyrics() {
     const t = items[i].querySelector('.txt'); if (t) paintText(t, lines[i].text || '♪');
   }
   currentIdx = -2;
+  App.emit('repaint');
   scheduleTick();
 }
 
@@ -1179,14 +1209,25 @@ export function setOffset(v) {
 document.querySelectorAll('[data-off]').forEach(b => b.onclick = (e) => { setOffset(offset + parseFloat(b.dataset.off)); markDirty(); if (e.detail) b.blur(); });   // 用滑鼠按的：焦點不要留著，不然接著按空白鍵會再調一次
 
 // ---------- 外觀自訂 ----------
-export const LOOK_DEFAULT = { sub: 1, list: 1, rt: 1, color: '#ffffff', bg: 0.6, zh: 1, zhList: 1, zhColor: '#dfe3ea', zhWhere: 'both' };
+export const LOOK_DEFAULT = { sub: 1, list: 1, rt: 1, color: '#ffffff', bg: 0.6, zh: 1, zhList: 1, zhColor: '#dfe3ea', zhWhere: 'both', fx: 'auto' };
 export let look = { ...LOOK_DEFAULT, ...(store.get('big', false) ? { sub: 1.4, list: 1.25 } : {}), ...store.get('look', {}) };
 export const LOOK_INPUTS = { sub: '#cSub', list: '#cList', rt: '#cRt', bg: '#cBg', zh: '#cZh', zhList: '#cZhList' };
+// 字幕樣式（唱到的字怎麼標示）：mark 螢光筆、color 文字變色。選了就不管版面、字幕位置都用同一種；
+// auto（跟著版面）：劇院是螢光筆，其他是文字變色。樣式在 style.css 的 [data-subfx]
+export function applySubFx() {
+  const v = ['mark', 'color'].includes(look.fx) ? look.fx : 'auto';
+  $('#subFx').value = v;
+  document.body.dataset.subfx = v === 'auto' ? (layout === 'b' ? 'mark' : 'color') : v;
+}
 export function applyLook(save = true) {
   const st = document.body.style;
   st.setProperty('--sub', look.sub); st.setProperty('--list', look.list); st.setProperty('--rt', look.rt);
-  st.setProperty('--subColor', look.color); st.setProperty('--subBg', look.bg);
-  st.setProperty('--zh', look.zh); st.setProperty('--zhList', look.zhList); st.setProperty('--zhColor', look.zhColor);
+  st.setProperty('--subBg', look.bg); st.setProperty('--zh', look.zh); st.setProperty('--zhList', look.zhList);
+  // 顏色沒改過就不寫：用字幕樣式自己的顏色
+  for (const [k, name] of [['color', '--subColor'], ['zhColor', '--zhColor']]) {
+    if (String(look[k]).toLowerCase() === LOOK_DEFAULT[k]) st.removeProperty(name); else st.setProperty(name, look[k]);
+  }
+  applySubFx();
   document.body.classList.toggle('zh-no-sub', look.zhWhere === 'list');
   document.body.classList.toggle('zh-no-list', look.zhWhere === 'sub');
   $('#cZhColor').value = look.zhColor; $('#zhWhere').value = look.zhWhere;
@@ -1196,6 +1237,7 @@ export function applyLook(save = true) {
   }
   $('#cColor').value = look.color;
   if (!save) return;
+  if (layout !== 'b') keepNowHeight();
   // 拉滑桿時每一下都會呼叫：延後一點再存，不要每次都寫檔
   clearTimeout(applyLook.t); applyLook.t = setTimeout(() => store.set('look', look), 400);
 }
@@ -1203,14 +1245,16 @@ for (const [k, sel] of Object.entries(LOOK_INPUTS)) $(sel).oninput = (e) => { lo
 $('#cColor').oninput = (e) => { look.color = e.target.value; applyLook(); };
 $('#cZhColor').oninput = (e) => { look.zhColor = e.target.value; applyLook(); };
 $('#zhWhere').onchange = (e) => { look.zhWhere = e.target.value; applyLook(); };
+$('#subFx').onchange = (e) => { look.fx = e.target.value; applyLook(); };
 $('#resetLook').onclick = () => { look = { ...LOOK_DEFAULT }; applyLook(); setSubXY(null); };
 applyLook(false);   // 開程式時只套用、不存：沒改過就不要留下「自己選的」紀錄，從備份檔還原才會用備份裡的
 
 // ---------- 字幕位置 ----------
+const subPosKey = () => (layout === 'b' ? 'subPosB' : 'subPos');   // 劇院另外記自己的
 export let subPos = 'below';
 export function setSubPos(v, save = true) {
   if (!['below', 'overlay', 'list'].includes(v)) v = 'below';
-  subPos = v; $('#subPos').value = v; if (save) store.set('subPos', v);
+  subPos = v; $('#subPos').value = v; if (save) store.set(subPosKey(), v);
   layoutSub();
 }
 export function layoutSub() {
@@ -1221,9 +1265,41 @@ export function layoutSub() {
   else $('#left').insertBefore(nl, $('#controls'));
   document.body.classList.remove('sub-below', 'sub-overlay', 'sub-list');
   document.body.classList.add('sub-' + v);
+  if (layout !== 'b' || v !== 'below') keepNowHeight();
 }
 $('#subPos').onchange = (e) => setSubPos(e.target.value);
-setSubPos(store.get('subPos', 'below'), false);
+// 字幕在影片下方：每行歌詞高矮不同（折行、有沒有中文和羅馬拼音、間奏沒有字），下面的按鈕會跟著上下跳。
+// 所以先量這首最長的一行要多高，整首都用這個高度（真的不夠才再變高）；換歌、改字級、改視窗大小才重算。
+// 劇院的播放頁另外算（layout.js 的 fitNow）
+let nowKeep = 0, nowKeepFor = '';
+const longText = (list) => list.reduce((a, x) => (String(x || '').length > a.length ? String(x) : a), '');
+function tallestNow(nl) {
+  const ja = longText(lines.map(l => l.text));
+  if (!ja || lines[0].time === null || dictActive()) return 0;
+  const c = nl.cloneNode(false);
+  c.style.cssText = `position:absolute;visibility:hidden;width:${nl.offsetWidth}px`;
+  paintText(c, ja);
+  const zh = document.body.classList.contains('trans-on') && longText([...document.querySelectorAll('#lyrics .zh')].map(x => x.textContent));
+  if (zh) { const z = document.createElement('div'); z.className = 'zhline'; z.textContent = zh; c.appendChild(z); }
+  nl.after(c); const h = c.offsetHeight; c.remove();
+  return h;
+}
+export function keepNowHeight() {
+  const nl = $('#nowLine'), body = document.body;
+  if (document.documentElement.classList.contains('m')) return;   // 手機網頁版自己排
+  nl.style.minHeight = '';
+  if (!body.classList.contains('sub-below') || !nl.offsetWidth) return;
+  const ja = longText(lines.map(l => l.text)), has = (c) => body.classList.contains(c);
+  const k = [videoId, layout, ja, tokenCache.has(ja), nl.offsetWidth, getComputedStyle(nl).fontSize, look.rt, look.zh, body.dataset.subfx, has('furi'), has('trans-on') && !!$('#lyrics .zh'), has('zh-no-sub'), $('#roOn').checked, $('#roWhere').value].join('|');
+  if (k !== nowKeepFor) { nowKeepFor = k; nowKeep = tallestNow(nl); }
+  nowKeep = Math.max(nowKeep, nl.offsetHeight);
+  nl.style.minHeight = nowKeep + 'px';
+}
+const keepNow = () => { if (layout !== 'b') keepNowHeight(); };
+new MutationObserver(keepNow).observe($('#nowLine'), { childList: true });
+window.addEventListener('resize', keepNow);
+App.on('tabChange', () => requestAnimationFrame(keepNow));   // 深夜卡拉 OK 換頁時左欄的寬度會變
+setSubPos(store.get(subPosKey(), 'below'), false);
 
 // ---------- 拖動字幕 ----------
 export function setSubXY(xy, save = true) {
@@ -1359,6 +1435,7 @@ export async function pickVideo(id, opts) {
     if (store.peek('library', {})[id]) await saveIfDirty();
     if (seq !== pickSeq) return;
   }
+  App.emit('pickVideo', !!(opts && opts.searched));   // layout.js：從搜尋選的歌，換到播放頁
   if (store.peek('library', {})[id]) return openSaved(id);
   const pasted = !videoId && hasLyrics();   // 還沒載入影片就先貼好的歌詞：算是這首還沒儲存的歌詞
   $('#library').value = '';
@@ -1395,7 +1472,7 @@ $('#loadBtn').onclick = () => {
   if (res) {
     closeSearch();
     $('#url').blur();   // 接著按空白鍵是播放，不是在網址後面打一個空格
-    pickVideo(res.id, { fromBareId: res.bare });
+    pickVideo(res.id, { fromBareId: res.bare, searched: true });
     // 從專輯／播放清單裡點開的歌（網址帶 list=）：順便列出整個清單，可以一首一首點或整個加入歌單
     // （不自動打開，免得蓋住影片；點一下搜尋框就會出現）
     if (link && LRC.listOk(link.list)) showPlaylist(link, res.id, text, true);
@@ -1460,6 +1537,7 @@ export async function searchYT(q) {
   $('#sStatus').textContent = sResults.length
     ? `「${q}」的搜尋結果：點一部就播放${document.documentElement.classList.contains('m') ? '' : '（↑↓ 選擇、Enter 播放、Esc 關閉）'}`
     : `沒有找到影片${r.why || r.error ? '：' + (r.why || r.error) : ''}。也可以直接貼 YouTube 網址。`;
+  if (document.activeElement === $('#loadBtn') && !document.documentElement.classList.contains('m')) $('#url').focus();   // 用按鈕搜尋的：↑↓、Enter、Esc 也要能用
   renderSearch();
 }
 export function renderSearch() {
@@ -1492,7 +1570,7 @@ export function pickResult(i) {
   const v = sResults[i]; if (!v) return;
   closeSearch();
   $('#url').blur();
-  pickVideo(v.id);
+  pickVideo(v.id, { searched: true });
 }
 export function closeSearch() { $('#searchPop').hidden = true; }
 $('#url').onkeydown = (e) => {
@@ -1746,7 +1824,7 @@ export async function ccZh(id) {
   if (!zh) return null;
   const r = CCAlign.zhFromCues(lines, zh.cues, offset);
   if (!r) return null;
-  return { map: r.map, src: { type: 'ytcc', label: `影片的中文字幕「${zh.name || zh.lang}」（上傳者附的）`, hit: r.hit, total: r.total, sig: lyricSig() } };
+  return { map: r.map, src: { type: 'ytcc', label: `影片的中文字幕「${ZhTw.text(zh.name || zh.lang)}」（上傳者附的）`, hit: r.hit, total: r.total, sig: lyricSig() } };
 }
 
 // 這部影片的字幕做成的候選（放在清單最前面）

@@ -188,7 +188,7 @@ header {
   background: var(--bg-window); border-bottom: 0.5px solid var(--separator);
   position: relative; z-index: 20;
 }
-header #url {
+header #url, #kkNav #url {
   flex: 1; min-width: 200px; min-height: 32px; border-radius: var(--r-md); padding-left: 32px;
   background: var(--field-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Ccircle cx='6' cy='6' r='4.6' fill='none' stroke='%238e8e93' stroke-width='1.6'/%3E%3Cpath d='M9.5 9.5 13 13' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat 11px center;
 }
@@ -197,7 +197,9 @@ header button, header select { min-height: 32px; }
 main { display: flex; height: calc(100% - 52px); }
 
 /* ---------- 左邊：影片舞台與控制 ---------- */
-#left { flex: 1.3; display: flex; flex-direction: column; padding: 16px; gap: 12px; min-width: 0; overflow: auto; background: var(--bg-window); }
+/* 捲軸的位置（12px）一直留著：字幕一行變兩行時捲軸會出現、消失，影片的寬度才不會跟著變大變小。右邊留白少 12px，左右看起來一樣 */
+#left { flex: 1.3; display: flex; flex-direction: column; padding: 16px 4px 16px 16px; gap: 12px; min-width: 0; overflow: auto; background: var(--bg-window); }
+html:not(.m) #left { scrollbar-gutter: stable; }
 #left > * { order: 2; }
 #left > #playerWrap { order: 0; }
 #left > #nowLine { order: 1; }
@@ -215,14 +217,22 @@ main { display: flex; height: calc(100% - 52px); }
 #playerNotice { color: var(--label); background: var(--orange-soft); border-radius: var(--r-md); padding: 6px 12px; font-size: 13px; }
 #playerNotice[hidden] { display: none; }
 
-/* 舞台裡的字幕：永遠是深色底，所以在這裡換成深色用的顏色 */
-#nowLine {
-  --label: #f5f5f7; --label-2: rgba(235, 235, 245, 0.72); --rt-color: rgba(235, 235, 245, 0.72);
+/* 舞台裡的字幕：永遠是深色底，所以在這裡換成深色用的顏色（.fxdemo 是設定裡「字幕樣式」旁邊的示範） */
+#nowLine, .fxdemo {
+  --label: #f5f5f7; --label-2: rgba(235, 235, 245, 0.72); --rt-color: rgba(235, 235, 245, 0.72); --zh-auto: #dfe3ea;
   --orange-text: #ff9f0a; --tint-soft: rgba(138, 124, 255, 0.3);
   --n5: #30d158; --n4: #409cff; --n3: #bf5af2; --n2: #ff9f0a; --n1: #ff6961;
+  --sung: #b8adff; --sung-now: #fff; --sung-glow: 0 0 .35em rgba(160, 145, 255, .95), 0 0 .12em rgba(160, 145, 255, .9); --kline: #b8adff; --mark: #a83f52;
+}
+/* 樣式「螢光筆」：不管哪個版面，字體、粗細、顏色都一樣 */
+body[data-subfx="mark"] :is(#nowLine, .fxdemo) {
+  --label: #fff4f2; --label-2: #dcc3cf; --rt-color: #dcc3cf; --zh-auto: #dcc3cf; --sub-weight: 900;
+  --sub-font: "Zen Kaku Gothic New", "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", "Meiryo UI", sans-serif;
+}
+#nowLine {
   /* flex: none：左欄高度不夠時，字幕不能被壓扁（多行字幕會被切掉、疊到下面的按鈕），改成整欄捲動 */
-  flex: none; min-height: 3.2em; overflow-wrap: anywhere; font-family: var(--font-ja); font-size: calc(28px * var(--sub, 1));
-  text-align: center; font-weight: 600; line-height: 1.4; color: var(--label);
+  flex: none; min-height: 3.2em; overflow-wrap: anywhere; font-family: var(--sub-font); font-size: calc(28px * var(--sub, 1));
+  text-align: center; font-weight: var(--sub-weight, 600); line-height: 1.4; color: var(--subColor, var(--label));
 }
 body.sub-below #nowLine {
   background: var(--stage); margin-top: -12px; padding: .3em .8em .45em;
@@ -466,7 +476,7 @@ input[type=color]::-webkit-color-swatch { border: 0; border-radius: 4px; }
 body.sub-list #nowLine { display: none; }
 body.sub-overlay #nowLine {
   position: absolute; left: 4%; right: 4%; bottom: 13%; z-index: 5; min-height: 0; margin: 0 auto; width: fit-content; max-width: 92%;
-  padding: .2em .6em; border-radius: var(--r-md); background: rgba(0, 0, 0, var(--subBg, .6)); color: var(--subColor, #fff);
+  padding: .2em .6em; border-radius: var(--r-md); background: rgba(0, 0, 0, var(--subBg, .6));
   font-size: calc(clamp(16px, 3.4cqw, 44px) * var(--sub, 1)); text-shadow: 0 2px 4px #000;
   cursor: move; user-select: none; touch-action: none;
 }
@@ -588,7 +598,7 @@ body.sub-overlay #nowLine { cursor: move; }
 #lyrics li .zh { font-family: var(--font-ui); font-size: calc(.78em * var(--zhList, 1)); color: var(--label-2); font-weight: 400; line-height: 1.45; margin-top: 2px; }
 #lyrics li.current .zh { color: var(--label); }
 #lyrics li .zh.wait { font-style: italic; opacity: .7; }
-#nowLine .zhline { font-family: var(--font-ui); font-size: calc(.55em * var(--zh, 1)); color: var(--zhColor, inherit); font-weight: 400; line-height: 1.4; margin-top: .15em; }
+#nowLine .zhline { font-family: var(--font-ui); font-size: calc(.55em * var(--zh, 1)); color: var(--zhColor, var(--zh-auto)); font-weight: 400; line-height: 1.4; margin-top: .15em; }
 body.zh-no-sub #nowLine .zhline, body.zh-no-list #lyrics li .zh { display: none; }
 
 /* ---------- 單字本 ---------- */
@@ -743,6 +753,7 @@ body.jlpt-no-list #lyrics .jl, body.jlpt-no-sub #nowLine .jl { background-image:
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7.5 5.3v13.4a.6.6 0 0 0 .9.5l10.7-6.7a.6.6 0 0 0 0-1L8.4 4.8a.6.6 0 0 0-.9.5Z' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 #plList li.gone { opacity: .55; }
+.plcover { display: none; }   /* 只有版面「劇院」用（layouts.css） */
 .plname { flex: 1; min-width: 120px; cursor: pointer; font-weight: 600; font-family: var(--font-ja); }
 .plname:hover { color: var(--tint-text); }
 .plinfo { flex-basis: 100%; font-size: 12.5px; }
@@ -808,6 +819,7 @@ body.fam-no-sub #nowLine .fam-u, body.fam-no-sub #nowLine .fam-l { background-co
 
 .roline { display: block; font-family: var(--font-ui); font-size: .62em; font-weight: 400; color: var(--label-2); letter-spacing: .01em; line-height: 1.35; margin-top: 2px; }
 #nowLine .roline { color: rgba(255, 255, 255, 0.78); font-size: .5em; }
+body[data-subfx="mark"] #nowLine .roline { color: var(--label-2); }
 body.ro-no-sub #nowLine .roline, body.ro-no-list #lyrics .roline { display: none; }
 
 #songLevel { font-size: 12.5px; color: var(--label-2); margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
@@ -859,26 +871,41 @@ html.web #bkAuto { display: none; }
 /* 網頁版不能登入 YouTube，登入的說明也不用顯示 */
 html.web #ytHelp { display: none; }
 
-/* 演唱進度（測試功能，卡拉 OK 效果）：app.js paintProgress 依時間給字加 k-done（唱過）、k-now（正在唱，--kp 是這個字唱了多少） */
-body.prog-on #nowLine .k-done { color: #b8adff; transition: color .12s; }
-body.prog-on #nowLine .k-now { color: #fff; text-shadow: 0 0 .35em rgba(160, 145, 255, .95), 0 0 .12em rgba(160, 145, 255, .9); }
-body.prog-on #nowLine .k-done rt, body.prog-on #nowLine .k-now rt { color: #b8adff; }
-body.prog-on #lyrics li.current .k-done { color: var(--tint-text); transition: color .12s; }
-body.prog-on #lyrics li.current .k-done rt, body.prog-on #lyrics li.current .k-now rt { color: var(--tint-text); }
-body.prog-on #lyrics li.current .k-now { color: var(--tint-text); text-shadow: 0 0 .4em var(--tint-soft); }
-/* 正在唱的字底下的小線：畫在字自己的背景最下面（.jl 的等級底線在外層，不會被蓋掉）。
-   不能用 ::after：字後面多一個元素，Chrome 就不讓下一個漢字的振假名超出去，字距變寬、句尾被擠到下一行。
+/* 演唱進度（測試功能，卡拉 OK 效果）：app.js paintProgress 依時間給字加 k-done（唱過）、k-now（正在唱，--kp 是這個字唱了多少）。
+   怎麼標示由「字幕樣式」決定（app.js applySubFx 寫在 <body data-subfx>），跟版面、字幕位置無關：
+     color＝文字變色，顏色是 --sung…；mark＝螢光筆，顏色是 --mark。版面只能換這些變數，不要另外寫一套標示。
    padding-bottom 一直都在，行內元素的上下 padding 不影響排版 */
-body.prog-on :is(#nowLine, #lyrics li.current) :is(.kc, .kb) { padding-bottom: 5px; }
-body.prog-on :is(#nowLine, #lyrics li.current) :is(.kc.k-now, ruby.k-now > .kb) {
-  background: linear-gradient(var(--kline, #b8adff) 0 0) no-repeat left bottom / calc(var(--kp, 0) * 100%) 3px;
-}
-body.prog-on #lyrics li.current { --kline: var(--tint); }
-/* 只顯示讀音的假名（.kana）自己就帶等級底線，背景不能蓋；那個模式沒有振假名，用 ::after 不影響字距 */
-body.prog-on :is(#nowLine, #lyrics li.current) .kana.k-now { position: relative; }
-body.prog-on :is(#nowLine, #lyrics li.current) .kana.k-now::after {
-  content: ''; position: absolute; left: 0; bottom: -5px; height: 3px; width: calc(var(--kp, 0) * 100%);
-  border-radius: 2px; pointer-events: none; background: var(--kline, #b8adff);
+:root { --mark: #ffb3a3; --sub-font: "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo UI", "Meiryo", -apple-system, "Segoe UI", sans-serif; }
+#lyrics li.current { --sung: var(--tint-text); --sung-now: var(--tint-text); --sung-glow: 0 0 .4em var(--tint-soft); --kline: var(--tint); }
+body.prog-on :is(#nowLine, #lyrics li.current, .fxdemo) :is(.kc, .kb) { padding-bottom: 5px; }
+body.prog-on :is(#nowLine, #lyrics li.current) .kana:is(.k-done, .k-now) { position: relative; z-index: 0; }
+
+/* 樣式「文字變色」：唱過的字變色，正在唱的字發亮，底下有小線。
+   小線畫在字自己的背景最下面（.jl 的等級底線在外層，不會被蓋掉）。
+   不能用 ::after：字後面多一個元素，Chrome 就不讓下一個漢字的振假名超出去，字距變寬、句尾被擠到下一行 */
+body.prog-on[data-subfx="color"] :is(#nowLine, #lyrics li.current, .fxdemo) .k-done { color: var(--sung); transition: color .12s; }
+body.prog-on[data-subfx="color"] :is(#nowLine, #lyrics li.current, .fxdemo) .k-now { color: var(--sung-now); text-shadow: var(--sung-glow); }
+body.prog-on[data-subfx="color"] :is(#nowLine, #lyrics li.current, .fxdemo) :is(.k-done, .k-now) rt { color: var(--sung); }
+body.prog-on[data-subfx="color"] :is(#nowLine, #lyrics li.current, .fxdemo) :is(.kc.k-now, ruby.k-now > .kb) {
+  background: linear-gradient(var(--kline) 0 0) no-repeat left bottom / calc(var(--kp, 0) * 100%) 3px;
 }
 /* 自己改過的讀音維持橘色 */
-body.prog-on #nowLine ruby.furi-fixed rt, body.prog-on #lyrics li.current ruby.furi-fixed rt { color: var(--orange-text); }
+body.prog-on[data-subfx="color"] :is(#nowLine, #lyrics li.current) ruby.furi-fixed rt { color: var(--orange-text); }
+
+/* 樣式「螢光筆」：文字顏色不變，唱過的字下半部畫一條，像螢光筆畫過去 */
+body.prog-on[data-subfx="mark"] :is(#nowLine, #lyrics li.current, .fxdemo) :is(.kc.k-done, ruby.k-done > .kb, .kc.k-now, ruby.k-now > .kb) {
+  background: linear-gradient(var(--mark) 0 0) no-repeat left bottom 6px / 100% .5em;
+}
+body.prog-on[data-subfx="mark"] :is(#nowLine, #lyrics li.current, .fxdemo) :is(.kc.k-now, ruby.k-now > .kb) { background-size: calc(var(--kp, 0) * 100%) .5em; }
+/* 疊在影片上時字有黑影，畫了螢光筆的字影子淡一點，顏色才不會被弄髒 */
+body.prog-on.sub-overlay[data-subfx="mark"] #nowLine :is(.k-done, .k-now) { text-shadow: 0 0 3px rgba(0, 0, 0, .45); }
+body.prog-on.sub-overlay[data-subfx="mark"] #nowLine :is(.k-done, .k-now) rt { text-shadow: 0 2px 4px #000; }
+
+/* 只顯示讀音的假名（.kana）自己就帶等級底線，背景不能蓋；那個模式沒有振假名，用 ::after 不影響字距 */
+body.prog-on :is(#nowLine, #lyrics li.current) .kana:is(.k-done, .k-now)::after { content: ''; position: absolute; left: 0; width: 100%; pointer-events: none; }
+body.prog-on :is(#nowLine, #lyrics li.current) .kana.k-now::after { width: calc(var(--kp, 0) * 100%); }
+body.prog-on[data-subfx="color"] :is(#nowLine, #lyrics li.current) .kana.k-now::after { bottom: -5px; height: 3px; border-radius: 2px; background: var(--kline); }
+body.prog-on[data-subfx="mark"] :is(#nowLine, #lyrics li.current) .kana::after { bottom: 3px; height: .5em; z-index: -1; background: var(--mark); }
+
+/* 設定裡「字幕樣式」旁邊的示範 */
+.fxdemo { background: var(--stage); color: var(--subColor, var(--label)); font-family: var(--sub-font); font-weight: var(--sub-weight, 600); font-size: 22px; line-height: 1.9; padding: 4px 14px 4px; border-radius: var(--r-md); white-space: nowrap; }
