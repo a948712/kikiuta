@@ -92,7 +92,7 @@ function paintFamSet() {
 // 等級資料（jlpt.js）由 extra.js 需要時才載入：熟悉度依等級自動算、歌曲難度都要用
 function needJlpt() {
   if (window.JLPT || typeof App.ensureJlpt !== 'function') return;
-  App.ensureJlpt().then((ok) => { if (ok) { memo = null; refreshFam(); } });
+  App.ensureJlpt().then((ok) => { if (ok) { memo = null; refreshFam(); levelAgain(); } });
 }
 function refreshFam() { memo = null; repaintLyrics(); songLevelSoon(); }
 $('#famOn').onchange = (e) => { famOn = e.target.checked; store.set('famOn', famOn); paintFamSet(); needJlpt(); refreshFam(); };
@@ -245,7 +245,7 @@ App.songLevelText = (id) => {
   const r = store.peek('songLevel', {})[id];
   return r && r.total ? `${r.lv ? '難度 N' + r.lv : '難度 —'}・生字 ${r.unk}` : '';
 };
-let plBusy = false;
+let plBusy = false, plMore = false;   // plMore：算到一半又有人叫，算完再看一次
 const libWords = new Map();   // 影片 ID → { lrc, jl, words }：歌曲清單裡每首歌的詞，熟悉度變了只要重新對一次
 // 簡單的字串雜湊（FNV-1a）：用來判斷歌詞、熟悉度有沒有變，沒變就不用重新斷詞
 function strHash(str) {
@@ -260,8 +260,9 @@ function famSig() {
   return d.sig;
 }
 async function levelLibrary() {
-  if (plBusy || !tkReady) return;
-  plBusy = true;
+  if (!tkReady) return;
+  if (plBusy) { plMore = true; return; }
+  plBusy = true; plMore = false;
   try {
     const lib = store.peek('library', {}), m = store.peek('songLevel', {});
     const upd = {};
@@ -299,8 +300,12 @@ async function levelLibrary() {
     if (dirty) store.set('songLevel', cur);
     if (changed && typeof App.renderPlist === 'function' && $('#plist') && $('#plist').classList.contains('active')) App.renderPlist();
   } finally { plBusy = false; }
+  if (plMore) levelLibrary();
 }
 App.on('tabChange', (n) => { if (n === 'plist') { if (!window.JLPT) needJlpt(); setTimeout(levelLibrary, 50); } });
+// 打開歌單時字典或等級資料還沒載好（劇院一開程式就在歌單頁）：載好之後再算一次
+const levelAgain = () => { if ($('#plist').classList.contains('active')) setTimeout(levelLibrary, 50); };
+App.on('tokenizerReady', levelAgain);
 
 // ============ 2. 每行自動暫停 ============
 let apOn = store.get('autoPause', false);

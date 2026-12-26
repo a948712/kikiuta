@@ -1257,6 +1257,7 @@ export function loadTokenizerMainThread() {
       };
       tkReady = true; state.textContent = '';
       repaintLyrics();
+      App.emit('tokenizerReady');
     });
   };
   document.head.appendChild(sc);
@@ -1360,8 +1361,12 @@ export function applyLook(save = true) {
   if (!save) return;
   if (layout !== 'b') keepNowHeight();
   // 拉滑桿時每一下都會呼叫：延後一點再存，不要每次都寫檔
-  clearTimeout(applyLook.t); applyLook.t = setTimeout(() => store.set('look', look), 400);
+  clearTimeout(applyLook.t); applyLook.t = setTimeout(saveLook, 400);
 }
+// 還沒存的外觀（改完不到 0.4 秒就關程式）：關之前先存
+function saveLook() { if (!applyLook.t) return; clearTimeout(applyLook.t); applyLook.t = 0; store.set('look', look); }
+App.on('beforeClose', saveLook);
+window.addEventListener('beforeunload', saveLook);
 for (const [k, sel] of Object.entries(LOOK_INPUTS)) $(sel).oninput = (e) => { look[k] = parseFloat(e.target.value); applyLook(); };
 $('#cColor').oninput = (e) => { look.color = e.target.value; applyLook(); };
 $('#cZhColor').oninput = (e) => { look.zhColor = e.target.value; applyLook(); };

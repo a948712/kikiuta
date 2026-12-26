@@ -5,7 +5,7 @@ import {
 } from './app.js';
 import {
   closeDict, cardMatches, locateWord, flushStats, reloadStats, dictTotals, aiConfig, aiReady,
-  logSpend, postAI, popCtx, vocabAll, stats, toast, aiCfg, AI_NAME, modelText, aiCacheGet, aiCachePut,
+  logSpend, postAI, popCtx, vocabAll, stats, toast, aiCfg, AI_NAME, modelText, aiCacheGet, aiCachePut, nearLines,
 } from './study.js';
 // 跟 app.js／study.js 之間只透過 App 的事件（App.on）和掛鉤（App.xxx = …）溝通，不再覆寫別的檔案的函式或全域變數。
 // 進階學習功能（在 study.js 之後載入）：
@@ -188,11 +188,10 @@ async function openGrammar(ctx, x, y, force) {
     return;
   }
   body.innerHTML = `<p class="muted wait">${esc(AI_NAME[aiCfg.provider])} 正在分析這句的文法…（約 5～20 秒）</p>`;
-  const i = typeof ctx.i === 'number' ? ctx.i : -1;
   ctx.aiAbort = new AbortController();
   const r = await postAI('/ai/grammar', {
     line: ctx.line, title: ctx.title || info.track || info.title || '',
-    prev: i > 0 && lines[i - 1] ? lines[i - 1].text : '', next: i >= 0 && lines[i + 1] ? lines[i + 1].text : '',
+    ...nearLines(ctx),
   }, ctx.aiAbort.signal);
   if (gramCtx !== ctx || r.cancelled) return;
   if (!r.error && !r.g) r.error = 'AI 回傳的內容看不懂';
@@ -557,7 +556,8 @@ function playWhenReady(id) {
   let done = false;
   const t0 = performance.now();
   const onState = (st) => tryPlay(st);
-  const finish = () => { done = true; plWait = null; App.off('playerState', onState); };
+  // 只清自己的：換到下一首之後 plWait 已經是新的那首的
+  const finish = () => { done = true; clearTimeout(timer); clearInterval(poll); if (plWait === me) plWait = null; App.off('playerState', onState); };
   const timer = setTimeout(finish, 30000);   // 30 秒還沒好就放棄（網路太慢或影片不能播）
   const tryPlay = (st) => {
     if (done || videoId !== id) return finish();
@@ -566,18 +566,17 @@ function playWhenReady(id) {
       // 剛換影片時播放器回報的還是上一部的狀態：先等播放器事件，1.5 秒都沒事件才改用輪詢
       if (st === undefined && performance.now() - t0 < 1500) return;
       const cur = st ?? player.getPlayerState();
-      if (cur === 1) { clearTimeout(timer); return finish(); }
+      if (cur === 1) return finish();
       if (cur === 5) player.playVideo();   // 已載入（cued）才按；使用者自己按暫停（2）不要硬播
     } else if (mode === 'page') {
       if (!(pageState && isFinite(pageState.d) && pageState.d > 0)) return;
-      clearTimeout(timer); finish();
+      finish();
       if (pageState.paused) seek(0);
     }
   };
   App.on('playerState', onState);
   // 網頁模式沒有播放器事件：每 0.5 秒檢查一次，最多 30 秒
-  const poll = setInterval(() => { if (done) return clearInterval(poll); tryPlay(); }, 500);
-  plWait = { cancel: () => { clearTimeout(timer); clearInterval(poll); finish(); } };
+  const poll = setInterval(tryPlay, 500), me = plWait = { cancel: finish };
   tryPlay();
 }
 function plStart(ids, from = 0) {

@@ -60,7 +60,7 @@ test('/ai/align：400 就拿掉一些設定再送；影片不能看就直接說'
 });
 test('/ai/align：手機按取消（斷線）時，對 Gemini 的請求也停掉、不換模型重送', async () => {
   const w = await load(); let n = 0, aborted = false;
-  await withFetch((u, o) => { n++; return new Promise((_, no) => o.signal.addEventListener('abort', () => { aborted = true; no(new Error('aborted')); })); }, async () => {
+  await withFetch((u, o) => { if (!o.body) return J({ models: [] }); n++; return new Promise((_, no) => o.signal.addEventListener('abort', () => { aborted = true; no(new Error('aborted')); })); }, async () => {
     const r = await w.fetch(post(BODY), {});
     const rd = r.body.getReader(); await rd.read(); await new Promise(x => setTimeout(x, 20));
     await rd.cancel(); await new Promise(x => setTimeout(x, 20));
@@ -84,4 +84,27 @@ test('影片字幕：player 送到 www.youtube.com（不帶 YouTube Music 的來
     for (const bad of ['https://www.youtube.com/watch?v=a', 'https://evil.test/api/timedtext', 'http://www.youtube.com/api/timedtext', 'https://a:b@www.youtube.com/api/timedtext', 'x']) assert.equal((await get(bad)).status, 400, bad);
     assert.equal(sent.length, 2);
   });
+});
+test('手機取消查字典、翻譯：對 AI 的請求也停掉，不會換模型再送', async () => {
+  const w = await load();
+  for (const [path, body] of [['dict', { word: { surface: '夢' }, line: '夢' }], ['translate', { lines: ['夢'] }]]) {
+    for (const cfg of [{ claudeKey: 'k' }, { deepseekKey: 'k' }, { geminiKey: 'k', geminiModel: 'gemini-3.8-flash' }]) {
+      let n = 0, stopped = 0;
+      await withFetch((u, o) => { if (!o.body) return J({ models: [] }); n++; return new Promise((_, no) => o.signal.addEventListener('abort', () => { stopped++; no(o.signal.reason); })); }, async () => {
+        const ac = new AbortController();
+        const r = await w.fetch(new Request('https://k.test/ai/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://k.test' }, body: JSON.stringify({ ...body, _cfg: cfg }), signal: ac.signal }), {});
+        const done = r.text(); for (let i = 0; i < 50 && !n; i++) await new Promise(q => setTimeout(q, 5));
+        ac.abort(); assert.match(await done, /已取消/);
+      });
+      assert.deepEqual([n, stopped], [1, 1], path + JSON.stringify(cfg));
+    }
+  }
+});
+test('網頁版的快取：即時資料（worker.js 轉送的網址）都不能存進手機快取', () => {
+  const API = Function('return ' + read('web/static/sw.js').match(/const API = (.*);/)[1])();
+  const api = read('web/worker.js').match(/const api = \/\^\\\/\((.*)\)\$\/\.test/)[1];
+  const paths = api.replace(/\\\//g, '/').replace(/(\w+\/)\(([^)]*)\)/g, (_, a, b) => b.split('|').map(x => a + x).join('|')).split('|');
+  assert.ok(paths.includes('ytcc') && paths.includes('ai/align') && paths.includes('lrclib/get'), paths.join());
+  for (const p of paths) assert.ok(API.test('/' + p), p);
+  for (const p of ['/', '/zhtw.js', '/app.js', '/jlpt.js']) assert.ok(!API.test(p), p + ' 要能離線用');
 });

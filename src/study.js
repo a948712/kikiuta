@@ -232,13 +232,13 @@ document.addEventListener('contextmenu', async (e) => {
   if (!el) return;
   e.preventDefault();
   const pos = charAtPoint(el, e.clientX, e.clientY);
-  const { text } = walkLine(el);
+  const { text } = walkLine(el), ctx = el.id === 'vLine' ? null : lineCtx(lineOf(el));   // 先記下是哪一行：等斷詞的時候可能換到下一行、歌詞重畫
   const w = await wordAtAsync(text, pos);
   if (!w) {   // 點在單字以外（時間、空白、標點）：講解整句文法（extra.js）
-    if (el.id !== 'vLine' && typeof App.openGrammar === 'function') App.openGrammar(lineCtx(lineOf(el)), e.clientX, e.clientY);
+    if (el.id !== 'vLine' && typeof App.openGrammar === 'function') App.openGrammar(ctx, e.clientX, e.clientY);
     return;
   }
-  openDict(w, el.id === 'vLine' ? null : lineCtx(lineOf(el)), e.clientX, e.clientY);
+  openDict(w, ctx, e.clientX, e.clientY);
 });
 
 export function lineCtx(i) {
@@ -252,6 +252,13 @@ export function lineCtx(i) {
   };
 }
 
+// 給 AI 看的前一句、後一句。字典開著時可能已經換了歌、換了歌詞：那時候的 lines 不是這一句的，寧可空白
+export function nearLines(ctx) {
+  const i = ctx && typeof ctx.i === 'number' ? ctx.i : -1;
+  if (i < 0 || ctx.vid !== videoId || !lines[i] || lines[i].text !== ctx.line) return { prev: '', next: '' };
+  return { prev: i > 0 ? lines[i - 1].text : '', next: lines[i + 1] ? lines[i + 1].text : '' };
+}
+
 // 改讀音的小視窗裡的「查字典」
 export let lastRuby = null;
 document.addEventListener('click', (e) => {
@@ -263,11 +270,10 @@ document.addEventListener('click', (e) => {
 $('#feLookup').onclick = async () => {
   const r = lastRuby; if (!r || !r.isConnected) return;
   const el = r.closest('.txt, #nowLine'); if (!el) return;
-  const { text, found } = walkLine(el, { node: r, off: 0 });
+  const { text, found } = walkLine(el, { node: r, off: 0 }), ctx = lineCtx(lineOf(el)), b = r.getBoundingClientRect();
   const w = (await wordAtAsync(text, found)) || { surface: r.dataset.base, basic: r.dataset.base, reading: r.dataset.orig || '' };
-  const b = r.getBoundingClientRect();
   $('#feCancel').click();
-  openDict(w, lineCtx(lineOf(el)), b.left + b.width / 2, b.bottom);
+  openDict(w, ctx, b.left + b.width / 2, b.bottom);
 };
 
 export const POS_ZH = [
@@ -1233,6 +1239,7 @@ export function paintNowZh(force) {
 }
 // 換歌、換歌詞、歌詞串重畫時重新套上翻譯（由 app.js 的事件觸發，取代每 0.5 秒輪詢）
 export let transCheckQueued = false;
+let transLyrics = '';   // 上次自動選來源時的歌詞
 export function checkTrans() {
   if (transCheckQueued) return;
   transCheckQueued = true;
@@ -1241,7 +1248,9 @@ export function checkTrans() {
     transCheckQueued = false;
     if (!transOn) return;
     const sig = videoId + '|' + lines.length + '|' + (lines[0] ? lines[0].text : '');
-    if (sig !== transFor) { transFor = sig; autoTranslate(); }
+    const was = transLyrics; transLyrics = videoId + '|' + lyricSig();
+    // 換成行數、第一行都一樣的另一份歌詞：原本附的中文不能用了，也要重新選來源
+    if (sig !== transFor || (was !== transLyrics && !transSrc() && !aiJobs.has(videoId))) { transFor = sig; autoTranslate(); }
     else {
       paintTrans();
       // 只改了中間幾行（行數、第一行都沒變）：Google 翻譯只補沒翻過的行
@@ -1448,6 +1457,8 @@ export function modelText(id) {
   return String(id || '').replace(/-\d{8}$/, '').replace(/(\d)-(?=\d)/g, '$1.').split('-')
     .map(w => (w === 'deepseek' ? 'DeepSeek' : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
 }
+// 錯誤說明裡的模型代號也換成名稱
+export const nameModels = (t) => t.replace(/(^|[^\w./-])(?:models\/)?((?:claude|gemini|deepseek)-[\w.-]*\w)/g, (_, a, m) => a + modelText(m));
 const aiLabel = (prov, model) => `AI 翻譯（${model ? modelText(model) : prov}，僅供參考）`;
 // 以前存的來源寫的是模型代號（AI 翻譯（Claude claude-opus-5-5，僅供參考）），顯示時換成名稱
 const srcText = (label) => String(label || '').replace(/(?:Claude|Gemini|DeepSeek) ((?:claude|gemini|deepseek)-[\w.-]+)/, (_, m) => modelText(m));
@@ -1571,7 +1582,11 @@ export function paintAiSettings() {
 // 讀主程式回傳的 JSON；不是 JSON 時（例如主程式出錯回了一段文字）給看得懂的錯誤，不要說成「連不到」
 export async function readJson(res) {
   const text = await res.text();
-  try { return JSON.parse(text); } catch {
+  try {
+    const j = JSON.parse(text);
+    if (j && typeof j.error === 'string') j.error = nameModels(j.error);
+    return j;
+  } catch {
     return { error: `程式回傳的資料讀不懂（HTTP ${res.status}${text ? '：' + text.slice(0, 80) : ''}）` };
   }
 }
@@ -1884,7 +1899,6 @@ export async function aiCheckDict(w) {
   box.innerHTML = '';
   box.appendChild(aiHead('AI 依照歌詞校驗'));
   box.appendChild(el('div', 'wait', `${AI_NAME[aiCfg.provider]} 正在看這句歌詞確認意思…`));
-  const i = typeof ctx.i === 'number' ? ctx.i : -1;
   const jisho = Array.isArray(ctx.jisho) ? ctx.jisho.slice(0, 3).map(e => {
     const jp = (e.japanese || [])[0] || {};
     return { word: jp.word || jp.reading || e.slug, reading: jp.reading || '', senses: (e.senses || []).slice(0, 4).map(s => (s.english_definitions || []).join('; ')) };
@@ -1892,7 +1906,7 @@ export async function aiCheckDict(w) {
   ctx.aiAbort = new AbortController();
   const r = await postAI('/ai/dict', {
     word: { surface: w.surface, basic: w.basic, reading: w.reading, pos: w.pos, detail: w.detail, form: w.form },
-    line: ctx.line || '', prev: i > 0 ? lines[i - 1].text : '', next: i >= 0 && lines[i + 1] ? lines[i + 1].text : '',
+    line: ctx.line || '', ...nearLines(ctx),
     lookWord: ctx.lookWord, jisho,
     zh: ctx.zh && ctx.zh.dict ? ctx.zh.dict.slice(0, 3).map(d => d.terms.slice(0, 4).join('、')).join('；') : (ctx.zh && ctx.zh.text) || '',
   }, ctx.aiAbort.signal);

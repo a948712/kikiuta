@@ -51,11 +51,13 @@
       src: r.src === 'ytm' ? 'YouTube Music' + (r.ytmSource ? `（${r.ytmSource}）` : '') : 'LRCLIB', offset: 0, zh: null,
     };
   }
+  // 中文翻譯一律用繁體（zhtw.js 由背景程式、側邊欄載入；影片頁用不到）
+  const toTw = (m) => (root.ZhTw ? root.ZhTw.map(m) : m);
   // 第一次套用：解析 LRC，拿掉附帶的其他語言（附的中文存成翻譯）。之後 song.lines 就是正本
   function prepare(song) {
     if (!Array.isArray(song.lines)) {
       const c = LyricClean.clean(LRC.parse(song.lrc || ''));
-      if (Object.keys(c.zh).length) song.zh = { ...(song.zh || {}), ...c.zh };
+      if (Object.keys(c.zh).length) song.zh = { ...(song.zh || {}), ...toTw(c.zh) };
       song.lines = c.lines.filter(l => (l.text || '').trim() || l.time !== null).map(l => ({ time: l.time, text: l.text || '' }));
       delete song.lrc; delete song.clean;
     }

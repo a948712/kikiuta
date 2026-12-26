@@ -48,3 +48,10 @@ test('擴充功能：YouTube Music 認得這首歌就不問 AI，自己的歌詞
   const { r } = await run({ title: TITLE, author: 'ch' }, { songFn: async () => { n++; return AI; } }, { db, own });
   assert.equal(n, 0); assert.equal(r.results[0].src, 'ytm'); assert.equal(r.pick, 0);
 });
+test('擴充功能：歌詞附的簡體中文先轉成繁體；影片頁沒有載入轉換表也不會壞', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../extension/src/engine.js'), 'utf8');
+  global.LRC = require('../src/lrc'); global.LyricClean = require('../src/lyricclean');
+  const prep = (more) => { const root = { ...more }; Function('self', src)(root); return root.KikiutaEngine.prepare({ lrc: '[00:01.00]夢を見ていた\n[00:01.00]我做了一个梦\n[00:05.00]君の声が聞こえる\n[00:05.00]听见你的声音' }); };
+  assert.deepEqual(prep({ ZhTw: require('../src/zhtw') }).zh, { 夢を見ていた: '我做了一個夢', 君の声が聞こえる: '聽見你的聲音' });
+  assert.equal(Object.keys(prep({}).zh).length, 2);
+});

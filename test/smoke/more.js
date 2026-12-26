@@ -33,6 +33,8 @@ const rec = (id, trackName, artistName, ls, duration = 200) => ({ id, trackName,
 const zhAll = (r) => r.fulfill({ json: [query(r).get('q').split('\n').map((x, i, a) => ['中：' + x + (i < a.length - 1 ? '\n' : ''), x])] });
 const LS = ['君の声が聞こえる', '走り出す明日へ', '夢を見ていた', 'あの日の空は青くて', '涙がこぼれた', '手を伸ばして', 'もう一度だけ', 'さよならは言わない'];
 const must = (ok, msg) => { if (!ok) throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg)); };
+const LONG = LS.map((x, i) => `[00:${String(i * 4 + 1).padStart(2, '0')}.00]${x}`).join('\n');   // 整首都有時間的歌詞
+const AI_CFG = { provider: 'claude', models: { claude: ['m'], gemini: [], deepseek: [] }, prices: {}, auto: { claude: 'm' }, claude: { has: true, model: 'auto' }, gemini: {}, deepseek: {} };
 const query = (r) => new URL(r.request().url()).searchParams;
 
 const steps = {
@@ -464,6 +466,129 @@ const steps = {
     const t = await p.textContent('#trSrc'); must(t.includes('AI 翻譯（Claude Opus 5.5，僅供參考）（對到 1/1 行）'), t);
     const names = await p.evaluate(async () => { const { modelText } = await import('/study.js'); return ['claude-haiku-5-5', 'gemini-3.5-flash-lite', 'deepseek-v4-pro', '', undefined].map(modelText); });
     must(names.join('|') === 'Claude Haiku 5.5|Gemini 3.5 Flash Lite|DeepSeek V4 Pro||', names);
+    await c.close();
+  },
+
+  async '版面：劇院篩選過歌單，換成別的版面後歌都還在；劇院一打開就在歌單頁，難度會自己算好（等級資料、字典還沒載好也一樣）'(b, errs) {
+    const { c, p, json } = await open(b, errs, { layout: '"b"', library: JSON.stringify({ ppppppppppp: song(LONG), qqqqqqqqqqq: song(LONG) }) });
+    await p.waitForFunction(() => /難度 N\d/.test(document.querySelector('#plList').textContent), null, { timeout: 15000 }).catch(async () => { throw new Error('難度沒有算：' + await p.textContent('#plList')); });
+    must(Object.values(json('songLevel') || {}).filter(x => x.lv).length === 2, json('songLevel'));
+    const seen = () => p.$$eval('#plList li', ls => ls.filter(x => getComputedStyle(x).display !== 'none').length);
+    await p.click('#kkFilter button:has-text("學過")'); must(await seen() === 0, '劇院的篩選沒有作用');
+    for (const v of ['classic', 'k']) {
+      await p.evaluate((v) => { const s = document.querySelector('#layout'); s.value = v; s.dispatchEvent(new Event('change')); }, v);
+      await p.evaluate(async () => (await import('/app.js')).showTab('plist')); must(await seen() === 2, `換到 ${v}：歌單只看得到 ${await seen()} 首`);
+    }
+    await c.close();
+  },
+
+  async '斷詞 Worker 開不起來、改用主執行緒時，等字典的功能一樣會開始'(b, errs) {
+    const { c, p } = await open(b, errs, { layout: '"b"', library: JSON.stringify({ ppppppppppp: song(LONG) }) }, { '**/kuromoji-worker.js': r => r.fulfill({ status: 404, body: '' }) });
+    await p.waitForFunction(() => /難度 N\d/.test(document.querySelector('#plList').textContent), null, { timeout: 20000 });
+    await c.close();
+  },
+
+  async '查字典、文法解說等到一半換了歌：不會出錯，送給 AI 的前後句是原本那首的（沒有就空白）；錯誤訊息寫模型名稱'(b, errs) {
+    const lrc = (ls) => ls.map((x, i) => `[00:${String(i * 4 + 1).padStart(2, '0')}.00]${x}`).join('\n'), sent = [];
+    const { c, p } = await open(b, errs, { dictZh: 'false', library: JSON.stringify({ ppppppppppp: song(lrc(LS)), qqqqqqqqqqq: song(lrc(['別の歌', '別の二行目', '別の三行目'])), rrrrrrrrrrr: song(lrc(['短い歌'])) }) }, {
+      '**/ai/config': r => r.fulfill({ json: AI_CFG }),
+      '**/jisho?*': async r => { await new Promise(s => setTimeout(s, 700)); await r.fulfill({ json: { data: [{ slug: 'x', japanese: [{ word: 'x', reading: 'x' }], senses: [{ english_definitions: ['x'], parts_of_speech: ['Noun'] }] }] } }); },
+      '**/ai/dict': r => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { error: '忙碌中（用的模型：claude-sonnet-5-5、gemini-3.5-flash-lite）' } }); },
+      '**/ai/grammar': r => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { error: '忙碌中' } }); },
+    });
+    const load = (id) => p.evaluate(async (id) => (await import('/app.js')).openSaved(id), id);
+    const look = async () => {
+      await p.evaluate(async () => (await import('/study.js')).jishoCache.clear());
+      await load('ppppppppppp'); await p.waitForSelector('#lyrics li:nth-child(3) ruby', { timeout: 15000 });
+      const bb = await (await p.$('#lyrics li:nth-child(3) .txt ruby')).boundingBox();
+      await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height - 4, { button: 'right' }); await p.waitForSelector('#dictPop:not([hidden])');
+    };
+    await look(); await p.waitForFunction(() => /沒有成功/.test(document.querySelector('#dpAi').textContent), null, { timeout: 4000 });
+    must(sent[0].prev === LS[1] && sent[0].next === LS[3], sent[0]);
+    must(/用的模型：Claude Sonnet 5\.5、Gemini 3\.5 Flash Lite）/.test(await p.textContent('#dpAi')), await p.textContent('#dpAi'));
+    for (const id of ['rrrrrrrrrrr', 'qqqqqqqqqqq']) {
+      sent.length = 0; await look(); await load(id); await p.waitForTimeout(1200);
+      must(sent.length === 1 && sent[0].line === LS[2] && sent[0].prev === '' && sent[0].next === '', { 換到: id, 送出: sent, 提示: await p.textContent('#playerNotice') });
+      sent.length = 0; await p.click('#dpGram'); await p.waitForTimeout(300);
+      must(sent.length === 1 && sent[0].line === LS[2] && sent[0].prev === '' && sent[0].next === '', { 文法: id, 送出: sent });
+      await p.keyboard.press('Escape');
+    }
+    await c.close();
+  },
+
+  async '右鍵查字典、改讀音視窗的查字典：等斷詞的時候歌詞重畫了，例句和視窗位置還是點的那一行'(b, errs) {
+    const { c, p } = await open(b, errs, { library: JSON.stringify({ ppppppppppp: song(LS.map((x, i) => `[00:${String(i * 4 + 1).padStart(2, '0')}.00]${x}`).join('\n')) }) });
+    for (const how of ['right', 'ruby']) {
+      await p.evaluate(async () => (await import('/app.js')).openSaved('ppppppppppp')); await p.waitForSelector('#lyrics li:nth-child(3) ruby', { timeout: 15000 });
+      const r = await p.evaluate(async (how) => {
+        const a = await import('/app.js'), s = await import('/study.js');
+        const ruby = document.querySelector('#lyrics li:nth-child(3) .txt ruby'), bb = ruby.getBoundingClientRect(), x = bb.x + bb.width / 2, y = bb.bottom - 4;
+        if (how === 'ruby') ruby.click();
+        a.tokenCache.clear();   // 還沒斷過詞：要等
+        if (how === 'ruby') document.querySelector('#feLookup').click(); else ruby.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+        a.setLines(a.lines.map(l => ({ ...l })));
+        for (let i = 0; i < 100 && document.querySelector('#dictPop').hidden; i++) await new Promise(q => setTimeout(q, 20));
+        const q = document.querySelector('#dictPop').getBoundingClientRect();
+        return { line: s.popCtx && s.popCtx.line, near: Math.abs(q.x + q.width / 2 - x) < q.width, at: [q.x, q.y, x, y] };
+      }, how);
+      must(r.line === LS[2] && r.near, { how, ...r }); await p.keyboard.press('Escape');
+    }
+    await c.close();
+  },
+
+  async '改完字幕外觀馬上關程式：最後一次的修改也會存；沒改過就不存'(b, errs) {
+    const { c, p, json } = await open(b, errs, {});
+    await p.evaluate(() => window.__kkBeforeClose()); must(json('look') === null, '沒改過也存了');
+    await p.evaluate(() => { const s = document.querySelector('#cSub'); s.value = 1.3; s.dispatchEvent(new Event('input', { bubbles: true })); return window.__kkBeforeClose(); });
+    must((json('look') || {}).sub === 1.3, json('look'));
+    await c.close();
+  },
+
+  async '換成別的歌詞版本（行數、第一行一樣，只有原本那份附中文）：新的也會翻譯，而且只翻一次'(b, errs) {
+    let n = 0;
+    const lrc = (ls) => ls.map((x, i) => `[00:${String(i * 4 + 1).padStart(2, '0')}.00]${x}`).join('\n');
+    const { c, p } = await open(b, errs, { trans: 'true', library: JSON.stringify({ ppppppppppp: song(lrc(LS)) }) }, { '**/zh?*': r => { n++; return zhAll(r); } });
+    await p.evaluate(async ({ LS, B }) => {
+      const a = await import('/app.js'), s = await import('/study.js'); a.openSaved('ppppppppppp');
+      const src = { type: 'lrclib', label: '附的中文', hit: 8, total: 8, sig: a.lyricSig() }, map = Object.fromEntries(LS.map(x => [x, '附：' + x]));
+      a.store.set('zhlrc:ppppppppppp', { map, src }); a.store.set('zh:ppppppppppp', map); a.store.set('zhsrc:ppppppppppp', src); s.checkTrans();
+      await new Promise(q => setTimeout(q, 300)); a.setLines(a.lines.map((l, i) => ({ ...l, text: B[i] })));
+    }, { LS, B: LS.map((x, i) => (i ? x + 'よ' : x)) });
+    const zh = () => p.$$eval('#lyrics .zh', z => z.map(x => x.textContent));
+    await p.waitForFunction(() => { const z = [...document.querySelectorAll('#lyrics .zh')]; return z.length === 8 && z.every(x => x.textContent.startsWith('中：')); }, null, { timeout: 4000 }).catch(async () => { throw new Error('沒有翻譯：' + await zh()); });
+    const was = n; await p.evaluate(async () => { const a = await import('/app.js'); for (let i = 0; i < 3; i++) { a.repaintLyrics(); a.setLines(a.lines.map(l => ({ ...l }))); await new Promise(q => setTimeout(q, 100)); } });
+    must(n === was, `重複翻了 ${n - was} 次`);
+    await c.close();
+  },
+
+  async 'AI 對時跑到一半換歌：新的歌不會寫「已取消」；歌詞沒時間、等設定讀好時換了歌，不會對錯首'(b, errs) {
+    let hold = null, n = 0;
+    const { c, p } = await open(b, errs, { library: JSON.stringify({ ppppppppppp: song('[00:01.00]' + LS[0]), qqqqqqqqqqq: song('[00:01.00]' + LS[1]) }) }, {
+      '**/ai/config': async r => { if (hold) await hold; await r.fulfill({ json: { ...AI_CFG, provider: 'gemini', gemini: { has: true, model: 'auto' } } }).catch(() => {}); },
+      '**/ai/align': async r => { n++; await new Promise(s => setTimeout(s, 3000)); await r.fulfill({ json: { error: 'x' } }).catch(() => {}); },
+    });
+    const load = (id) => p.evaluate(async (id) => (await import('/app.js')).openSaved(id), id);
+    await load('ppppppppppp'); await p.click('#aiAlignBtn'); await p.waitForFunction(() => /正在聽/.test(document.querySelector('#aaStatus').textContent), null, { timeout: 4000 });
+    await load('qqqqqqqqqqq'); await p.waitForTimeout(400); must(await p.textContent('#aaStatus') === '', await p.textContent('#aaStatus'));
+    // 沒有時間軸的歌詞 → 還在讀 AI 設定時就換了歌
+    let go; hold = new Promise(s => { go = s; }); n = 0;
+    await p.reload(); await p.waitForTimeout(500); await load('ppppppppppp');
+    await p.evaluate(async (t) => { const a = await import('/app.js'); a.setLines([{ time: null, text: t }]); a.App.emit('needTiming'); }, LS[0]);
+    await load('qqqqqqqqqqq'); go(); await p.waitForTimeout(600);
+    must(n === 0 && !await p.isVisible('#aialign'), `換歌後還是開始對時（${n}）`);
+    await c.close();
+  },
+
+  async '歌單：換下一首時，上一首留下的 30 秒計時不會影響新的（按停止還是停得掉）'(b, errs) {
+    const { c, p } = await open(b, errs, { library: JSON.stringify({ ppppppppppp: song('[00:01.00]' + LS[0]), qqqqqqqqqqq: song('[00:01.00]' + LS[1]) }) }, {}, { before: (p) => p.clock.install() });
+    await p.clock.runFor(1000); await p.evaluate(async () => (await import('/app.js')).showTab('plist'));
+    // 影片一直載不好：播放器不回報狀態
+    await p.evaluate(() => { window.__yt.cueVideoById = function (v) { this.vid = v; this.st = -1; }; window.__plays = 0; window.__yt.playVideo = () => { window.__plays++; }; });
+    await p.click('#plPlay'); await p.clock.runFor(1000);
+    await p.evaluate(async () => { const a = await import('/app.js'); a.openSaved(a.videoId === 'ppppppppppp' ? 'qqqqqqqqqqq' : 'ppppppppppp'); a.showTab('plist'); }); await p.clock.runFor(1000);
+    await p.evaluate(() => document.querySelector('#plPlay').click()); await p.clock.runFor(28700);   // 第一次的計時到了
+    await p.evaluate(() => { document.querySelector('#plStop').click(); window.__yt._set(5); }); await p.clock.runFor(1000);
+    must(await p.evaluate(() => window.__plays) === 0, '按了停止還是自己開始播');
     await c.close();
   },
 
