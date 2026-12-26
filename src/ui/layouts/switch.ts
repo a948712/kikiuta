@@ -5,8 +5,6 @@
 import { App } from '../base/bus.ts';
 import { $ } from '../base/dom.ts';
 import { store } from '../base/store.ts';
-import { applySubFx } from '../lyrics/look.ts';
-import { setSubPos, subPosKey } from '../lyrics/subtitle.ts';
 
 export let layout = 'classic';
 function setLayout(v, save = true) {
@@ -17,7 +15,7 @@ function setLayout(v, save = true) {
   if (v === 'b') root.dataset.layout = v; else delete root.dataset.layout;
   if (v === 'k') root.dataset.ui = 'v2'; else delete root.dataset.ui;
   $('#layout').value = v;
-  if (save) { setSubPos(store.get(subPosKey(), 'below'), false); applySubFx(); App.emit('layoutChange', v); }
+  if (save) App.emit('layoutChange', v);
 }
 
 export function initLayoutSwitch() {

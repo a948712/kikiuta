@@ -3,29 +3,22 @@ import * as Dictation from '../../core/dictation.ts';
 import * as Furigana from '../../core/furigana.ts';
 import * as LRC from '../../core/lrc.ts';
 import { App } from '../base/bus.ts';
-import { $ } from '../base/dom.ts';
+import { $, panelOpen } from '../base/dom.ts';
 import { keyTaken } from '../base/keys.ts';
 import { store } from '../base/store.ts';
 import { song } from '../song.ts';
 import { dictStatOf, dictStats, playable, saveStat } from './scores.ts';
 import { furiFixes } from '../lyrics/readings.ts';
 import { tkReady, tokenizeAsync, tokenizer } from '../lyrics/tokenizer.ts';
-import { scheduleTick } from '../lyrics/view.ts';
-import { wantRate } from '../player/speed.ts';
-import { now, pause, seek, setRate } from '../player/youtube.ts';
+import { inSegment, playSegment, stopSegment } from '../player/segment.ts';
+import { setSlow, slow, wantRate } from '../player/speed.ts';
+import { now, setRate } from '../player/youtube.ts';
 import { logTry } from '../stats/record.ts';
 
 export let dict = null;        // { idx, blocks, pool:[{text,used}], answer:[poolIndex|null], locked:[bool], tries }
-export let segEnd = null, segStart = 0, segAt = 0, segStarted = false;
 let dictTimer = 0;   // 聽寫答對後自動跳下一行的計時器
-export let slow = false;
 const DSTAT = { ok: '一次就對', retry: '重試後答對', shown: '看了答案' };
-/** 聽寫的片段不用再管停止的時間 */
-export function stopSegment() { segEnd = null; segStarted = false; }
-/** 歌詞換了：目前的題目作廢 */
-export function dropQuestion() { dict = null; stopSegment(); stopAutoNext(); }
-export function dictActive() { return $('#dict').classList.contains('active'); }
-export function dictOpen() {
+function dictOpen() {
   const list = playable();
   $('#dEmpty').style.display = list.length && song.id ? 'none' : '';
   if (!list.length || !song.id) {
@@ -71,7 +64,7 @@ function fixedSegs(segs) {
 function autoNext() {
   if (dictTimer) clearTimeout(dictTimer);
   const idx = dict && dict.idx;
-  dictTimer = setTimeout(() => { dictTimer = 0; if (dict && dict.idx === idx && dict.done && dictActive()) dictMove(1); }, 1300);
+  dictTimer = setTimeout(() => { dictTimer = 0; if (dict && dict.idx === idx && dict.done && panelOpen('dict')) dictMove(1); }, 1300);
 }
 export function stopAutoNext() { if (dictTimer) { clearTimeout(dictTimer); dictTimer = 0; } }   // 按了 AI 講解也先不要跳
 function dictLoad(i, play = true) {
@@ -135,7 +128,7 @@ function dictScore(how) {
   if (!dict || !song.id) return 0;
   if (dPts.key !== ptsKey()) dPts = { key: ptsKey(), lines: {} };
   const n = dict.blocks.filter(b => !b.fixed).length;
-  const early = segEnd !== null && segStarted && now() <= segEnd;
+  const early = inSegment();
   const pts = Dictation.linePoints(n, how, dict.choice ? 'choice' : dict.typing, early);
   const k = dict.idx + '|' + song.lines[dict.idx].text;   // 不用時間當鍵：中途調過這行時間再重做，不能算兩次分
   dPts.lines[k] = Math.max(dPts.lines[k] || 0, pts);
@@ -156,20 +149,8 @@ function playSeg() {
   if (!dict) return;
   const i = dict.idx;
   const nextT = song.lines.slice(i + 1).find(l => l.time !== null && l.time > song.lines[i].time);
-  segStart = Math.max(0, song.lines[i].time + song.offset - 0.2);
-  segEnd = (nextT ? nextT.time : song.lines[i].time + 8) + song.offset;
-  segAt = performance.now();
-  segStarted = false;
   setRate(wantRate());
-  seek(segStart);
-  scheduleTick();
-}
-export function dictTick() {
-  if (segEnd === null || !dictActive()) return;
-  const t = now();
-  if (t >= segStart - 0.5 && t <= segEnd) segStarted = true;
-  if (performance.now() - segAt < (segStarted ? 500 : 2500)) return;
-  if (t >= segEnd || (segStarted && t < segStart - 1)) { pause(); segEnd = null; }
+  playSegment(Math.max(0, song.lines[i].time + song.offset - 0.2), (nextT ? nextT.time : song.lines[i].time + 8) + song.offset);
 }
 function dictRender(focus) {
   if (!dict) return;
@@ -233,7 +214,7 @@ function dictRender(focus) {
 
   if (focus && dict.typing && !dict.done) {
     const inp = [...ans.querySelectorAll('input.slot')].find(x => !x.disabled && (x.classList.contains('bad') || !x.value)) || ans.querySelector('input.slot:not([disabled])');
-    if (inp && $('#dict').classList.contains('active')) { inp.focus(); if (inp.classList.contains('bad')) inp.select(); }
+    if (inp && panelOpen('dict')) { inp.focus(); if (inp.classList.contains('bad')) inp.select(); }
   }
   const vals = list.map(i => dictStatOf(s, i));
   const ok = vals.filter(v => v === 'ok').length, retry = vals.filter(v => v === 'retry').length, shown = vals.filter(v => v === 'shown').length;
@@ -409,11 +390,11 @@ export function dictReveal() {
 function dictMove(step) {
   if (!dict) return;
   const list = playable(); const pos = list.indexOf(dict.idx) + step;
-  if (pos >= list.length) { $('#dResult').textContent = '整首練完了！點上面的小點可以重練。'; $('#dResult').className = 'good'; segEnd = null; return; }
+  if (pos >= list.length) { $('#dResult').textContent = '整首練完了！點上面的小點可以重練。'; $('#dResult').className = 'good'; stopSegment(); return; }
   if (pos >= 0) dictLoad(list[pos]);
 }
-export function dictKey(e) {
-  if (keyTaken(e)) return;
+function dictKey(e) {
+  if (!panelOpen('dict') || keyTaken(e)) return;
   const k = e.key;
   if (k === 'r' || k === 'R' || k === ' ') { e.preventDefault(); playSeg(); }
   else if (dict && dict.choice && /^[1-4]$/.test(k)) { e.preventDefault(); dictChoose(Number(k) - 1); }
@@ -424,20 +405,22 @@ export function dictKey(e) {
 }
 
 export function initDictation() {
-  // 歌詞換了（換歌、自動找到歌詞、套用貼上的歌詞）：正在聽寫分頁就換成新歌詞的題目，不要留著上一首的
-  App.on('linesChange', () => { if (dictActive()) dictOpen(); });
+  // 歌詞換了（換歌、自動找到歌詞、套用貼上的歌詞）：目前的題目作廢；正在聽寫分頁就換成新歌詞的題目
+  App.on('linesChange', () => { dict = null; stopSegment(); stopAutoNext(); if (panelOpen('dict')) dictOpen(); });
+  App.on('tabChange', (n) => { if (n === 'dict') dictOpen(); });
+  document.addEventListener('keydown', dictKey);
   $('#dReplay').onclick = () => playSeg();
   $('#dCheck').onclick = () => dictCheck();
   $('#dReveal').onclick = () => dictReveal();
   $('#dPrev').onclick = () => dictMove(-1);
   $('#dNext').onclick = () => dictMove(1);
-  $('#dSlow').onclick = () => { slow = !slow; $('#dSlow').classList.toggle('on', slow); setRate(wantRate()); };
+  $('#dSlow').onclick = () => { setSlow(!slow); $('#dSlow').classList.toggle('on', slow); };
   $('#dMode').value = store.get('dMode', 'word') === 'char' ? 'char' : 'word';
   $('#dAuto').checked = store.get('dAuto', true) !== false;
   $('#dMode').onchange = (e) => { store.set('dMode', e.target.value); if (dict) dictLoad(dict.idx, false); };
   $('#dAuto').onchange = (e) => store.set('dAuto', e.target.checked);
   $('#dLevel').value = dLevel;
-   $('#dInput').value = dInput;
+  $('#dInput').value = dInput;
   $('#dLevel').onchange = (e) => { dLevel = e.target.value; store.set('dLevel', dLevel); if (dict) dictLoad(dict.idx, false); else paintPoints(); e.target.blur(); };
   $('#dInput').onchange = (e) => { dInput = e.target.value; store.set('dInput', dInput); if (dict) dictLoad(dict.idx, false); else paintPoints(); e.target.blur(); };
   $('#dict').addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') e.target.blur(); });

@@ -3,9 +3,7 @@ import { App } from '../base/bus.ts';
 import { confirmAsk } from '../base/dialog.ts';
 import { $, showToast } from '../base/dom.ts';
 import { store } from '../base/store.ts';
-import { levelAgain, songLevelSoon } from '../library/difficulty.ts';
 import { tkReady, tokenizer, trimCache } from '../lyrics/tokenizer.ts';
-import { repaintLyrics } from '../lyrics/view.ts';
 import { ensureJlpt, jlptOfToken } from './jlpt.ts';
 
 // 2026-12-17 加的學習功能（在 extra.js 之後載入，跟其他檔案只透過 App 事件／掛鉤溝通）：
@@ -88,9 +86,9 @@ function paintFamSet() {
 // 等級資料（jlpt.js）由 extra.js 需要時才載入：熟悉度依等級自動算、歌曲難度都要用
 export function needJlpt() {
   if (JLPT) return;
-  ensureJlpt().then((ok) => { if (ok) { memo = null; refreshFam(); levelAgain(); } });
+  ensureJlpt().then((ok) => { if (ok) { refreshFam(); App.emit('jlptReady'); } });
 }
-export function refreshFam() { memo = null; repaintLyrics(); songLevelSoon(); }
+export function refreshFam() { memo = null; App.emit('textStyle'); App.emit('wordStatus'); }
 // 字典視窗裡的「這個字我：不會／學習中／已會」
 const FAM_NAME = { unknown: '不會', learning: '學習中', known: '已會' };
 let famWord = null;
@@ -137,7 +135,7 @@ export function initFamiliarity() {
     store.set('wordStatus', m);
     memo = null;
     paintDictFam();
-    repaintLyrics(); songLevelSoon();
+    App.emit('textStyle'); App.emit('wordStatus');
     const now2 = statusOf(famWord.base, famWord.jl);
     showToast(`「${famWord.base}」：${FAM_NAME[now2.st]}${now2.why === 'mark' ? '' : '（回到自動判斷）'}`);
     b.blur();

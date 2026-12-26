@@ -1,3 +1,5 @@
+import { api } from '../base/api.ts';
+import { App } from '../base/bus.ts';
 import { confirmAsk } from '../base/dialog.ts';
 import { $, setIcon } from '../base/dom.ts';
 import { blurSoon } from '../base/format.ts';
@@ -7,10 +9,10 @@ import {
 import { renderCost } from './cost.ts';
 import { readJson } from './request.ts';
 import { aiSwitched } from '../translate/ai.ts';
-import { checkTrans, trans } from '../translate/display.ts';
+import { recheckTrans } from '../translate/state.ts';
 
 let paintedProv = null;
-export function paintAiSettings() {
+function paintAiSettings() {
   const c = aiCfg;
   if (!c) { $('#aiState').textContent = '讀不到 AI 設定，請重新開啟程式'; return; }
   const prov = c.provider, pc = provCfg(prov);
@@ -56,13 +58,13 @@ async function saveKey() {
   if (aiCfgErr) { $('#aiTestState').className = 'bad'; setIcon($('#aiTestState'), 'x', '金鑰沒有存進去：' + aiCfgErr); return; }
   $('#aiKey').value = '';
   Object.keys(aiFailed).forEach(k => delete aiFailed[k]);
-  trans.shownFor = null;          // 目前這首如果還在用 Google 翻譯，改用 AI 重翻
-  checkTrans();
+  recheckTrans();   // 目前這首如果還在用 Google 翻譯，改用 AI 重翻
   $('#aiTestState').className = 'muted';
   $('#aiTestState').textContent = '已儲存。可以按「測試金鑰」確認能不能用。';
 }
 
 export function initAiSettings() {
+  App.on('aiConfig', paintAiSettings);
   document.querySelectorAll('#aiProvs button').forEach(b => {
     b.onclick = async () => { $('#aiTestState').textContent = ''; await aiConfig({ provider: b.dataset.prov }); aiSwitched(); };
   });
@@ -84,10 +86,7 @@ export function initAiSettings() {
     if (!aiReady()) { st.textContent = '還沒填這個服務的金鑰。'; return; }
     st.className = 'muted'; st.textContent = '測試中…';
     try {
-      const r = await readJson(await fetch('/ai/translate', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App': 'lyrics-player' },
-        body: JSON.stringify({ lines: ['夜空に光る星を見ていた'], test: true }),
-      }));
+      const r = await readJson(await api('/ai/translate', { json: { lines: ['夜空に光る星を見ていた'], test: true } }));
       const out = Array.isArray(r.lines) && r.lines[0];
       if (!r.error && !out) r.error = 'AI 沒有回傳翻譯，請換個模型再試';
       setIcon(st, r.error ? 'x' : 'check', r.error ? r.error : `可以用（${modelText(r.model)}）：「夜空に光る星を見ていた」→「${out}」`);

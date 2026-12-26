@@ -8,7 +8,6 @@ import { logSpend } from '../ai/cost.ts';
 import { postAI } from '../ai/request.ts';
 import { hira } from './lookup.ts';
 import { nearLines } from './pick.ts';
-import { popCtx, setAddBtn } from './popup.ts';
 
 let dictAi = store.get('dictAi', true);
 const AI_DICT_MAX = 400;
@@ -16,27 +15,27 @@ function aiDictCache(key, val) {
   if (val === undefined) return aiCacheGet('aiDict', key, AI_DICT_MAX);
   aiCachePut('aiDict', key, val, AI_DICT_MAX);
 }
-export async function aiCheckDict(w) {
-  if (!dictAi || !popCtx || popCtx.word !== w) return;
+// ctx：字典小視窗現在查的字（關掉、換查別的字時 ctx.aiAbort 會取消）；done：AI 答好、可能改變讀音之後要做的事
+export async function aiCheckDict(ctx, done) {
+  const w = ctx.word, { signal } = ctx.aiAbort;
+  if (!dictAi || signal.aborted) return;
   await aiConfig();
-  if (!aiReady() || !popCtx || popCtx.word !== w) return;
-  const ctx = popCtx;
+  if (!aiReady() || signal.aborted) return;
   const key = w.surface + '|' + (ctx.line || '');
   const box = $('#dpAi');
   const cached = aiDictCache(key), moved = ctx.moved || 0;
   // AI 說的「第幾筆」是照當時字典的順序：順序不一樣的舊回答不用
-  if (cached && (cached.mv || 0) === moved) { ctx.ai = cached.ai; renderAi(cached.ai, cached.model, true); setAddBtn(); return; }
+  if (cached && (cached.mv || 0) === moved) { ctx.ai = cached.ai; renderAi(ctx, cached.model, true); done(); return; }
   box.hidden = false;
   box.innerHTML = '';
   box.appendChild(aiHead('AI 依照歌詞校驗'));
   box.appendChild(el('div', 'wait', `${AI_NAME[aiCfg.provider]} 正在看這句歌詞確認意思…`));
-  ctx.aiAbort = new AbortController();
   const r = await postAI('/ai/dict', {
     word: { surface: w.surface, basic: w.basic, reading: w.reading, pos: w.pos, detail: w.detail, form: w.form },
     line: ctx.line || '', ...nearLines(ctx),
     ...aiDictResult(ctx),
-  }, ctx.aiAbort.signal);
-  if (popCtx !== ctx || r.cancelled) return;
+  }, signal);
+  if (signal.aborted || r.cancelled) return;
   if (!r.error && !r.ai) r.error = 'AI 回傳的內容看不懂';
   if (r.error) {
     box.innerHTML = '';
@@ -47,11 +46,12 @@ export async function aiCheckDict(w) {
   logSpend(r, 'call');
   ctx.ai = r.ai;
   aiDictCache(key, { ai: r.ai, model: r.model, ...(moved ? { mv: moved } : {}) });
-  renderAi(r.ai, r.model, false);
-  setAddBtn();
+  renderAi(ctx, r.model, false);
+  done();
 }
 const aiHead = (text) => { const d = el('div', 'ait'); setIcon(d, 'ai', text); return d; };
-function renderAi(ai, model, cached) {
+function renderAi(ctx, model, cached) {
+  const { ai, word: w } = ctx;
   const box = $('#dpAi');
   box.innerHTML = '';
   box.hidden = false;
@@ -62,22 +62,21 @@ function renderAi(ai, model, cached) {
   const rd = ai.surfaceReading || ai.reading;
   if (rd) m.appendChild(el('span', 'air', rd));
   box.appendChild(m);
-  const w = popCtx && popCtx.word;
   const facts = [];
-  if (ai.base && w && ai.base !== w.basic) facts.push(`原形：${ai.base}${ai.reading ? '（' + ai.reading + '）' : ''}`);
+  if (ai.base && ai.base !== w.basic) facts.push(`原形：${ai.base}${ai.reading ? '（' + ai.reading + '）' : ''}`);
   if (ai.pos) facts.push(ai.pos);
   if (facts.length) box.appendChild(el('div', 'ail', facts.join('　')));
   if (ai.explain) box.appendChild(el('div', 'aix', ai.explain));
   if (ai.lineZh) box.appendChild(el('div', 'ail', '整句：' + ai.lineZh));
   const ok = !ai.check || /^ok\b|^正確|^全部正確/i.test(ai.check.trim());
   const chk = el('div', ok ? 'aiok' : 'aiwarn'); setIcon(chk, ok ? 'check' : 'warn', ok ? '字典結果沒有問題' : ai.check); box.appendChild(chk);
-  if (rd && w && !w.own && w.surface === w.basic && hira(rd) !== hira($('#dpRead').textContent || rd)) $('#dpRead').textContent = rd;
-  markBest();
+  if (rd && !w.own && w.surface === w.basic && hira(rd) !== hira($('#dpRead').textContent || rd)) $('#dpRead').textContent = rd;
+  markBest(ctx);
 }
 // 把 AI 認為最符合的解釋標出來（例如 "1-2" = 第 1 筆第 2 個解釋）
-export function markBest() {
+export function markBest(ctx) {
   document.querySelectorAll('#dpBody li.best').forEach(li => li.classList.remove('best'));
-  const b = popCtx && popCtx.ai && String(popCtx.ai.best || '').match(/(\d+)\D+(\d+)/);
+  const b = ctx && ctx.ai && String(ctx.ai.best || '').match(/(\d+)\D+(\d+)/);
   if (!b) return;
   const ent = document.querySelectorAll('#dpBody .dpent')[+b[1] - 1];
   const li = ent && ent.querySelectorAll('li')[+b[2] - 1];

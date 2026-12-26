@@ -2,10 +2,10 @@
 // 這行從自己的時間開始，到下一行的時間結束；中間空很久（間奏）時，用字數估計這行大概唱多久。
 // 這行裡每個字分到的時間依「拍數」分配：漢字看振假名有幾個假名、拗音小字（ゃゅょ）和標點不佔時間。
 import * as LRC from '../../core/lrc.ts';
+import { scheduleTick } from '../base/clock.ts';
 import { $ } from '../base/dom.ts';
 import { store } from '../base/store.ts';
 import { song } from '../song.ts';
-import { redrawCurrent } from './view.ts';
 import { videoDuration } from '../player/youtube.ts';
 
 let progOn = store.get('progOn', true);
@@ -147,7 +147,7 @@ function setProgOn(v) {
   document.body.classList.toggle('prog-on', progOn);
   const cb = $('#progOn'); if (cb) cb.checked = progOn;
   if (!progOn) { clearKaraoke($('#nowLine')); clearKaraoke(progEl); }
-  redrawCurrent();
+  scheduleTick();
 }
 
 export function initProgress() {

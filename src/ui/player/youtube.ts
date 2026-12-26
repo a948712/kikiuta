@@ -1,21 +1,10 @@
 // YouTube
 import { App } from '../base/bus.ts';
+import { keepTickingWhile, scheduleTick } from '../base/clock.ts';
 import { $ } from '../base/dom.ts';
 import { showNotice } from '../base/notice.ts';
-import { store } from '../base/store.ts';
 import { song } from '../song.ts';
-import { dictActive, segEnd, stopSegment } from '../dictation/dictation.ts';
-import { ccInfo } from '../find/captions.ts';
-import { autoFindFromEmbed, autoFindFromPage, refineByDuration, resetFind } from '../find/finder.ts';
-import { renderFound } from '../find/results.ts';
-import { keepPlaylist } from '../find/search.ts';
-import { ytmInfo } from '../find/ytmusic.ts';
-import { onSongEnd, onSongError } from '../library/playlists.ts';
-import { setOffset } from '../lyrics/offset.ts';
-import { syncing } from '../lyrics/tapsync.ts';
-import { renderEmpty, scheduleTick } from '../lyrics/view.ts';
 import { info, resetInfo } from './info.ts';
-import { loopSong } from './repeat.ts';
 
 export let player = null, playerReady = false, pendingId = null;
 const CAN_PAGE = /Electron\//.test(navigator.userAgent);
@@ -26,24 +15,25 @@ export let pageState = { t: 0, paused: true, rate: 1, at: 0 };
 let bareIdTried = false;
 let ytLate = false;   // YouTube 很慢或連不到，畫面上正在說明
 const YT_LATE = '連不到 YouTube 播放器，請檢查網路。連上後會自動載入。';
-// 一首播完。回傳 true＝已經從頭再播，或歌單已經換下一首
+// 一首播完時照登記的順序問：'playing'＝已經接手（從頭再播、換下一首），'stay'＝停在這裡、不用再問別人，沒有回傳＝問下一個。
+// 順序就是 start.ts 裡 init 的順序：聽寫片段 → 打拍對時 → 單首重播 → 歌單連續播放
+type EndAnswer = 'playing' | 'stay' | undefined;
+const endAsk: (() => EndAnswer)[] = [];
+export function onEnd(fn: () => EndAnswer) { endAsk.push(fn); }
 function songEnded() {
-  const inSeg = segEnd !== null && dictActive();   // 聽寫最後一行：片段播到影片結尾，不是把歌聽完
-  stopSegment();
-  // 打拍對時中、聽寫片段播完：不要換下一首，不然打好的點會不見
-  if (syncing || inSeg) return false;
-  return loopSong() || onSongEnd();   // 單首重播 → 歌單連續播放
+  for (const fn of endAsk) { const r = fn(); if (r) return r === 'playing'; }
+  return false;
 }
-// 這部影片不能播（已刪除、不公開、地區限制…）：正在連續播放歌單的話，1.5 秒後跳下一首
+// 這部影片不能播（已刪除、不公開、地區限制…）：1.5 秒後還是不能播才通知（正在連續播放歌單的話會跳下一首）
 let songErrTimer = 0;
 function songError(why) {
   const id = song.id;
   clearTimeout(songErrTimer);
   songErrTimer = setTimeout(() => {
-    if (id !== song.id || syncing) return;
+    if (id !== song.id) return;
     // 錯誤可能是上一部影片晚到的：這部其實已經在播（1）或緩衝（3）就不要跳
     if (mode === 'embed' && playerReady && player.getPlayerState && [1, 3].includes(player.getPlayerState())) return;
-    onSongError(id, why);
+    App.emit('videoError', { id, why });
   }, 1500);
 }
 export function loadVideo(id, { fromBareId = false } = {}) {
@@ -52,20 +42,12 @@ export function loadVideo(id, { fromBareId = false } = {}) {
   if (info.id !== id) resetInfo(id);
   song.id = id;
   if (changed) {
-    resetFind();
     song.loadedAt = Date.now();
-    stopSegment(); aim = null;
-    setOffset(0);   // 換歌：上一首的時間微調不要帶過來（openSaved／applyFound 之後會再設定）
-    renderFound();
-    $('#fStatus').textContent = '';
-    App.emit('videoChange', id);
-    // 新的歌等一下一定要找歌詞（autoFindRun）：不用等 YouTube 播放器準備好，現在就先問歌名歌手和字幕
-    if (!fromBareId && !store.peek('library', {})[id]) { ytmInfo(id); ccInfo(id); }
+    aim = null;
+    App.emit('videoChange', { id, bareId: fromBareId });
   }
-  $('#url').value = `https://www.youtube.com/watch?v=${id}`;
-  keepPlaylist(id);
+  App.emit('videoLoad', id);
   $('#playerHint').style.display = 'none';
-  renderEmpty();
   useEmbedMode();
   if (!playerReady) { pendingId = id; if (ytLate) showNotice(YT_LATE); return; }
   player.cueVideoById(id);
@@ -94,7 +76,7 @@ function usePageMode(id) {
   webview.setAttribute('partition', 'persist:youtube');
   webview.setAttribute('useragent', navigator.userAgent.replace(/ Electron\/\S+/, '').replace(/ (jp-lyrics-player|kikiuta|Kikiuta[^/]*)\/\S+/, ''));
   webview.src = `https://www.youtube.com/watch?v=${id}`;
-  webview.addEventListener('page-title-updated', () => setTimeout(() => { if (webview === wv) autoFindFromPage(); }, 1500));
+  webview.addEventListener('page-title-updated', () => setTimeout(() => { if (webview === wv) App.emit('videoTitle'); }, 1500));
   webview.addEventListener('dom-ready', () => {
     webview.insertCSS(PAGE_CSS);
     for (const ms of [300, 1000, 2500]) setTimeout(() => webview === wv && wv.executeJavaScript('window.dispatchEvent(new Event("resize"))').catch(() => {}), ms);
@@ -147,7 +129,7 @@ async function probePage() {
     me.wv._badAt = 0;
     if (s && !s.ad) {
       pageState = { t: s.t, paused: s.paused, rate: s.rate || 1, d: s.d, at: performance.now() };
-      if (isFinite(s.d) && s.d > 0) refineByDuration();
+      if (isFinite(s.d) && s.d > 0) App.emit('videoLength');
       if (!s.paused) scheduleTick();
     }
     if (s && s.end) songEnded();
@@ -248,7 +230,15 @@ export function videoDuration() {
   return playerReady && player.getDuration ? player.getDuration() || 0 : 0;
 }
 
+// 正在播（或緩衝）嗎
+function running() {
+  if (mode === 'page') return !pageState.paused;
+  return !!(playerReady && player.getPlayerState && [1, 3].includes(player.getPlayerState()));
+}
+
 export function initYoutube() {
+  // 正在播就一直更新；暫停中按 ← →：播放器晚一點才回報新的時間，歌詞要跟過去
+  keepTickingWhile(() => aimed(1500) || running());
   window.onYouTubeIframeAPIReady = () => {
     if (player) return;
     player = new YT.Player('player', {
@@ -263,12 +253,12 @@ export function initYoutube() {
         onStateChange: (e) => {
           if (mode !== 'embed') return;
           scheduleTick();
-          // 連續換歌時，上一部影片的狀態可能晚一步才到：不要當成這部的（autoFindFromEmbed 會等這部的資料好了再找歌詞）
-          if (!embedData()) return autoFindFromEmbed();
+          // 連續換歌時，上一部影片的狀態可能晚一步才到：不要當成這部的（finder.ts 會等這部的資料好了再找歌詞）
+          if (!embedData()) return App.emit('videoTitle');
           App.emit('playerState', e.data);
           if (e.data === 5 || e.data === 1) {
-            autoFindFromEmbed();
-            refineByDuration();
+            App.emit('videoTitle');
+            App.emit('videoLength');
           }
           if (e.data === 0 && song.id) {
             if (songEnded()) return;

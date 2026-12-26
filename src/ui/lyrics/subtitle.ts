@@ -1,15 +1,14 @@
 // 字幕位置
 import { App } from '../base/bus.ts';
-import { $ } from '../base/dom.ts';
+import { $, panelOpen } from '../base/dom.ts';
 import { store } from '../base/store.ts';
 import { song } from '../song.ts';
-import { dictActive } from '../dictation/dictation.ts';
 import { layout } from '../layouts/switch.ts';
 import { look } from './look.ts';
 import { paintText } from './text.ts';
 import { tokenCache } from './tokenizer.ts';
 
-export const subPosKey = () => (layout === 'b' ? 'subPosB' : 'subPos');   // 劇院另外記自己的
+const subPosKey = () => (layout === 'b' ? 'subPosB' : 'subPos');   // 劇院另外記自己的
 export let subPos = 'below';
 export function setSubPos(v, save = true) {
   if (!['below', 'overlay', 'list'].includes(v)) v = 'below';
@@ -33,7 +32,7 @@ let nowKeep = 0, nowKeepFor = '';
 const longText = (list) => list.reduce((a, x) => (String(x || '').length > a.length ? String(x) : a), '');
 function tallestNow(nl) {
   const ja = longText(song.lines.map(l => l.text));
-  if (!ja || song.lines[0].time === null || dictActive()) return 0;
+  if (!ja || song.lines[0].time === null || panelOpen('dict')) return 0;
   const c = nl.cloneNode(false);
   c.style.cssText = `position:absolute;visibility:hidden;width:${nl.offsetWidth}px`;
   paintText(c, ja);
@@ -86,7 +85,11 @@ export function initSubtitle() {
   new MutationObserver(keepNow).observe($('#nowLine'), { childList: true });
   window.addEventListener('resize', keepNow);
   App.on('tabChange', () => requestAnimationFrame(keepNow));   // 深夜卡拉 OK 換頁時左欄的寬度會變
-  setSubPos(store.get(subPosKey(), 'below'), false);
+  const applyPos = () => setSubPos(store.get(subPosKey(), 'below'), false);
+  applyPos();
+  App.on('layoutChange', applyPos);
+  App.on('lookChange', keepNow);
+  App.on('subReset', () => setSubXY(null));
   if (typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(keepSubInside);
     ro.observe($('#nowLine')); ro.observe($('#playerWrap'));

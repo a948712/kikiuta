@@ -1,11 +1,7 @@
-// 單字本＋間隔重複
+// 單字本的卡片：找卡、排下次複習（間隔重複）
 import * as Furigana from '../../core/furigana.ts';
 import * as SRS from '../../core/srs.ts';
-import { $ } from '../base/dom.ts';
 import { store } from '../base/store.ts';
-import { pickSense } from '../dictionary/popup.ts';
-import { renderVocab } from './list.ts';
-import { review } from './review.ts';
 
 const DAY = 864e5;
 // 單字本搜尋：不分英文大小寫（extra.js 匯出 Anki 也用）
@@ -36,10 +32,6 @@ export function locateWord(line, w) {
 export const vocabAll = () => store.get('vocab', {});
 // 單字本的鍵：通常就是原形（c.w）；同形異音（今日 きょう／こんにち）第二個以後存成「原形【讀音】」，鍵記在 c.k
 export const cardKey = (c) => c.k || c.w;
-// 這個字典小視窗裡的詞，原形的讀音是什麼（字典裡跟歌詞唸法一樣的那個讀音）
-export function readingFor(ctx) {
-  return pickSense(ctx).reading || ((ctx.lookWord || ctx.word.basic) === ctx.word.surface ? ctx.word.reading : '') || '';
-}
 export function vocabKeyFor(voc, base, reading) {
   // 這個讀音已經有自己的卡（例如「辛い【つらい】」）：用那張，不要因為原形那張被刪了又建一張重複的
   const rk = reading ? `${base}【${Furigana.toHira(reading)}】` : '';
@@ -51,18 +43,6 @@ export function vocabKeyFor(voc, base, reading) {
 export function dueCards() {
   const t = Date.now();
   return Object.values(store.peek('vocab', {})).filter(c => c.due <= t).sort((a, b) => a.due - b.due);
-}
-let lastDue = -1;
-export function updateDueBadge() {
-  const at = Date.now();
-  let n = 0;
-  for (const c of Object.values(store.peek('vocab', {}))) if (c.due <= at) n++;
-  // 單字本開著（沒在複習、沒在改卡片）時，該複習的數量變了：面板上的「開始複習」和剩餘時間也要跟著更新
-  if (n !== lastDue && lastDue !== -1 && $('#vocab').classList.contains('active') && !review && !$('#vList .vedit')) { lastDue = n; renderVocab(); }
-  lastDue = n;
-  $('#vocabTab').textContent = n ? `單字本 (${n})` : '單字本';
-  $('#studyTab').textContent = n ? `學習 (${n})` : '學習';
-  $('#studyTab').title = n ? `聽寫、單字本、學習紀錄｜有 ${n} 個單字該複習了` : '聽寫、單字本、學習紀錄';
 }
 // 依回答排下次複習：邏輯在 srs.js（純函式，有單元測試）
 export function schedule(c, g, load = dueLoad(c)) { return SRS.schedule(c, g, Date.now(), load); }
@@ -99,9 +79,4 @@ export function dueText(c) {
   if (d <= 0) return '該複習了';
   if (d < DAY) return d < 3600e3 ? `${Math.ceil(d / 60000)} 分鐘後` : `${Math.round(d / 3600e3)} 小時後`;
   return `${Math.round(d / DAY)} 天後`;
-}
-
-export function initDueBadge() {
-  setInterval(updateDueBadge, 30000);
-  updateDueBadge();
 }

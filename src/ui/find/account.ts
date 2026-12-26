@@ -1,8 +1,9 @@
+import { api } from '../base/api.ts';
 import { confirmAsk } from '../base/dialog.ts';
 import { $, setIcon, showToast } from '../base/dom.ts';
 import { reloadPlayer } from '../player/youtube.ts';
 
-const ytPost = async (p) => (await fetch(p, { method: 'POST', headers: { 'X-App': 'lyrics-player' } })).json();
+const ytPost = async (p) => (await api(p, { method: 'POST' })).json();
 function paintAcct(a) {
   const el = $('#ytAcct');
   $('#ytLogin').disabled = false;
@@ -37,7 +38,7 @@ export function initAccount() {
     let waiting = true;
     const poll = setInterval(async () => {
       try {
-        const m = (await (await fetch('/yt/loginmsg', { headers: { 'X-App': 'lyrics-player' } })).json()).msg;
+        const m = (await (await api('/yt/loginmsg')).json()).msg;
         if (m && waiting) $('#ytAcct').textContent = m;
       } catch {}
     }, 1500);

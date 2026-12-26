@@ -552,12 +552,12 @@ const steps = {
     await p.evaluate(async ({ LS, B }) => {
       const a = __test.app, s = __test.study; a.openSaved('ppppppppppp');
       const src = { type: 'lrclib', label: '附的中文', hit: 8, total: 8, sig: a.lyricSig() }, map = Object.fromEntries(LS.map(x => [x, '附：' + x]));
-      a.store.set('zhlrc:ppppppppppp', { map, src }); a.store.set('zh:ppppppppppp', map); a.store.set('zhsrc:ppppppppppp', src); s.checkTrans();
+      a.store.set('zhlrc:ppppppppppp', { map, src }); a.store.set('zh:ppppppppppp', map); a.store.set('zhsrc:ppppppppppp', src); App.emit('transRecheck');
       await new Promise(q => setTimeout(q, 300)); a.setLines(a.lines.map((l, i) => ({ ...l, text: B[i] })));
     }, { LS, B: LS.map((x, i) => (i ? x + 'よ' : x)) });
     const zh = () => p.$$eval('#lyrics .zh', z => z.map(x => x.textContent));
     await p.waitForFunction(() => { const z = [...document.querySelectorAll('#lyrics .zh')]; return z.length === 8 && z.every(x => x.textContent.startsWith('中：')); }, null, { timeout: 4000 }).catch(async () => { throw new Error('沒有翻譯：' + await zh()); });
-    const was = n; await p.evaluate(async () => { const a = __test.app; for (let i = 0; i < 3; i++) { a.repaintLyrics(); a.setLines(a.lines.map(l => ({ ...l }))); await new Promise(q => setTimeout(q, 100)); } });
+    const was = n; await p.evaluate(async () => { const a = __test.app; for (let i = 0; i < 3; i++) { a.App.emit('textStyle'); a.setLines(a.lines.map(l => ({ ...l }))); await new Promise(q => setTimeout(q, 100)); } });
     must(n === was, `重複翻了 ${n - was} 次`);
     await c.close();
   },

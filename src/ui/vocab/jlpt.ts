@@ -4,9 +4,7 @@ import { JLPT, loadJlpt } from './jlpt-data.ts';
 import { App } from '../base/bus.ts';
 import { $ } from '../base/dom.ts';
 import { store } from '../base/store.ts';
-import { popCtx } from '../dictionary/popup.ts';
 import { tokenizer, trimCache } from '../lyrics/tokenizer.ts';
-import { repaintLyrics } from '../lyrics/view.ts';
 
 let jlptOn = store.get('jlptOn', false);       // 右邊歌詞串要不要標顏色（預設不標）
 let jlptSub = store.get('jlptSub', false);     // 影片字幕（#nowLine，含疊在影片上、全螢幕）要不要也標（預設不標）
@@ -20,7 +18,7 @@ export function ensureJlpt() {
   if (JLPT) return Promise.resolve(true);
   jlptJob ??= loadJlpt().then((ok) => {
     jlptJob = null;
-    if (ok) { jlptCache.clear(); if (jlptOn || jlptSub) repaintLyrics(); }
+    if (ok) { jlptCache.clear(); if (jlptOn || jlptSub) App.emit('textStyle'); }
     return ok;
   });
   return jlptJob;
@@ -60,18 +58,10 @@ function paintJlptSet() {
 }
 
 export function initJlpt() {
-  $('#jlptOn').onchange = (e) => { jlptOn = e.target.checked; store.set('jlptOn', jlptOn); paintJlptSet(); jlptCache.clear(); ensureJlpt(); repaintLyrics(); };
-  $('#jlptSub').onchange = (e) => { jlptSub = e.target.checked; store.set('jlptSub', jlptSub); paintJlptSet(); jlptCache.clear(); ensureJlpt(); repaintLyrics(); };
-  $('#jlptMode').onchange = (e) => { jlptMode = e.target.value; store.set('jlpt', jlptMode); jlptCache.clear(); repaintLyrics(); };
+  $('#jlptOn').onchange = (e) => { jlptOn = e.target.checked; store.set('jlptOn', jlptOn); paintJlptSet(); jlptCache.clear(); ensureJlpt(); App.emit('textStyle'); };
+  $('#jlptSub').onchange = (e) => { jlptSub = e.target.checked; store.set('jlptSub', jlptSub); paintJlptSet(); jlptCache.clear(); ensureJlpt(); App.emit('textStyle'); };
+  $('#jlptMode').onchange = (e) => { jlptMode = e.target.value; store.set('jlpt', jlptMode); jlptCache.clear(); App.emit('textStyle'); };
   paintJlptSet();
   if (jlptOn || jlptSub) ensureJlpt();
   else setTimeout(() => (window.requestIdleCallback || setTimeout)(() => ensureJlpt()), 4000);
-  // 字典小視窗加上 JLPT 等級（study.js 打開字典時發出 'dictOpen'）
-  App.on('dictOpen', async (w) => {
-    if (!JLPT) await ensureJlpt();
-    if (!popCtx || popCtx.word !== w) return;
-    const n = jlptOfWord(w.basic, w.surface);
-    const m = $('#dpMorph');
-    if (n && !m.querySelector('.jlbadge')) { const b = document.createElement('span'); b.className = 'jlbadge jl' + n; b.textContent = 'JLPT N' + n; m.prepend(b, ' '); }
-  });
 }

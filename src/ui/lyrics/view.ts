@@ -2,18 +2,17 @@
 // 沒有歌詞時的說明：還沒選歌、選了歌但沒有歌詞，要做的事不一樣
 import * as LRC from '../../core/lrc.ts';
 import { App } from '../base/bus.ts';
-import { $ } from '../base/dom.ts';
+import { scheduleTick } from '../base/clock.ts';
+import { $, panelOpen } from '../base/dom.ts';
 import { song } from '../song.ts';
-import { dictActive, dictTick, dropQuestion, segAt, segEnd } from '../dictation/dictation.ts';
 import { newSpan, paintProgress, stopProgress } from './progress.ts';
 import { singMode } from './sing.ts';
-import { syncing } from './tapsync.ts';
 import { furiMode, paintText } from './text.ts';
 import { preTokenize, tkReady } from './tokenizer.ts';
-import { aimed, mode, now, pageState, player, playerReady, seek } from '../player/youtube.ts';
+import { now, seek } from '../player/youtube.ts';
 
 let currentIdx = -2;
-export function renderEmpty() {
+function renderEmpty() {
   $('#emptyMsg').style.display = song.lines.length ? 'none' : '';
   $('#emptyTitle').textContent = song.id ? '這首歌還沒有歌詞' : '歌詞會顯示在這裡';
   $('#emptyText').textContent = song.id ? '搜尋歌詞，或貼上自己找到的。' : '載入歌曲後會自動找歌詞，跟著影片捲動。';
@@ -28,7 +27,6 @@ export function paintStamp(box, time) {
 export function setLines(newLines) {
   song.lines = newLines;
   currentIdx = -2;
-  dropQuestion();   // 上一首的聽寫題目、片段不要帶到新歌
   const ol = $('#lyrics');
   ol.innerHTML = '';
   const uniqTexts = [];
@@ -64,50 +62,31 @@ export function setLines(newLines) {
 }
 // 使用者自己捲動歌詞串時，8 秒內不要自動捲回目前這行（不然會一直被拉回來），並顯示「回到目前這行」
 let userScrollUntil = 0;
-let tickRaf = 0;
-function shouldKeepTicking() {
-  // 聽寫片段：剛開始播的幾秒（播放器狀態還沒變成播放）繼續看；暫停了就不用一直跑
-  if (segEnd !== null && performance.now() - segAt < 3000) return true;
-  if (aimed(1500)) return true;   // 暫停中按 ← →：播放器晚一點才回報新的時間，歌詞要跟過去
-  if (mode === 'page') return !pageState.paused;
-  if (playerReady && player.getPlayerState) {
-    const st = player.getPlayerState();
-    if (st === 1 || st === 3) return true; // playing or buffering
-  }
-  return false;
-}
-export function scheduleTick() {
-  if (!tickRaf) tickRaf = requestAnimationFrame(tick);
-}
-export function tick() {
-  tickRaf = 0;
-  dictTick();
-  App.emit('tick');
-  if (syncing) stopProgress();   // 打拍對時中：不要留著上一次亮的字
-  if (!syncing && song.lines.length && song.lines[0].time !== null) {
-    const idx = LRC.indexAt(song.lines, now() - song.offset);
-    if (idx !== currentIdx) {
-      const was = currentIdx, items = $('#lyrics').children;
-      currentIdx = idx; newSpan();
-      // 只有前後兩行之間的樣子會變；-2＝歌詞重畫過，全部重新標
-      const from = was === -2 ? 0 : Math.max(0, Math.min(was, idx)), to = was === -2 ? items.length : Math.min(items.length, Math.max(was, idx) + 1);
-      for (let i = from; i < to; i++) {
-        items[i].classList.toggle('current', i === idx);
-        items[i].classList.toggle('past', i < idx);
-      }
-      paintText($('#nowLine'), dictActive() ? '' : (idx >= 0 ? song.lines[idx].text : ''));
-      if (idx >= 0 && $('#view').classList.contains('active') && performance.now() > userScrollUntil) {
-        items[idx].scrollIntoView({ block: 'center', behavior: 'smooth' });
-      }
+// 照現在的時間標出目前這行、捲到畫面中間、更新字幕和演唱進度（每一格）
+function paint() {
+  if (song.tapping) return stopProgress();   // 打拍對時中：不要留著上一次亮的字
+  if (!song.lines.length || song.lines[0].time === null) return;
+  const idx = LRC.indexAt(song.lines, now() - song.offset);
+  if (idx !== currentIdx) {
+    const was = currentIdx, items = $('#lyrics').children;
+    currentIdx = idx; newSpan();
+    // 只有前後兩行之間的樣子會變；-2＝歌詞重畫過，全部重新標
+    const from = was === -2 ? 0 : Math.max(0, Math.min(was, idx)), to = was === -2 ? items.length : Math.min(items.length, Math.max(was, idx) + 1);
+    for (let i = from; i < to; i++) {
+      items[i].classList.toggle('current', i === idx);
+      items[i].classList.toggle('past', i < idx);
     }
-    paintProgress(idx, now() - song.offset);
+    paintText($('#nowLine'), panelOpen('dict') ? '' : (idx >= 0 ? song.lines[idx].text : ''));
+    if (idx >= 0 && panelOpen('view') && performance.now() > userScrollUntil) {
+      items[idx].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
   }
-  // 要用 scheduleTick：上面的事件（例如 AB 重複跳回起點的 seek）可能已經排了下一次，再排就會變成兩條一起跑、越跑越多
-  if (shouldKeepTicking()) scheduleTick();
+  paintProgress(idx, now() - song.offset);
 }
 /** 目前這行在下一個畫面重畫 */
 export function redrawCurrent() { currentIdx = -2; scheduleTick(); }
-export function repaintLyrics() {
+// 振假名、顏色、羅馬字…的顯示方式變了：每一行的字重畫
+function repaintLyrics() {
   document.body.classList.toggle('furi', furiMode !== 'off' && singMode !== 'kana' && tkReady);
   const items = $('#lyrics').children;
   for (let i = 0; i < items.length && i < song.lines.length; i++) {
@@ -118,6 +97,10 @@ export function repaintLyrics() {
 }
 
 export function initLyricsView() {
+  App.on('paint', paint);
+  App.on('videoChange', renderEmpty);
+  App.on('textStyle', repaintLyrics);
+  for (const ev of ['offsetChange', 'tabChange'] as const) App.on(ev, redrawCurrent);
   (() => {
     const view = $('#view'), btn = $('#backToNow');
     const mark = () => { userScrollUntil = performance.now() + 8000; btn.hidden = false; clearTimeout(mark.t); mark.t = setTimeout(() => { btn.hidden = true; }, 8000); };

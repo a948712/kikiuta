@@ -3,7 +3,6 @@ import * as Furigana from '../../core/furigana.ts';
 import { App } from '../base/bus.ts';
 import { $ } from '../base/dom.ts';
 import { song } from '../song.ts';
-import { repaintLyrics } from './view.ts';
 
 export let tokenizer = null;       // { tokenize(text) -> Token[] }
 export let tkReady = false;
@@ -39,7 +38,7 @@ export function preTokenize(texts) {
   if (!todo.length) return;
   const id = ++kmSeq;
   kmWorker.postMessage({ type: 'tokenize', id, texts: todo });
-  kmWait.set(id, () => { repaintLyrics(); });
+  kmWait.set(id, () => { App.emit('textStyle'); });
 }
 export function tokenizeAsync(text) {
   if (!text) return Promise.resolve([]);
@@ -83,7 +82,7 @@ function loadTokenizerMainThread() {
         },
       };
       tkReady = true; state.textContent = '';
-      repaintLyrics();
+      App.emit('textStyle');
       App.emit('tokenizerReady');
     });
   };
@@ -126,7 +125,7 @@ function loadTokenizer() {
       };
       const uniq = [...new Set(song.lines.map(l => l.text).filter(Boolean))];
       if (uniq.length) preTokenize(uniq);
-      else repaintLyrics();
+      else App.emit('textStyle');
       App.emit('tokenizerReady');
     } else if (msg.type === 'tokens') {
       const cb = kmWait.get(msg.id);

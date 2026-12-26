@@ -1,12 +1,11 @@
 import { App } from '../base/bus.ts';
 import { confirmAsk } from '../base/dialog.ts';
-import { $, el, setIcon } from '../base/dom.ts';
+import { $, el, panelOpen, setIcon } from '../base/dom.ts';
 import { fillList } from '../base/longlist.ts';
 import { store } from '../base/store.ts';
 import { hira } from '../dictionary/lookup.ts';
 import { openDict } from '../dictionary/popup.ts';
-import { renderStats } from '../stats/page.ts';
-import { cardKey, cardMatches, dueText, updateDueBadge, vocabAll, vocabKeyFor } from './cards.ts';
+import { cardKey, cardMatches, dueText, vocabAll, vocabKeyFor } from './cards.ts';
 
 // 單字本的卡片，新加的在前面；資料沒變就用上次排好的（只讀不改）
 let vocMemo = { raw: null, all: [], hay: new Map() };
@@ -50,7 +49,7 @@ function vocabRow(c) {
   del.onclick = async (e) => {
     e.stopPropagation();
     if (!await confirmAsk(`從單字本刪除「${c.w}」？`, '刪除')) return;
-    const v = vocabAll(); delete v[cardKey(c)]; store.set('vocab', v); renderVocab(); updateDueBadge();
+    const v = vocabAll(); delete v[cardKey(c)]; store.set('vocab', v); App.emit('vocabChange');
   };
   const edit = document.createElement('button'); edit.className = 'vpen'; setIcon(edit, 'pencil'); edit.title = '改讀音、意思、筆記';
   edit.setAttribute('aria-label', `修改 ${c.w}`);
@@ -74,7 +73,7 @@ function editCard(li, key) {
   const save = () => {
     const to = saveCard(key, { r: inputs.r.value, m: inputs.m.value, note: inputs.note.value });
     if (!to) { err.textContent = `單字本裡已經有「${c.w}${inputs.r.value.trim() ? `（${inputs.r.value.trim()}）` : ''}」這張卡了。`; inputs.r.focus(); return; }
-    key = to; close(); updateDueBadge();
+    key = to; close(); App.emit('vocabChange');
   };
   for (const [k, name] of [['r', '讀音'], ['m', '意思'], ['note', '筆記']]) {
     const lab = el('label', '', name), i = el(k === 'm' ? 'textarea' : 'input');
@@ -115,6 +114,7 @@ function saveCard(key, { r, m, note }) {
 
 export function initVocabList() {
   $('#vFilter').oninput = () => renderVocab();
-  App.on('tabChange', (n) => { if (n === 'vocab') renderVocab(); if (n === 'stats') renderStats(); });
+  App.on('tabChange', (n) => { if (n === 'vocab') renderVocab(); });
+  App.on('vocabChange', () => { if (panelOpen('vocab')) renderVocab(); });
   $('#vFilter').onkeydown = (e) => e.stopPropagation();
 }

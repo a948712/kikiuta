@@ -4,11 +4,10 @@
 // 每首歌一份的翻譯和聽寫成績（later：主程式說的 key 開頭）可能有幾千筆，畫面出來之後才在背景讀；
 // 還沒讀到就要用的話，當場同步讀進來，所以對其他程式來說跟一次全部讀好是一樣的。
 // 第一次開新版：把舊的 localStorage 全部搬過去（localStorage 原封不動留著當備份）。
+import { api, APP_HEADERS } from './api.ts';
 import { App } from './bus.ts';
 import { showToast } from './dom.ts';
-import { showBroken } from './errors.ts';
 
-const API_HEADERS_APP = { 'X-App': 'lyrics-player' };
 const DATA = new Map();
 export let dataOk = false;
 // 讀不到資料（主程式有回應但出錯）：不要默默改用 localStorage（那次的修改下次開程式會看不到），
@@ -25,7 +24,7 @@ function syncGet(url) {
     try {
       x = new XMLHttpRequest();
       x.open('GET', url, false);
-      x.setRequestHeader('X-App', 'lyrics-player');
+      x.setRequestHeader('X-App', APP_HEADERS['X-App']);
       x.setRequestHeader('X-Part', 'first');
       x.send();
     } catch (err) { lastErr = err; x = null; }
@@ -60,18 +59,18 @@ function laterNow(key) {
     laterGot.add(id);
     for (const [k, v] of Object.entries(j.data)) DATA.set(k, v);
     checkBroken(j);
-  } catch (err) { laterKeys = null; readFailed(err); setTimeout(showBroken); }
+  } catch (err) { laterKeys = null; readFailed(err); }
 }
 export async function laterSoon() {
   if (!laterKeys) return;
   try {
-    const r = await fetch('/data/later', { headers: API_HEADERS_APP });
+    const r = await api('/data/later');
     if (!r.ok) throw new Error('HTTP ' + r.status);
     takeLater(await r.json());
     App.emit('dataReady');
   } catch (err) {
     if (laterKeys) laterNow();   // 沒讀到：再用同步的方式試，還是不行就改成唯讀並提示
-    else { readFailed(err); showBroken(); }
+    else { readFailed(err); App.emit('dataBroken'); }
   }
 }
 (() => {
@@ -94,7 +93,7 @@ export async function laterSoon() {
       }
       const y = new XMLHttpRequest();
       y.open('POST', '/data/set', false);
-      y.setRequestHeader('X-App', 'lyrics-player');
+      y.setRequestHeader('X-App', APP_HEADERS['X-App']);
       y.setRequestHeader('Content-Type', 'application/json');
       y.send(JSON.stringify({ set, migrated: true }));
       if (y.status !== 200) throw new Error('搬移舊資料失敗 HTTP ' + y.status);
@@ -139,8 +138,8 @@ export function flushData() {
       if (k in set) pendingSet[k] = set[k]; else if (del.includes(k)) pendingDel.add(k);
     }
   };
-  inflight = fetch('/data/set', {
-    method: 'POST', headers: { ...API_HEADERS_APP, 'Content-Type': 'application/json' },
+  inflight = api('/data/set', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
     body, keepalive,
   }).then(async (r) => {
     let j = null;

@@ -1,14 +1,14 @@
 // 跟唱模式
+import { App } from '../base/bus.ts';
 import { $ } from '../base/dom.ts';
 import { blurSoon } from '../base/format.ts';
 import { store } from '../base/store.ts';
-import { repaintLyrics } from './view.ts';
 
 export let singMode = store.get('sing', 'off');
 function applySing() {
   $('#singMode').value = singMode;
   document.body.classList.toggle('sing-hide', singMode === 'hide');
-  repaintLyrics();
+  App.emit('textStyle');
 }
 
 export function initSing() {

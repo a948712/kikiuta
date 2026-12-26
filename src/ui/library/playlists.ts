@@ -4,16 +4,16 @@
 // 'plMeta'    = { 影片ID: { title, artist } }：從 YouTube Music／YouTube 播放清單匯入、還沒存歌詞的歌的名字
 import { App } from '../base/bus.ts';
 import { askDialog } from '../base/dialog.ts';
-import { $, setIcon, showToast } from '../base/dom.ts';
+import { $, panelOpen, setIcon, showToast } from '../base/dom.ts';
 import { fillList } from '../base/longlist.ts';
 import { store } from '../base/store.ts';
 import { hasLyrics, song } from '../song.ts';
-import { pickVideo } from '../find/load.ts';
 import { songLevelText } from './difficulty.ts';
 import { libIds, libName, openSaved, saveIfDirty } from './library.ts';
+import { pickVideo } from './pick.ts';
 import { info } from '../player/info.ts';
 import { looping } from '../player/repeat.ts';
-import { mode, pageState, player, playerReady, seek } from '../player/youtube.ts';
+import { mode, onEnd, pageState, player, playerReady, seek } from '../player/youtube.ts';
 import { showTab } from '../shell/tabs.ts';
 import { flushStats, stats } from '../stats/record.ts';
 import { dictTotals } from '../stats/totals.ts';
@@ -209,11 +209,10 @@ function plStart(ids, from = 0) {
   plPlayIdx();
 }
 let plEndAt = 0;
-// 一首播完時呼叫 onSongEnd；回傳 true 表示已經換下一首
-// app.js 在影片不能播（已刪除、不公開、不能嵌入…）時呼叫：正在播歌單就跳下一首；回傳 true 表示有處理
 let plSkipped = 0;   // 連續跳過幾首
-export function onSongError(id, why) {
-  if (!plPlaying || plAsking || !store.get('plAuto', true) || plPlaying.order[plPlaying.idx] !== id) return false;
+// 影片不能播（已刪除、不公開、不能嵌入…）：正在播歌單就跳下一首；打拍對時中不要跳
+function skipBroken({ id, why }) {
+  if (!plPlaying || plAsking || song.tapping || !store.get('plAuto', true) || plPlaying.order[plPlaying.idx] !== id) return;
   const saved = store.peek('library', {})[id], meta = store.get('plMeta', {})[id];
   const name = (saved && libName(saved, id)) || (meta && meta.title) || info.title || id;
   plSkipped++;
@@ -221,26 +220,29 @@ export function onSongError(id, why) {
     plPlaying = null; if (plWait) plWait.cancel();
     showToast(`「${name}」不能播放（${why}），後面沒有歌了，歌單播完了。`);
     renderPlist();
-    return true;
+    return;
   }
   plPlaying.idx++;
   showToast(`「${name}」不能播放（${why}），自動跳到下一首${plSkipped > 1 ? `（已連續跳過 ${plSkipped} 首）` : ''}。`);
   plPlayIdx();
-  return true;
 }
-export function onSongEnd() {
-  if (!plPlaying || !store.get('plAuto', true)) return false;
-  if (plAsking) return true;
-  if (performance.now() - plEndAt < 3000) return true;   // 同一次播完只處理一次
-  if (plPlaying.order[plPlaying.idx] !== song.id) { plPlaying = null; return false; }   // 中途自己換了別首
+// 一首播完：換下一首
+function playNext() {
+  if (!plPlaying || !store.get('plAuto', true)) return undefined;
+  if (plAsking) return 'playing';
+  if (performance.now() - plEndAt < 3000) return 'playing';   // 同一次播完只處理一次
+  if (plPlaying.order[plPlaying.idx] !== song.id) { plPlaying = null; return undefined; }   // 中途自己換了別首
   plEndAt = performance.now();
   plPlaying.idx++;
-  if (plPlaying.idx >= plPlaying.order.length) { plPlaying = null; showToast('歌單播完了。'); renderPlist(); return false; }
+  if (plPlaying.idx >= plPlaying.order.length) { plPlaying = null; showToast('歌單播完了。'); renderPlist(); return undefined; }
   plPlayIdx();
-  return true;
+  return 'playing';
 }
 
 export function initPlaylists() {
+  onEnd(playNext);
+  App.on('videoError', skipBroken);
+  App.on('levelsChange', () => { if (panelOpen('plist')) renderPlist(); });
   // 刪掉歌曲時選「全部刪除」才一起清掉它的學習進度標記（只刪歌曲的話保留，加回來還在）
   App.on('deleteSong', ({ id, all }) => {
     if (!all) return;

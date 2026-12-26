@@ -1,13 +1,11 @@
 // AB 段落重複
 import * as LRC from '../../core/lrc.ts';
 import { App } from '../base/bus.ts';
-import { $, showToast } from '../base/dom.ts';
+import { $, panelOpen, showToast } from '../base/dom.ts';
 import { blurSoon, fmtT } from '../base/format.ts';
 import { store } from '../base/store.ts';
 import { song } from '../song.ts';
-import { dictActive } from '../dictation/dictation.ts';
-import { syncing } from '../lyrics/tapsync.ts';
-import { now, pause, seek, videoDuration } from './youtube.ts';
+import { now, onEnd, pause, seek, videoDuration } from './youtube.ts';
 import { countAgain } from '../stats/record.ts';
 
 export let ab = null;          // { a, b }（影片時間，秒）
@@ -32,16 +30,16 @@ export function abStart(a, b) {
 let loopOne = false, loopAt = -Infinity;
 function setLoop(on) { loopOne = on; $('#loopOne').classList.toggle('on', on); $('#loopOne').setAttribute('aria-pressed', String(on)); store.set('loopOne', on); }
 export const looping = () => loopOne;
-// 一首播完時先問這裡；回傳 true＝已經從頭再播
-export function loopSong() {
-  if (!loopOne || playStop !== null) return false;   // 單字卡「聽例句」剛好播到影片結尾：不是把歌聽完
-  if (performance.now() - loopAt < 1000) return true;   // 同一次播完只處理一次
+// 一首播完：開著單首重播就從頭再播
+function loopSong() {
+  if (!loopOne || playStop !== null) return undefined;   // 單字卡「聽例句」剛好播到影片結尾：不是把歌聽完
+  if (performance.now() - loopAt < 1000) return 'playing';   // 同一次播完只處理一次
   loopAt = performance.now(); countAgain();
   seek(0);
-  return true;
+  return 'playing';
 }
-// 每個畫面更新都會由 app.js 的 tick() 發出 'tick' 事件
-export function studyTick() {
+// 段落重複、「聽例句」播到停止的時間（每一格）
+function repeatTick() {
   if (ab && abVid !== song.id) { ab = null; abShow(); }
   if (playStop !== null && performance.now() - playStopAt >= 700) {
     const t = now();
@@ -49,13 +47,15 @@ export function studyTick() {
     if (t > playStop + 1.5 || t < playStart - 1) playStop = null;
     else if (t >= playStop) { playStop = null; pause(); }
   }
-  if (!ab || ab.b === null || dictActive() || syncing) return;
+  if (!ab || ab.b === null || panelOpen('dict') || song.tapping) return;
   if (performance.now() - abSeekAt < 600) return;   // 剛跳轉時播放器回報的時間可能還是舊的
   if (now() >= ab.b) { abSeekAt = performance.now(); seek(ab.a); }
 }
 
 export function initRepeat() {
   App.on('videoChange', () => { playStop = null; });
+  App.on('tick', repeatTick);
+  onEnd(loopSong);
   $('#abA').onclick = (e) => { blurSoon(e); if (!song.id) return; ab = { a: now(), b: null }; abVid = song.id; abShow(); };
   $('#abB').onclick = (e) => {
     blurSoon(e); if (!song.id) return;

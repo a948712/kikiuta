@@ -1,33 +1,10 @@
-// 載入
+// 搜尋框的「搜尋 / 載入」：貼網址就載入，其他當成關鍵字搜尋
 import * as LRC from '../../core/lrc.ts';
-import { App } from '../base/bus.ts';
 import { notify } from '../base/dialog.ts';
 import { $ } from '../base/dom.ts';
-import { store } from '../base/store.ts';
-import { hasLyrics, song } from '../song.ts';
 import { closeSearch, searchYT, showPlaylist } from './search.ts';
-import { openSaved, saveIfDirty } from '../library/library.ts';
-import { setLines } from '../lyrics/view.ts';
-import { loadVideo } from '../player/youtube.ts';
+import { pickVideo } from '../library/pick.ts';
 
-let pickSeq = 0;
-export async function pickVideo(id, opts) {
-  const seq = ++pickSeq;
-  if (song.id && id !== song.id) {
-    await saveIfDirty();
-    if (seq !== pickSeq) return;   // 等存檔對話框時又選了別首：以最後選的為準
-    setLines([]);
-  } else if (song.dirty) {   // 又點了同一首：openSaved 會重新載入存好的那份，改過的先存起來
-    if (store.peek('library', {})[id]) await saveIfDirty();
-    if (seq !== pickSeq) return;
-  }
-  App.emit('pickVideo', !!(opts && opts.searched));   // layout.js：從搜尋選的歌，換到播放頁
-  if (store.peek('library', {})[id]) return openSaved(id);
-  const pasted = !song.id && hasLyrics();   // 還沒載入影片就先貼好的歌詞：算是這首還沒儲存的歌詞
-  $('#library').value = '';
-  loadVideo(id, opts);
-  if (pasted) song.dirty = true;
-}
 // 搜尋框的字是不是網址／影片 ID（避免把帶連字號的 11 字元歌名當成影片 ID）
 function idFromInput(text) {
   text = text.trim();

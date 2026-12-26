@@ -1,27 +1,20 @@
-// 點單字看意思（左鍵）
-// 目前唱到的那一行（右邊歌詞串）和影片下方／疊在影片上的字幕：左鍵點詞就查字典。
-// 其他行點了照舊是跳到那一行；漢字上的振假名點了照舊是改讀音（小視窗裡也有查字典）。
-import * as Furigana from '../../core/furigana.ts';
+// 查字典的小視窗：字典結果、AI 校驗、加入單字本
 import { posZh } from '../../shared/dictionary.ts';
 import { App } from '../base/bus.ts';
 import { $, el, setIcon } from '../base/dom.ts';
 import { store } from '../base/store.ts';
 import { aiCheckDict, markBest } from './ai.ts';
-import { openGrammar } from './grammar.ts';
 import { hira, lookupAll } from './lookup.ts';
-import { charAtPoint, lineCtx, lineOf, walkLine, wordAt, wordAtAsync } from './pick.ts';
+import { pickSense, readingFor } from './sense.ts';
 import { logDay } from '../stats/record.ts';
-import { readingFor, updateDueBadge, vocabKeyFor } from '../vocab/cards.ts';
-import { renderVocab } from '../vocab/list.ts';
+import { vocabKeyFor } from '../vocab/cards.ts';
+import { ensureJlpt, jlptOfWord } from '../vocab/jlpt.ts';
 
 export let popCtx = null;       // { word, line, vid, t, end, title }
-export const jishoCache = new Map();
-// 改讀音的小視窗裡的「查字典」
-let lastRuby = null;
 export function openDict(w, ctx, x, y) {
   const pop = $('#dictPop');
-  if (popCtx && popCtx.aiAbort) popCtx.aiAbort.abort();   // 換查別的字：上一個字的 AI 校驗停掉
-  popCtx = { ...(ctx || {}), word: w };
+  if (popCtx) popCtx.aiAbort.abort();   // 換查別的字：上一個字的 AI 校驗停掉
+  const me = popCtx = { ...(ctx || {}), word: w, aiAbort: new AbortController() };
   $('#dpWord').textContent = w.basic;
   $('#dpRead').textContent = w.reading && w.basic === w.surface ? w.reading : '';
   const morph = [];
@@ -37,21 +30,14 @@ export function openDict(w, ctx, x, y) {
   pop.style.left = Math.max(8, Math.min(innerWidth - W - 8, x - W / 2)) + 'px';
   pop.style.top = (y + 14 + H > innerHeight ? Math.max(8, y - H - 14) : y + 14) + 'px';
   logDay('lookups');
-  const show = (res) => { if (popCtx && popCtx.word === w) { Object.assign(popCtx, res); renderDict(res); setAddBtn(); } };
+  const show = (res) => { if (popCtx === me) { Object.assign(popCtx, res); renderDict(res); setAddBtn(); } };
   $('#dpAi').hidden = true;
-  lookupAll(w, show).then((res) => { show(res); aiCheckDict(w); });   // 先顯示字典，英文解釋的中文翻譯好了再補上，最後 AI 校驗
+  lookupAll(w, show).then((res) => { show(res); aiCheckDict(me, setAddBtn); });   // 先顯示字典，英文解釋的中文翻譯好了再補上，最後 AI 校驗
   App.emit('dictOpen', w);
 }
 export function closeDict() {
-  if (popCtx && popCtx.aiAbort) popCtx.aiAbort.abort();   // 視窗關了：AI 校驗不用再跑（不再計費）
+  if (popCtx) popCtx.aiAbort.abort();   // 視窗關了：AI 校驗不用再跑（不再計費）
   $('#dictPop').hidden = true; popCtx = null;
-}
-// 這個詞在這句唸什麼 → 是字典的哪一筆。前面的優先：自己改過的讀音 → AI 看整句判斷的 → 斷詞的讀音
-export function pickSense(ctx) {
-  const w = ctx.word, ai = ctx.ai || {}, base = ctx.lookWord || w.basic;
-  const here = { s: w.surface, r: w.reading };
-  const byAi = [!ai.base || ai.base === base ? { s: base, r: ai.reading } : null, { s: ai.word || w.surface, r: ai.surfaceReading }];
-  return Furigana.pickEntry(ctx.jisho, base, w.own ? [here, ...byAi] : [...byAi, here]);
 }
 function renderDict(res) {
   const body = $('#dpBody'); body.innerHTML = '';
@@ -106,7 +92,7 @@ function renderDict(res) {
   });
   if (res.pending) body.appendChild(el('p', 'dpsrc', '解釋的中文翻譯載入中…'));
   if (zh || zhSenses) body.appendChild(el('p', 'dpsrc', '中文由 Google 翻譯，僅供參考。'));
-  markBest();
+  markBest(popCtx);
 }
 function meaningOf(res) {
   if (!res) return '';
@@ -125,7 +111,7 @@ function popCardKey(voc) {
   const old = voc[base], ent = !voc[key] && old && Array.isArray(popCtx.jisho) && popCtx.jisho[pickSense(popCtx).i];
   return ent && (ent.japanese || []).some(j => j.word === base && hira(j.reading) === hira(old.r)) ? base : key;
 }
-export function setAddBtn() {
+function setAddBtn() {
   if (!popCtx) return;
   const voc = store.peek('vocab', {});
   const key = popCardKey(voc);
@@ -136,49 +122,17 @@ export function setAddBtn() {
     $('#dpNote').value = (voc[key] && voc[key].note) || '';
   }
 }
-let downAt = null;
+
+// JLPT 等級（等級資料可能還沒載好：等它，視窗還開著同一個字才加）
+async function addLevel(w) {
+  await ensureJlpt();
+  if (!popCtx || popCtx.word !== w) return;
+  const n = jlptOfWord(w.basic, w.surface), m = $('#dpMorph');
+  if (n && !m.querySelector('.jlbadge')) { const b = el('span', 'jlbadge jl' + n, 'JLPT N' + n); m.prepend(b, ' '); }
+}
 
 export function initDictPopup() {
-  document.addEventListener('contextmenu', async (e) => {
-    const target = e.target.closest && e.target.closest('#lyrics li, #nowLine, #vLine');
-    if (!target) return;
-    const el = target.matches('#lyrics li') ? target.querySelector('.txt') : target;
-    if (!el) return;
-    e.preventDefault();
-    const pos = charAtPoint(el, e.clientX, e.clientY);
-    const { text } = walkLine(el), ctx = el.id === 'vLine' ? null : lineCtx(lineOf(el));   // 先記下是哪一行：等斷詞的時候可能換到下一行、歌詞重畫
-    const w = await wordAtAsync(text, pos);
-    if (!w) {   // 點在單字以外（時間、空白、標點）：講解整句文法（extra.js）
-      if (el.id !== 'vLine') openGrammar(ctx, e.clientX, e.clientY);
-      return;
-    }
-    openDict(w, ctx, e.clientX, e.clientY);
-  });
-  document.addEventListener('click', (e) => {
-    const r = e.target.closest && e.target.closest('ruby[data-base]');
-    if (r) lastRuby = r;
-    const pop = $('#dictPop');
-    if (!pop.hidden && !App.dictDock && !e.target.closest('#dictPop') && !e.target.closest('#feLookup')) closeDict();
-  }, true);
-  $('#feLookup').onclick = async () => {
-    const r = lastRuby; if (!r || !r.isConnected) return;
-    const el = r.closest('.txt, #nowLine'); if (!el) return;
-    const { text, found } = walkLine(el, { node: r, off: 0 }), ctx = lineCtx(lineOf(el)), b = r.getBoundingClientRect();
-    const w = (await wordAtAsync(text, found)) || { surface: r.dataset.base, basic: r.dataset.base, reading: r.dataset.orig || '' };
-    $('#feCancel').click();
-    openDict(w, ctx, b.left + b.width / 2, b.bottom);
-  };
-  // 視窗打開後內容才變多（字典結果、AI 校驗）：下緣超出畫面就往上移，不然「加入單字本」那排按鈕會按不到。文法解說也一樣。
-  {
-    const keepIn = (pop) => {
-      if (pop.hidden) return;
-      const r = pop.getBoundingClientRect();
-      if (r.bottom > innerHeight - 8) pop.style.top = Math.max(8, innerHeight - 8 - r.height) + 'px';
-    };
-    const pops = [$('#dictPop'), $('#gramPop')], ro = new ResizeObserver(() => pops.forEach(keepIn));
-    for (const pop of pops) ro.observe(pop);
-    window.addEventListener('resize', () => pops.forEach(keepIn));
-  }
+  App.on('dictOpen', addLevel);
   $('#dpClose').onclick = () => closeDict();
   $('#dpJisho').onclick = () => { if (popCtx) window.open('https://jisho.org/search/' + encodeURIComponent(popCtx.word.basic)); };
   $('#dpWeblio').onclick = () => { if (popCtx) window.open('https://cjjc.weblio.jp/content/' + encodeURIComponent(popCtx.lookWord || popCtx.word.basic)); };
@@ -206,27 +160,9 @@ export function initDictPopup() {
     store.put('vocab', key, card);
     if (!old) logDay('words');
     setAddBtn();
-    updateDueBadge();
-    if ($('#vocab').classList.contains('active')) renderVocab();
+    App.emit('vocabChange');
   };
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !$('#dictPop').hidden && !e.target.closest('#furiEdit')) { closeDict(); e.stopPropagation(); }   // 正在改讀音：先關改讀音的小視窗
-  }, true);
-  document.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; }, true);
-  document.addEventListener('click', async (e) => {
-    if (e.button !== 0 || !e.target.closest) return;
-    if (!App.wordClick && e.target.closest('ruby[data-base]')) return;
-    const li = e.target.closest(App.wordClick ? '#lyrics li' : '#lyrics li.current');
-    const el = li ? li.querySelector('.txt') : e.target.closest('#nowLine');
-    if (!el || (li && !e.target.closest('.txt'))) return;
-    if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 4) return;   // 是拖動字幕，不是點
-    const pos = charAtPoint(el, e.clientX, e.clientY);
-    const text = walkLine(el).text;
-    // 跟右鍵一樣：這句還沒斷詞（剛換歌、快取被清掉）就等斷詞好再查，不要當成沒點到詞
-    if (pos < 0 || !text[pos] || /[\s\p{P}\p{S}]/u.test(text[pos])) return;
-    e.stopPropagation(); e.preventDefault();
-    const ctx = lineCtx(lineOf(el)), x = e.clientX, y = e.clientY;
-    const w = wordAt(text, pos) || await wordAtAsync(text, pos);
-    if (w) openDict(w, ctx, x, y);
   }, true);
 }

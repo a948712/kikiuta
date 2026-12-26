@@ -1,5 +1,6 @@
 // 備份與還原
 import * as BackupMerge from '../../core/backupmerge.ts';
+import { api } from '../base/api.ts';
 import { askDialog } from '../base/dialog.ts';
 import { $ } from '../base/dom.ts';
 import { download, stamp } from '../base/format.ts';
@@ -70,7 +71,7 @@ export function initBackup() {
   $('#bkAuto').onclick = async (e) => {
     e.target.blur();
     let list = [];
-    try { list = (await (await fetch('/data/backups', { headers: { 'X-App': 'lyrics-player' } })).json()).list || []; } catch {}
+    try { list = (await (await api('/data/backups')).json()).list || []; } catch {}
     if (!list.length) { askDialog('還沒有自動備份。程式每天會自動備份一次，保留最近 7 天。', ['知道了']); return; }
     const label = (b) => {
       const m = b.name.match(/^(\d{4}-\d{2}-\d{2})(-before-restore-(\d+))?$/);
@@ -86,10 +87,7 @@ export function initBackup() {
     await store.pause();   // 還原時不要把畫面上舊的資料送去寫檔（會蓋掉剛還原的）
     let r = null;
     try {
-      r = await (await fetch('/data/restore', {
-        method: 'POST', headers: { 'X-App': 'lyrics-player', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: shown[pick].name }),
-      })).json();
+      r = await (await api('/data/restore', { json: { name: shown[pick].name } })).json();
     } catch (err) { r = { error: err.message }; }
     if (!r || r.error || !r.ok) {
       const partial = r && Array.isArray(r.failed) && r.failed.length;

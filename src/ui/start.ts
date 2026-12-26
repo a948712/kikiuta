@@ -10,6 +10,7 @@ import { initAiExplain } from './dictation/explain.ts';
 import { initAiDict } from './dictionary/ai.ts';
 import { initGrammar } from './dictionary/grammar.ts';
 import { initLookup } from './dictionary/lookup.ts';
+import { initDictClicks } from './dictionary/clicks.ts';
 import { initDictPopup } from './dictionary/popup.ts';
 import { initAccount } from './find/account.ts';
 import { initAiName } from './find/ainame.ts';
@@ -40,6 +41,7 @@ import { initLyricsView, setLines } from './lyrics/view.ts';
 import { initAutoPause } from './player/autopause.ts';
 import { initHotkeys } from './player/hotkeys.ts';
 import { initRepeat } from './player/repeat.ts';
+import { initSegment } from './player/segment.ts';
 import { initSpeed } from './player/speed.ts';
 import { initYoutube } from './player/youtube.ts';
 import { initBackup } from './settings/backup.ts';
@@ -51,10 +53,10 @@ import { initTabs } from './shell/tabs.ts';
 import { initStatsPage } from './stats/page.ts';
 import { initStatsRecord } from './stats/record.ts';
 import { initStatsTotals } from './stats/totals.ts';
-import { initTranslation } from './translate/display.ts';
+import { initTranslation } from './translate/control.ts';
 import { initTransSources } from './translate/sources.ts';
 import { initAnki } from './vocab/anki.ts';
-import { initDueBadge } from './vocab/cards.ts';
+import { initDueBadge } from './vocab/badge.ts';
 import { initFamiliarity } from './vocab/familiarity.ts';
 import { initJlpt } from './vocab/jlpt.ts';
 import { initVocabList } from './vocab/list.ts';
@@ -70,6 +72,7 @@ export function start(mobile?: () => void) {
 
   // 播放器和歌詞
   initYoutube();
+  initSegment();
   initLyricsView();
   initProgress();
   initReadings();
@@ -99,6 +102,7 @@ export function start(mobile?: () => void) {
   initHotkeys();
   initSing();
   initDictPopup();
+  initDictClicks();
   initDueBadge();
   initVocabList();
   initReview();

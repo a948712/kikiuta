@@ -2,8 +2,8 @@
 import { App } from '../base/bus.ts';
 import { $ } from '../base/dom.ts';
 import { store } from '../base/store.ts';
+import { lyricTexts } from '../song.ts';
 import { AI_NAME, aiCfg, aiConfig, MODEL_NAME, provCfg, usdTwd } from './config.ts';
-import { lyricTexts } from '../translate/sources.ts';
 
 export const fmtTWD = (usd) => {
   const t = usd * usdTwd();

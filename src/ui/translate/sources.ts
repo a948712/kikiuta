@@ -1,38 +1,23 @@
-// 翻譯來源：現成人工翻譯優先
-// 'zhsrc:<影片ID>' = { type: 'lrclib'|'ytcc'|'web'|'paste'|'google'|'ai', label, url?, hit?, total?, sig?, user? }
-// ytcc＝影片上傳者附的中文字幕（不含自動翻譯），照時間對到歌詞
-// lrclib＝歌詞本身附的中文（LRCLIB／貼上的歌詞裡日文後面帶的中文），由 app.js 的 cleanLyrics 存，另存一份在 'zhlrc:<影片ID>'
+// 自動選翻譯來源（現成的人工翻譯優先），和「找歌詞」分頁裡自己選來源的地方
 import * as LRCLIB from '../../core/lrclib.ts';
 import * as LyricClean from '../../core/lyricclean.ts';
 import * as TransAlign from '../../core/transalign.ts';
 import * as ZhTw from '../../core/zhtw.ts';
+import { api } from '../base/api.ts';
 import { App } from '../base/bus.ts';
 import { $, showToast } from '../base/dom.ts';
 import { blurSoon } from '../base/format.ts';
 import { store } from '../base/store.ts';
-import { lyricSig, song } from '../song.ts';
+import { lyricSig, lyricTexts, song } from '../song.ts';
 import { aiConfig, aiFailed, aiReady, aiTried, srcText } from '../ai/config.ts';
-import { API_HEADERS } from '../dictionary/lookup.ts';
 import { ccZh } from '../find/captions.ts';
-import { CN_NOTE } from '../lyrics/clean.ts';
 import { info } from '../player/info.ts';
 import { norm2, translateAI } from './ai.ts';
-import { aiJobs, checkTrans, paintAiCancel, paintTrans, trans, transKey, transMap } from './display.ts';
+import { setTranslation, useGoogle } from './apply.ts';
+import { paintAiCancel, paintTrans } from './display.ts';
 import { translateAll } from './google.ts';
+import { aiJobs, lrcZh, recheckTrans, srcKey, trans, transKey, transMap, transSrc } from './state.ts';
 
-const srcKey = () => 'zhsrc:' + (song.id || '');
-export function transSrc() {
-  const s = song.id ? store.get(srcKey(), null) : null;
-  if (!s) return null;
-  if (s.type === 'yt' || s.type === 'ytauto') return null;          // 「用影片的中文字幕」已拿掉，舊的當作沒有
-  if ((s.type === 'lrclib' || s.type === 'ytcc') && s.sig !== lyricSig()) return null;     // 換了歌詞，原本附的翻譯不適用
-  return s;
-}
-// 這份歌詞本身附的中文翻譯（沒有就回 null）
-function lrcZh() {
-  const z = song.id ? store.get('zhlrc:' + song.id, null) : null;
-  return z && z.src && z.src.sig === lyricSig() ? z : null;
-}
 let trCands = [];       // 網路翻譯候選
 export function showSrc() {
   const s = transSrc();
@@ -45,18 +30,6 @@ export function showSrc() {
   $('#trClear').hidden = !s || !['web', 'paste'].includes(s.type);
   $('#trSrcView').textContent = trans.on && s ? `中文翻譯來源：${s.label}${s.type === 'google' ? '' : cov}　（到「找歌詞」分頁可以換）` : '';
 }
-// 所有來源的翻譯都從這裡套用：簡體先轉成繁體再存
-export function setTranslation(raw, from) {
-  if (!song.id) return;
-  const map = ZhTw.map(raw), src = map === raw ? from : { ...from, label: from.label + CN_NOTE };
-  trans.gen++;
-  const job = aiJobs.get(song.id);
-  if (job) job.other = true;   // AI 還在翻時選了別的翻譯：AI 翻好只存起來，不要蓋掉
-  store.set(transKey(), map); store.set(srcKey(), src);
-  showSrc(); renderCands(); paintTrans();
-  if (src.type === 'google') translateAll();
-}
-export const lyricTexts = () => song.lines.map(l => l.text || '');
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 // 沒有歌名資料時，用跟找歌詞一樣的方式從影片標題拆出歌名／歌手（不要整段亂刪：「Official髭男dism」是團名）
 function searchQuery() {
@@ -74,7 +47,7 @@ async function findWeb() {
   const q = searchQuery();
   $('#trStatus').textContent = `搜尋中：${q}…`;
   let results = [], why = '';
-  try { const j = await (await fetch('/web/search?q=' + encodeURIComponent(q), { headers: API_HEADERS })).json(); results = j.results || []; why = j.why || ''; } catch { /* 沒網路 */ }
+  try { const j = await (await api('/web/search?q=' + encodeURIComponent(q))).json(); results = j.results || []; why = j.why || ''; } catch { /* 沒網路 */ }
   if (vid !== song.id) return [];
   if (!results.length) { $('#trStatus').textContent = why ? `搜尋失敗：${why}。可以自己貼上翻譯。` : '沒搜到翻譯文章，可以自己貼上翻譯。'; trCands = []; renderCands(); return []; }
   $('#trStatus').textContent = `找到 ${results.length} 個網頁，正在比對歌詞…`;
@@ -85,7 +58,7 @@ async function findWeb() {
     while (next < Math.min(results.length, 10)) {
       const r = results[next++];
       try {
-        const pg = await (await fetch('/web/page?url=' + encodeURIComponent(r.url), { headers: API_HEADERS })).json();
+        const pg = await (await api('/web/page?url=' + encodeURIComponent(r.url))).json();
         if (!pg.lines || !pg.lines.length) continue;
         const a = TransAlign.alignPage(texts, pg.lines, { title: pg.title || r.title || '', keys: [info.track, info.artist] });
         if (a.hit) cands.push({ url: r.url, title: r.title || pg.title || r.url, host: hostOf(r.url), ...a });
@@ -136,12 +109,6 @@ async function ccZhLoad(vid) {
   if (vid === song.id && key === ccZhKey()) ccZhCache.set(vid, { key, val });
   return val;
 }
-// 改用 Google 翻譯。Google 只翻還沒有翻譯的行：歌詞附的那幾行（像句子的才算）照樣用
-export function useGoogle() {
-  const z = lrcZh();
-  const part = z ? Object.fromEntries(Object.entries(z.map).filter(([, t]) => LyricClean.zhLike(t))) : {};
-  setTranslation(part, { type: 'google', label: 'Google 翻譯（機器翻譯，僅供參考）' });
-}
 // 打開翻譯時自動選來源：已選過就沿用；沒有的話用 AI 翻譯（有金鑰）→ 沒金鑰用 Google
 export async function autoTranslate() {
   if (!trans.on || !song.id || !song.lines.length) { showSrc(); return; }
@@ -187,14 +154,14 @@ function clearTranslation() {
   showSrc(); renderCands(); paintTrans();
   $('#trStatus').textContent = '已取消套用這篇翻譯' + (trans.on ? '，改回自動選的翻譯。' : '。');
   trans.gen++;
-  trans.shownFor = null;          // 重新自動選
-  checkTrans();
+  recheckTrans();
 }
 
 export function initTransSources() {
   $('#trAi').onclick = (e) => { blurSoon(e); delete aiFailed[song.id]; translateAI(true); };
   $('#trAiCancel').onclick = (e) => { blurSoon(e); const j = song.id && aiJobs.get(song.id); if (j) j.ac.abort(); };
   App.on('videoChange', paintAiCancel);
+  App.on('transChange', () => { showSrc(); renderCands(); });
   $('#trFind').onclick = (e) => { blurSoon(e); findWeb(); };
   $('#trClear').onclick = (e) => { blurSoon(e); clearTranslation(); };
   $('#trLrc').onclick = (e) => {

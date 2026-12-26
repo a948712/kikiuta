@@ -3,12 +3,13 @@
 // /yt/music/find?track=&artist= → 同樣格式：在 YouTube Music 找到的「歌曲」版本（MV、翻唱影片通常沒有時間軸歌詞）
 // 結果放在記憶體裡（同一首不重複問）；連不上、看不懂都當作沒有（回 null），不影響 LRCLIB
 import * as LRCLIB from '../../core/lrclib.ts';
+import { api } from '../base/api.ts';
 
 const ytmCache = new Map();
 export function ytmGet(path) {
   if (!ytmCache.has(path)) {
     const p = Promise.race([
-      fetch(path, { headers: { 'X-App': 'lyrics-player' } }).then(r => r.ok ? r.json() : null),
+      api(path).then(r => r.ok ? r.json() : null),
       new Promise(res => setTimeout(() => res(null), 15000)),
     ]).then(r => (r && r.ok ? r : null)).catch(() => null);
     ytmCache.set(path, p);

@@ -1,12 +1,10 @@
 // 每行自動暫停
 import * as LRC from '../../core/lrc.ts';
 import { App } from '../base/bus.ts';
-import { $, setIcon, showToast } from '../base/dom.ts';
+import { $, panelOpen, setIcon, showToast } from '../base/dom.ts';
 import { keyTaken } from '../base/keys.ts';
 import { store } from '../base/store.ts';
 import { song } from '../song.ts';
-import { dictActive } from '../dictation/dictation.ts';
-import { syncing } from '../lyrics/tapsync.ts';
 import { ab } from './repeat.ts';
 import { now, pause, play, seek } from './youtube.ts';
 import { isPlaying } from '../stats/record.ts';
@@ -42,7 +40,7 @@ export function initAutoPause() {
     if (apOn) showToast('每唱完一行自動暫停：空白鍵繼續、R 重聽。');
   };
   App.on('tick', () => {
-    if (!apOn || !song.id || !hasTimes() || dictActive() || syncing || (ab && ab.b !== null)) { apLast = -2; return; }
+    if (!apOn || !song.id || !hasTimes() || panelOpen('dict') || song.tapping || (ab && ab.b !== null)) { apLast = -2; return; }
     const playing = isPlaying();
     if (!playing) return;
     if (apWait !== null) { apWait = null; paintAp(); }   // 使用者自己按了播放
@@ -60,7 +58,7 @@ export function initAutoPause() {
     if (i !== apLast) { if (apSkip !== i) apSkip = -1; apLast = i; }
   });
   document.addEventListener('keydown', (e) => {
-    if (!apOn || apWait === null || dictActive()) return;
+    if (!apOn || apWait === null || panelOpen('dict')) return;
     if (!$('#view').classList.contains('active')) return;   // 只在歌詞分頁：單字本複習時按空白鍵不要順便讓影片繼續
     if (keyTaken(e) || e.ctrlKey || e.altKey || e.metaKey) return;
     if (!$('#dictPop').hidden || !$('#gramPop').hidden) return;

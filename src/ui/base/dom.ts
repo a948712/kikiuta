@@ -1,6 +1,8 @@
 // 圖示：index.html 最上面的 <symbol>，24×24 細線，顏色跟著文字
 
 export const $ = (s) => document.querySelector(s);
+/** 這個分頁（或子分頁）現在開著嗎 */
+export const panelOpen = (id) => $('#' + id).classList.contains('active');
 export function showToast(msg, ms = 3500) {
   let t = document.getElementById('toast');
   if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }

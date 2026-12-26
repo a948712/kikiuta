@@ -1,4 +1,5 @@
 import * as LRC from '../../core/lrc.ts';
+import { App } from '../base/bus.ts';
 import { $, setIcon, showToast } from '../base/dom.ts';
 import { blurSoon } from '../base/format.ts';
 import { keyTaken } from '../base/keys.ts';
@@ -11,13 +12,12 @@ import { setInfo } from '../player/info.ts';
 import { playRange } from '../player/repeat.ts';
 import { loadVideo } from '../player/youtube.ts';
 import { logDay } from '../stats/record.ts';
-import { cardKey, dueCards, dueLoad, ivlText, locateWord, putCard, schedule, updateDueBadge } from './cards.ts';
-import { renderVocab } from './list.ts';
+import { cardKey, dueCards, dueLoad, ivlText, locateWord, putCard, schedule } from './cards.ts';
 
 export let review = null;    // { queue:[word], cur, back }
 export function endReview(msg) {
   review = null; $('#vCard').hidden = true; $('#vList').hidden = false;
-  renderVocab(); updateDueBadge();
+  App.emit('vocabChange');
   if (msg) $('#vDue').textContent = msg;
 }
 function nextCard() {

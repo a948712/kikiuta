@@ -5,7 +5,7 @@ import { showNotice } from './notice.ts';
 import { dataBroken, dataRepaired, laterKeys, laterSoon } from './store.ts';
 
 // 讀不到學習資料：畫面最上面一直顯示（不會被換影片的提示蓋掉）
-export function showBroken() {
+function showBroken() {
   if (!dataBroken || $('#dataWarn')) return;
   const w = document.createElement('div'); w.id = 'dataWarn'; w.setAttribute('role', 'alert');
   setIcon(w, 'warn', `讀不到學習資料（${dataBroken}）。為了保護原本的資料，這次的修改都不會儲存。請重開程式；還是不行就到「設定 → 匯出與備份」從自動備份還原。`);
@@ -20,6 +20,7 @@ export function initErrorReports() {
   });
   window.addEventListener('unhandledrejection', (e) => { try { showNotice(`程式錯誤：${e.reason && e.reason.message || e.reason}`); } catch {} });
   showBroken();
+  App.on('dataBroken', showBroken);
   // 畫面和振假名字典都準備好之後，再讀剩下的資料
   if (laterKeys) { App.on('tokenizerReady', () => requestIdleCallback(laterSoon, { timeout: 1000 })); setTimeout(laterSoon, 3000); }
   if (dataRepaired.length) {

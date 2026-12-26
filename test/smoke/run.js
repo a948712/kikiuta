@@ -28,7 +28,14 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
   const errs = [];
   p.on('pageerror', e => errs.push('pageerror: ' + e.message));
   p.on('console', m => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
-  const step = async (name, fn) => { try { await fn(); console.log('✓', name); } catch (e) { console.log('✗', name, e.message); errs.push(name); } };
+  // 分成幾份同時跑（all.js 用 SMOKE_PART 指定跑哪一份，沒指定就全跑）：每一份都先做第 0 份的準備，之後各跑各的，不能依賴別份留下的東西
+  const PART = Number(process.env.SMOKE_PART) || 0;
+  let part = 0;
+  const mine = () => !PART || !part || part === PART;
+  const step = async (name, fn) => {
+    if (!mine()) return;
+    try { await fn(); console.log('✓', name); } catch (e) { console.log('✗', name, e.message); errs.push(name); }
+  };
   // 1. 舊版資料在 localStorage
   await p.goto(HOME + '/style.css');
   await p.evaluate(() => {
@@ -48,6 +55,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     const n = await p.$$eval('#lyrics li', l => l.length); if (n !== 2) throw new Error('lines ' + n);
     const off = await p.textContent('#offsetVal'); if (!off.includes('+0.5')) throw new Error(off);
   });
+  part = 1;
   await step('演唱進度效果：唱到哪個字就亮哪個字', async () => {
     // 舊歌：1 秒、5 秒兩行，微調 +0.5 秒 → 播到 3 秒時第一行唱了 (3-0.5-1)/4 = 37.5%
     await p.evaluate(() => { window.__yt.t = 3; window.__yt.playVideo(); });
@@ -153,6 +161,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     await p.keyboard.press('Escape'); await p.waitForTimeout(100);
     if (await p.$('.askBox')) throw new Error('still open');
   });
+  part = 2;
   // 另開一個假裝是 Electron 的畫面（才有網頁模式），<webview> 用假的：剛放進畫面時呼叫會丟錯、載入中 executeJavaScript 不會回來
   const ctxE = await b.newContext({ userAgent: 'Mozilla/5.0 Chrome/140.0 Electron/45.0.0 Safari/537.36' });
   await ctxE.route(/^https:\/\/(www\.youtube\.com\/iframe_api|i\.ytimg\.com)/, r => r.request().url().includes('iframe_api')
@@ -203,6 +212,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     }
   });
   await ctxE.close();
+  part = 1;
   await step('聽寫分頁', async () => {
     await p.click('[data-tab="study"]'); await p.click('.subtab[data-tab="dict"]'); await p.waitForTimeout(300);
     const n = await p.$$eval('#dPool button', l => l.length); if (!n) throw new Error('no blocks');
@@ -282,6 +292,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
   });
   // ===== 2026-12-17 新功能 =====
   const appMod = () => p.evaluate(() => Promise.resolve(__test.app).then(m => ({ ok: true })));
+  part = 2;
   await step('羅馬拼音：設定打開後歌詞下面有羅馬字，關掉就沒有', async () => {
     await appMod();
     await p.click('[data-tab="view"]');
@@ -460,6 +471,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     }));
     if (Object.keys(r).length !== 2 || r['14.00|ラ'] !== 'ok' || r['18.00|ラ'] !== 'shown') throw new Error(JSON.stringify(r));
   });
+  part = 3;
   await step('Lyricsfile：貼上套用、逐字時間接上演唱進度、匯出', async () => {
     const lf = [
       "version: '1.0'", 'metadata:', '  title: テスト', '  artist: 某人', '  instrumental: false', 'lines:',
@@ -642,6 +654,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     if (!(await p.$('#fResults .tag.ytm'))) throw new Error('no cc tag');
     await p.unroute('**/yt/captions?*');
   });
+  part = 4;
   await step('YouTube Music 播放清單：列出歌曲、全部加入歌單、還沒存歌詞的歌也能播', async () => {
     await p.route('**/yt/playlist?*', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(
       { title: 'テスト清單', items: [{ id: 'eeeeeeeeeee', title: '一曲目', artist: 'A', channel: 'A', album: '', length: '3:00' },
@@ -748,6 +761,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     if (n !== 3) throw new Error('sent without key');
     await p.unroute('**/ai/align');
   });
+  part = 3;
   await step('AI 翻譯途中只改了歌詞時間：翻好的結果照用，不丟掉重翻；歌詞整份換掉時花費還是要記', async () => {
     await p.click('[data-tab="view"]');
     await p.selectOption('#library', 'aaaaaaaaaaa'); await p.waitForTimeout(400);
@@ -805,6 +819,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     });
     if (r.title !== '第四首' || r.saved !== 0.5 || r.off !== 0.5) throw new Error(JSON.stringify(r));
   });
+  part = 4;
   await step('AI 翻譯不重複付費：換歌再換回來、只改時間都只送一次；途中改選 Google 不會被蓋掉', async () => {
     const c3 = await b.newContext(), p3 = await c3.newPage();
     let n = 0;
@@ -863,6 +878,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     if (s.n !== N || calls - from > 10 || s.on !== 'true' || s.prog) throw new Error('恢復後 ' + (calls - from) + JSON.stringify(s));
     await c4.close();
   });
+  part = 3;
   await step('單字本很多字：畫面外的不排版；重畫、刪除一個字後不會捲到別的地方', async () => {
     const c5 = await b.newContext(), p5 = await c5.newPage();
     await c5.route(/^https:/, r => r.fulfill({ status: 404, body: '' }));

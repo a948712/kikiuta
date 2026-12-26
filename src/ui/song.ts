@@ -12,9 +12,13 @@ export const song = {
   dirty: false,
   /** 影片載入的時間（lyricsPending 用） */
   loadedAt: 0,
+  /** 正在打拍對時（tapsync.ts）：歌詞先停著不跟著播，段落重複、每行暫停也先不管 */
+  tapping: false,
 };
 /** 使用者改了歌詞或時間：換歌前要存；還在自動找的歌詞也不要再蓋掉（'edited'） */
 export function markDirty() { if (song.id && song.lines.length) song.dirty = true; App.emit('edited'); }
 export const lyricSig = () => song.lines.length + ':' + song.lines.map(l => l.text || '').join('|').slice(0, 300);
 // 有沒有真正的歌詞（不是空陣列、也不是只有空白行）
 export const hasLyrics = () => song.lines.some(l => (l.text || '').trim());
+/** 每一行的文字 */
+export const lyricTexts = () => song.lines.map(l => l.text || '');

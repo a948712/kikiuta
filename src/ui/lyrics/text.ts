@@ -1,11 +1,11 @@
 import * as Furigana from '../../core/furigana.ts';
+import { App } from '../base/bus.ts';
 import { $ } from '../base/dom.ts';
 import { store } from '../base/store.ts';
 import { furiFixes } from './readings.ts';
 import { romajiOf } from './romaji.ts';
 import { singMode } from './sing.ts';
 import { furiCache, kmWorker, queueTokenize, tkReady, tokenCache, tokenizer, trimCache } from './tokenizer.ts';
-import { repaintLyrics } from './view.ts';
 import { famChars } from '../vocab/familiarity.ts';
 import { jlptChars } from '../vocab/jlpt.ts';
 
@@ -90,5 +90,5 @@ export function paintText(el, text) {
 
 export function initFurigana() {
   $('#furi').value = furiMode;
-  $('#furi').onchange = (e) => { furiMode = e.target.value; store.set('furi', furiMode); repaintLyrics(); };
+  $('#furi').onchange = (e) => { furiMode = e.target.value; store.set('furi', furiMode); App.emit('textStyle'); };
 }

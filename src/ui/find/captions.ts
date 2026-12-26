@@ -7,7 +7,7 @@ import * as LRC from '../../core/lrc.ts';
 import * as LRCLIB from '../../core/lrclib.ts';
 import * as ZhTw from '../../core/zhtw.ts';
 import { lyricSig, song } from '../song.ts';
-import { foundWordLines } from './results.ts';
+import { foundWordLines } from './wordlines.ts';
 import { ytmGet } from './ytmusic.ts';
 import { info } from '../player/info.ts';
 

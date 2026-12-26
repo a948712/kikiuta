@@ -1,6 +1,7 @@
 // AI：查字典校驗
 // signal：字典／文法視窗關掉時取消（主程式也會停掉對 AI 的請求，不再計費）
 import * as ZhTw from '../../core/zhtw.ts';
+import { api } from '../base/api.ts';
 import { nameModels } from './config.ts';
 
 // 讀主程式回傳的 JSON；不是 JSON 時（例如主程式出錯回了一段文字）給看得懂的錯誤，不要說成「連不到」
@@ -16,7 +17,7 @@ export async function readJson(res) {
 }
 export async function postAI(path, body, signal) {
   try {
-    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App': 'lyrics-player' }, body: JSON.stringify(body), signal });
+    const r = await api(path, { json: body, signal });
     const j = await readJson(r);
     return /^\/ai\/(dict|grammar|explain)$/.test(path) ? ZhTw.answer(j) : j;   // 中文說明偶爾會夾簡體；歌名是日文，不能轉
   } catch (err) {

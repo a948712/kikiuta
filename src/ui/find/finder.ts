@@ -6,40 +6,25 @@ import { store } from '../base/store.ts';
 import { hasLyrics, lyricSig, song } from '../song.ts';
 import { aiSongName } from './ainame.ts';
 import { ccCands, ccInfo } from './captions.ts';
-import { applyFound, renderFound, results } from './results.ts';
+import { applyFound, renderFound } from './results.ts';
+import { finder, resetFind, results, userPicked } from './state.ts';
 import { ytmClean, ytmEntry, ytmInfo, ytmSong } from './ytmusic.ts';
 import { tkReady, tokenizeAsync } from '../lyrics/tokenizer.ts';
 import { info, setInfo } from '../player/info.ts';
 import { embedData, mode, pageState, pageTitle, player, videoDuration } from '../player/youtube.ts';
 
-/** 自動找歌詞的狀態 */
-export const finder = {
-  /** 這部影片找過了（失敗要重試時改回 null） */
-  doneFor: null,
-  /** 現在這部影片要找什麼：{ id, want, author, userPicked } */
-  want: null,
-  /** 自動套用的那份歌詞（lyricSig）：使用者改過就不要再自動換 */
-  appliedSig: null,
-  /** 歌手欄的值是程式從標題猜的（不是使用者填的、YouTube Music 或 AI 認的）：搜尋時先只用歌名 */
-  artistGuess: null,
-  /** 正在找的有幾個（自動找、「找歌詞」分頁的搜尋） */
-  busy: 0,
-};
-export function autoFindFromEmbed(tries = 0) {
+function autoFindFromEmbed(tries = 0) {
   const d = embedData(), id = song.id;
   // 還是上一部的資料：等一下再看（最多 10 秒），不要拿上一首的標題去找歌詞
   if (!d) { if (tries < 20) setTimeout(() => { if (id === song.id && mode === 'embed') autoFindFromEmbed(tries + 1); }, 500); return; }
   if (!d.title) return;
   autoFind(d.title, d.author, player.getDuration ? player.getDuration() : 0);
 }
-export function autoFindFromPage() {
+function autoFindFromPage() {
   const title = pageTitle();
   if (!title) return;
   autoFind(title, '', isFinite(pageState.d) ? pageState.d : 0);
 }
-/** 使用者自己選了、改了歌詞：自動找歌詞不要再換掉 */
-export function userPicked() { if (finder.want) finder.want.userPicked = true; }
-export function resetFind() { results.list = []; results.applied = -1; finder.doneFor = null; finder.want = null; }
 const autoFails = new Map();   // 影片 ID → 自動找歌詞連線失敗幾次（失敗可以再試，但最多 3 次）
 async function autoFind(title, author, duration) {
   const id = song.id;
@@ -123,7 +108,7 @@ async function askAiSongName(title, author, duration) {
     if (status.textContent.startsWith('AI 正在')) status.textContent = '';
   }
 }
-export function refineByDuration() {
+function refineByDuration() {
   const d = Math.round(videoDuration());
   if (!d || !finder.want || finder.want.id !== song.id || finder.want.want.duration || !results.list.length) return;
   finder.want.want.duration = d;
@@ -243,6 +228,14 @@ export function waitForLyrics(id, ms = 30000) {
 }
 
 export function initFinder() {
+  App.on('videoChange', ({ id, bareId }) => {
+    resetFind(); renderFound();
+    $('#fStatus').textContent = '';
+    // 新的歌等一下一定要找歌詞（autoFindRun）：不用等 YouTube 播放器準備好，現在就先問歌名歌手和字幕
+    if (!bareId && !store.peek('library', {})[id]) { ytmInfo(id); ccInfo(id); }
+  });
+  App.on('videoTitle', () => { if (mode === 'page') autoFindFromPage(); else autoFindFromEmbed(); });
+  App.on('videoLength', refineByDuration);
   $('#fSearch').onclick = async () => {
     finder.busy++;
     try { return await manualFind(); }

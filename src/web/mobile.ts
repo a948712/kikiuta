@@ -14,7 +14,7 @@ import { subPos } from '../ui/lyrics/subtitle.ts';
 import { info } from '../ui/player/info.ts';
 import { ab } from '../ui/player/repeat.ts';
 import { now, pause, player, seek, videoDuration } from '../ui/player/youtube.ts';
-import { trans } from '../ui/translate/display.ts';
+import { trans } from '../ui/translate/state.ts';
 
 export function initMobile() {
   if (!document.documentElement.classList.contains('m')) return;

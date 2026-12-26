@@ -1,15 +1,15 @@
 import * as TransAlign from '../../core/transalign.ts';
+import { api } from '../base/api.ts';
 import { $, showToast } from '../base/dom.ts';
 import { store } from '../base/store.ts';
-import { song } from '../song.ts';
+import { lyricTexts, song } from '../song.ts';
 import { AI_NAME, aiCfg, aiCfgSig, aiConfig, aiFailed, aiLabel, aiModelLabel, aiReady, aiTried } from '../ai/config.ts';
 import { logSpend } from '../ai/cost.ts';
 import { readJson } from '../ai/request.ts';
 import { info } from '../player/info.ts';
-import {
-  aiJobs, checkTrans, paintAiCancel, paintTrans, setTransBtn, trans, transBusyNow, transMap,
-} from './display.ts';
-import { lyricTexts, setTranslation, transSrc, useGoogle } from './sources.ts';
+import { setTranslation, useGoogle } from './apply.ts';
+import { paintAiCancel, paintTrans, setTransBtn } from './display.ts';
+import { aiJobs, recheckTrans, trans, transBusyNow, transMap, transSrc } from './state.ts';
 
 export function translateAI(manual) {
   if (!song.id || !song.lines.length) return Promise.resolve(null);
@@ -45,10 +45,8 @@ async function runAI(job, manual) {
   if (manual) $('#trStatus').textContent = `${prov} 翻譯整首歌中，大約要 10～60 秒…`;
   let r;
   try {
-    const res = await fetch('/ai/translate', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App': 'lyrics-player' },
-      body: JSON.stringify({ lines: texts, title: info.track || info.title || '', artist: info.artist || '' }),
-      signal: ac.signal,
+    const res = await api('/ai/translate', {
+      json: { lines: texts, title: info.track || info.title || '', artist: info.artist || '' }, signal: ac.signal,
     });
     r = await readJson(res);
   } catch (err) { r = { error: ac.signal.aborted ? '已取消' : '連不到程式本身：' + err.message, cancelled: ac.signal.aborted }; }
@@ -74,7 +72,7 @@ async function runAI(job, manual) {
       if (!job.other && (!oldSrc || oldSrc.type === 'ai' || oldSrc.type === 'google')) { store.set('zh:' + vid, k.map); store.set('zhsrc:' + vid, k.aiSrc); }
     }
     if (!transBusyNow()) { trans.progress = ''; setTransBtn(); }
-    trans.shownFor = null; checkTrans();
+    recheckTrans();
     return null;
   }
   trans.progress = '';
@@ -88,7 +86,7 @@ async function runAI(job, manual) {
   // 歌詞真的換了才重翻；只是重新載入同一首、改了時間（文字都一樣）就照樣套用，不要再付一次錢
   if (src !== song.lines && textsNow().some(t => !texts.includes(t))) {
     keep();
-    setTransBtn(); trans.shownFor = null; checkTrans(); return null;
+    setTransBtn(); recheckTrans(); return null;
   }
   if (r.error) {
     // 翻譯途中到設定換了服務或模型：直接用新選的再翻一次
@@ -126,5 +124,5 @@ export function aiSwitched() {
   if (failed && trans.on && !aiJobs.has(song.id) && aiReady()) {
     showToast(`已換成 ${aiModelLabel()}，重新翻譯這首歌…`);
     translateAI(true);
-  } else { trans.shownFor = null; checkTrans(); }
+  } else recheckTrans();
 }

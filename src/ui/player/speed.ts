@@ -1,14 +1,16 @@
 // 播放速度
 import { App } from '../base/bus.ts';
-import { $ } from '../base/dom.ts';
+import { $, panelOpen } from '../base/dom.ts';
 import { blurSoon } from '../base/format.ts';
 import { store } from '../base/store.ts';
-import { slow } from '../dictation/dictation.ts';
 import { mode, pageState, player, playerReady, setRate, webview } from './youtube.ts';
 
 let speed = store.get('speed', 1);
 function setSpeed(v) { speed = v; store.set('speed', v); }
-export function wantRate() { return slow && $('#dict').classList.contains('active') ? 0.75 : speed; }
+/** 聽寫的「慢速」：只有開著聽寫分頁時放慢 */
+export let slow = false;
+export function setSlow(on) { slow = on; setRate(wantRate()); }
+export function wantRate() { return slow && panelOpen('dict') ? 0.75 : speed; }
 
 export function initSpeed() {
   (() => {
@@ -26,5 +28,6 @@ export function initSpeed() {
     };
     App.on('tick', () => { const t = performance.now(); if (t - rateAt > 700) { rateAt = t; fixRate(); } });
     App.on('playerState', (st) => { if (st === 1) fixRate(); });
+    App.on('tabChange', () => setRate(wantRate()));
   })();
 }

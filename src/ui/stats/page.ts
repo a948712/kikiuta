@@ -1,3 +1,4 @@
+import { App } from '../base/bus.ts';
 import { confirmAsk } from '../base/dialog.ts';
 import { $ } from '../base/dom.ts';
 import { dayKey } from '../base/format.ts';
@@ -16,7 +17,7 @@ function streak() {
   while (active(dayKey(d))) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
-export function renderStats() {
+function renderStats() {
   flushStats();
   const t = stats.days[dayKey()] || {};
   const cards = [
@@ -91,6 +92,7 @@ function localDate(ms) {
 }
 
 export function initStatsPage() {
+  App.on('tabChange', (n) => { if (n === 'stats') renderStats(); });
   $('#sReset').onclick = async () => {
     if (!await confirmAsk('清除聽歌時間、播放次數和每日紀錄？（聽寫成績和單字本會保留）', '清除')) return;
     clearStats(); renderStats();

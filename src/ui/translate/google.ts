@@ -4,8 +4,8 @@ import { store } from '../base/store.ts';
 import { song } from '../song.ts';
 import { fetchZh, zhPauseUntil } from '../dictionary/lookup.ts';
 import { now } from '../player/youtube.ts';
-import { aiJobs, checkTrans, paintTrans, setTransBtn, trans, transBusyNow, transMap } from './display.ts';
-import { transSrc } from './sources.ts';
+import { paintTrans, setTransBtn } from './display.ts';
+import { aiJobs, recheckTrans, trans, transBusyNow, transMap, transSrc } from './state.ts';
 
 // 翻譯整首：從目前唱到的地方開始，分成小批、同時送 4 批，翻好一批就先顯示
 export async function translateAll() {
@@ -72,7 +72,7 @@ export async function translateAll() {
   if (trans.busyVid === vid) trans.busyVid = null;
   if (vid !== song.id) {   // 翻到一半換了歌：替新歌重新檢查；按鈕上不要留著上一首的進度
     if (!transBusyNow()) { trans.progress = ''; setTransBtn(); }
-    trans.shownFor = null; checkTrans(); return;
+    recheckTrans(); return;
   }
   // 翻到一半換了歌詞、或又按了一次「改用 Google 翻譯」：剛才因為還在翻而沒開始的，現在補翻
   if ((src !== song.lines || gen !== trans.gen) && trans.on && !aiJobs.has(vid) && (transSrc() || {}).type === 'google') return translateAll();

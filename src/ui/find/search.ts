@@ -1,13 +1,18 @@
 // 播放清單／專輯（YouTube Music 或 YouTube 的 list= 網址）
 // 用上方搜尋結果的同一個框列出歌曲：點一首就播放
+import { api } from '../base/api.ts';
+import { App } from '../base/bus.ts';
 import { $, setIcon, showToast } from '../base/dom.ts';
 import { store } from '../base/store.ts';
-import { pickVideo } from './load.ts';
+import { pickVideo } from '../library/pick.ts';
 import { plImport } from '../library/playlists.ts';
 
 let sPlaylist = null;   // { title, items }：目前框裡顯示的播放清單
-// 載入了播放清單裡的歌：網址框換成了這首的網址，點回搜尋框還能叫出清單選下一首
-export function keepPlaylist(id) { if (sPlaylist && sPlaylist.items.some(v => v.id === id)) sLastQ = $('#url').value; }
+// 載入了一首歌：網址框換成這首的網址。它在框裡的播放清單裡的話，點回搜尋框還能叫出清單選下一首
+function showUrl(id) {
+  $('#url').value = `https://www.youtube.com/watch?v=${id}`;
+  if (sPlaylist && sPlaylist.items.some(v => v.id === id)) sLastQ = $('#url').value;
+}
 export async function showPlaylist(link, cur, text, quiet) {
   const seq = ++sSeq;
   sLastQ = text; sResults = []; sSel = -1; sPlaylist = null;
@@ -16,7 +21,7 @@ export async function showPlaylist(link, cur, text, quiet) {
   $('#sList').innerHTML = '';
   const qs = new URLSearchParams(link.browse ? { browse: link.browse } : { list: link.list });
   let r;
-  try { r = await (await fetch('/yt/playlist?' + qs, { headers: { 'X-App': 'lyrics-player' } })).json(); }
+  try { r = await (await api('/yt/playlist?' + qs)).json(); }
   catch { r = { items: [], why: '連不到程式本身（請重新開啟程式）' }; }
   if (seq !== sSeq) return;
   sResults = r.items || [];
@@ -48,7 +53,7 @@ export async function searchYT(q) {
   $('#sStatus').textContent = `搜尋「${q}」中…`;
   $('#sList').innerHTML = '';
   let r;
-  try { r = await (await fetch('/yt/search?q=' + encodeURIComponent(q), { headers: { 'X-App': 'lyrics-player' } })).json(); }
+  try { r = await (await api('/yt/search?q=' + encodeURIComponent(q))).json(); }
   catch { r = { items: [], why: '連不到程式本身（請重新開啟程式）' }; }
   if (seq !== sSeq) return;
   sResults = r.items || [];
@@ -95,6 +100,7 @@ export function closeSearch() { $('#searchPop').hidden = true; }
 const reopenSearch = () => { if (sResults.length && $('#url').value.trim() === sLastQ) $('#searchPop').hidden = false; };
 
 export function initSearch() {
+  App.on('videoLoad', showUrl);
   $('#url').onkeydown = (e) => {
     const open = !$('#searchPop').hidden && sResults.length > 0;
     if (e.key === 'ArrowDown' && open) { e.preventDefault(); sSel = (sSel + 1) % sResults.length; markSearch(); }

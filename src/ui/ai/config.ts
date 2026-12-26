@@ -1,5 +1,6 @@
 // AI 翻譯（Gemini / DeepSeek / Claude，金鑰在 ⚙設定）
-import { paintAiSettings } from './settings.ts';
+import { api } from '../base/api.ts';
+import { App } from '../base/bus.ts';
 
 export let aiCfg = null;
 export const aiFailed = {};          // 這次開程式 AI 翻失敗的影片，不要一直重試
@@ -36,11 +37,11 @@ export async function aiConfig(body) {
   if (aiCfg && !body) return aiCfg;
   aiCfgErr = '';
   try {
-    const r = await fetch('/ai/config', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App': 'lyrics-player' }, body: JSON.stringify(body || {}) });
+    const r = await api('/ai/config', { json: body || {} });
     if (r.ok) { const j = await r.json(); if (j.models) aiCfg = j; else aiCfgErr = j.error || '讀不懂程式的回應'; }
     else aiCfgErr = 'HTTP ' + r.status;
   } catch (err) { aiCfgErr = err.message; /* 舊版主程式沒有這個功能 */ }
-  paintAiSettings();
+  App.emit('aiConfig');
   return aiCfg;
 }
 export const provCfg = (p) => (aiCfg && aiCfg[p]) || {};

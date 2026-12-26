@@ -4,7 +4,6 @@ import { App } from '../base/bus.ts';
 import { $ } from '../base/dom.ts';
 import { store } from '../base/store.ts';
 import { song } from '../song.ts';
-import { repaintLyrics } from './view.ts';
 
 const FIX_ALL = 'furiFix:*';
 const fixKey = () => 'furiFix:' + (song.id || '');
@@ -55,7 +54,7 @@ function saveFuriEdit(reading) {
     setFix(FIX_ALL, base, reading);
   }
   closeFuriEdit();
-  repaintLyrics();
+  App.emit('textStyle');
 }
 
 export function initReadings() {
@@ -72,7 +71,7 @@ export function initReadings() {
   $('#feReset').onclick = () => {
     if (!editing) return;
     setFix(FIX_ALL, editing.base, ''); if (song.id) setFix(fixKey(), editing.base, '');
-    closeFuriEdit(); repaintLyrics();
+    closeFuriEdit(); App.emit('textStyle');
   };
   $('#feCancel').onclick = () => closeFuriEdit();
   $('#feInput').onkeydown = (e) => {

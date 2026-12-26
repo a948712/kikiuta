@@ -5,9 +5,8 @@ import { notify } from '../base/dialog.ts';
 import { $ } from '../base/dom.ts';
 import { markDirty, song } from '../song.ts';
 import { remapDictKeys } from '../dictation/scores.ts';
-import { userPicked } from '../find/finder.ts';
+import { userPicked } from '../find/state.ts';
 import { cleanLyrics, cleanNote } from './clean.ts';
-import { renderSync } from './tapsync.ts';
 import { info, setInfo } from '../player/info.ts';
 import { videoDuration } from '../player/youtube.ts';
 import { showTab } from '../shell/tabs.ts';
@@ -48,7 +47,7 @@ export function initEditor() {
       setTimeout(() => notify(msg), 0);
     } else if (c.removed) setTimeout(() => notify(cleanNote(c)), 0);
     showTab(song.lines.length && song.lines[0].time === null ? 'sync' : 'view');
-    if (song.lines.length && song.lines[0].time === null) { renderSync(); App.emit('needTiming', 'paste'); }   // aialign.js：可以自動用 AI 對時
+    if (song.lines.length && song.lines[0].time === null) App.emit('needTiming', 'paste');   // aialign.js：可以自動用 AI 對時
   };
   $('#openFileBtn').onclick = () => $('#fileInput').click();
   $('#fileInput').onchange = async (e) => {

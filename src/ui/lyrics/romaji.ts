@@ -1,11 +1,11 @@
 // 羅馬拼音
 import * as Furigana from '../../core/furigana.ts';
 import * as Romaji from '../../core/romaji.ts';
+import { App } from '../base/bus.ts';
 import { $ } from '../base/dom.ts';
 import { store } from '../base/store.ts';
 import { furiFixes } from './readings.ts';
 import { tkReady, tokenizer, trimCache } from './tokenizer.ts';
-import { repaintLyrics } from './view.ts';
 
 let roOn = store.get('romaji', false);
 let roWhere = store.oneOf('roWhere', ['both', 'sub', 'list']);
@@ -50,8 +50,8 @@ function paintRo() {
 }
 
 export function initRomaji() {
-  $('#roOn').onchange = (e) => { roOn = e.target.checked; store.set('romaji', roOn); paintRo(); repaintLyrics(); };
+  $('#roOn').onchange = (e) => { roOn = e.target.checked; store.set('romaji', roOn); paintRo(); App.emit('textStyle'); };
   $('#roWhere').onchange = (e) => { roWhere = e.target.value; store.set('roWhere', roWhere); paintRo(); };
   paintRo();
-  if (roOn) repaintLyrics();
+  if (roOn) App.emit('textStyle');
 }

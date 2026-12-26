@@ -4,10 +4,9 @@ import * as LRC from '../../core/lrc.ts';
 import { JLPT } from '../vocab/jlpt-data.ts';
 import { App } from '../base/bus.ts';
 import { confirmAsk } from '../base/dialog.ts';
-import { $ } from '../base/dom.ts';
+import { $, panelOpen } from '../base/dom.ts';
 import { store } from '../base/store.ts';
 import { song } from '../song.ts';
-import { renderPlist } from './playlists.ts';
 import { tkReady, tokenizeAsync, tokenizeMany } from '../lyrics/tokenizer.ts';
 import { baseOf, countable, famData, jlptOf, needJlpt, refreshFam, statusOf, tokStatus } from '../vocab/familiarity.ts';
 
@@ -61,7 +60,7 @@ function paintSongLevel(r) {
   }
 }
 let levelTimer = 0, levelFor = '';
-export function songLevelSoon() {
+function songLevelSoon() {
   clearTimeout(levelTimer);
   levelTimer = setTimeout(updateSongLevel, 300);
 }
@@ -157,12 +156,12 @@ async function levelLibrary() {
     for (const [id, r] of Object.entries(upd)) if (lib2[id]) { cur[id] = r; dirty = true; }
     for (const id of Object.keys(cur)) if (!lib2[id]) { delete cur[id]; dirty = changed = true; }
     if (dirty) store.set('songLevel', cur);
-    if (changed && $('#plist') && $('#plist').classList.contains('active')) renderPlist();
+    if (changed) App.emit('levelsChange');
   } finally { plBusy = false; }
   if (plMore) levelLibrary();
 }
 // 打開歌單時字典或等級資料還沒載好（劇院一開程式就在歌單頁）：載好之後再算一次
-export const levelAgain = () => { if ($('#plist').classList.contains('active')) setTimeout(levelLibrary, 50); };
+const levelAgain = () => { if (panelOpen('plist')) setTimeout(levelLibrary, 50); };
 
 export function initDifficulty() {
   App.on('linesChange', () => { paintSongLevel(null); songLevelSoon(); });
@@ -170,4 +169,6 @@ export function initDifficulty() {
   App.on('tabChange', (n) => { if (n === 'view' && levelFor !== song.id) songLevelSoon(); });
   App.on('tabChange', (n) => { if (n === 'plist') { if (!JLPT) needJlpt(); setTimeout(levelLibrary, 50); } });
   App.on('tokenizerReady', levelAgain);
+  App.on('wordStatus', songLevelSoon);
+  App.on('jlptReady', levelAgain);
 }

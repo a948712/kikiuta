@@ -1,7 +1,6 @@
 import * as LRC from '../../core/lrc.ts';
 import * as LRCLIB from '../../core/lrclib.ts';
 import * as LyricClean from '../../core/lyricclean.ts';
-import * as Lyricsfile from '../../core/lyricsfile.ts';
 import { App } from '../base/bus.ts';
 import { confirmAsk, notify } from '../base/dialog.ts';
 import { $ } from '../base/dom.ts';
@@ -9,15 +8,13 @@ import { mmss } from '../base/format.ts';
 import { store } from '../base/store.ts';
 import { lyricSig, markDirty, song } from '../song.ts';
 import { remapDictKeys } from '../dictation/scores.ts';
-import { finder, userPicked } from './finder.ts';
+import { finder, results, userPicked } from './state.ts';
+import { foundWordLines } from './wordlines.ts';
 import { cleanLyrics, cleanNote } from '../lyrics/clean.ts';
 import { setOffset } from '../lyrics/offset.ts';
-import { renderSync } from '../lyrics/tapsync.ts';
 import { info, setInfo } from '../player/info.ts';
 import { showTab } from '../shell/tabs.ts';
 
-/** 「找歌詞」列出來的結果；applied＝套用的是第幾筆（-1＝都不是） */
-export const results = { list: [], applied: -1 };
 export function renderFound(applied = -1) {
   const ol = $('#fResults'); ol.innerHTML = '';
   $('#findTab').textContent = results.list.length ? `找歌詞 (${results.list.length})` : '找歌詞';
@@ -70,15 +67,6 @@ async function replaceSavedOk(r) {
   const ok = await confirmAsk('要用這筆歌詞取代已儲存的歌詞和時間嗎？', '取代');
   return ok && id === song.id;
 }
-// LRCLIB 的結果如果附了 Lyricsfile 而且有逐字時間，就用它（演唱進度可以一個字一個字照實際時間亮）
-export function foundWordLines(r) {
-  if (!r || typeof r.lyricsfile !== 'string' || !r.lyricsfile.trim() || r.lyricsfile.length > 2e6 || typeof Lyricsfile === 'undefined') return null;
-  if (r._lfLines !== undefined) return r._lfLines;
-  let out = null;
-  try { const p = Lyricsfile.parse(r.lyricsfile); if (p.wordLines && p.lines.length) out = p.lines; } catch { /* 讀不懂就照舊用 LRC */ }
-  Object.defineProperty(r, '_lfLines', { value: out, enumerable: false, writable: true });
-  return out;
-}
 const copyLines = (ls) => ls.map(l => (l.words ? { ...l, words: l.words.map(w => ({ ...w })) } : { ...l }));
 export function applyFound(i, auto) {
   const r = results.list[i]; if (!r) return;
@@ -106,7 +94,7 @@ export function applyFound(i, auto) {
   const who = `${r.trackName} / ${r.artistName}`;
   if (!r.syncedLyrics && !wl) {
     $('#fStatus').textContent = `已套用「${who}」，但沒有時間軸，請用「打拍對時」加上時間。${cleanNote(c)}`;
-    showTab('sync'); renderSync();
+    showTab('sync');
     App.emit('needTiming', 'found');   // aialign.js：可以自動用 AI 對時
     return;
   }
