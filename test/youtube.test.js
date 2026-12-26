@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), os = require('os'), path = require('path');
 const LRC = require('../src/core/lrc.ts');
-const YT = require('../lib/ytparse');
+const YT = require('../src/shared/ytparse.ts');
 
 test('ytLink：各種影片網址', () => {
   const id = 'dQw4w9WgXcQ';
@@ -41,11 +41,11 @@ test('播放清單超過 100 首：接著讀完；中途失敗保留已讀到的
 test('登入：spawn 直接丟錯時算「開不了」，會清掉暫存資料夾', async () => {
   const cp = require('child_process'), old = cp.spawn, oldEnv = process.env.JPLP_LOGIN_BROWSER, oldTmp = process.env.TMPDIR;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-yt-test-'));
-  const file = require.resolve('../lib/yt-auth');
+  const file = require.resolve('../src/desktop/yt-auth.ts');
   cp.spawn = () => { throw new Error('spawn UNKNOWN'); };
   delete require.cache[file];
   try {
-    const { createYtService } = require('../lib/yt-auth');
+    const { createYtService } = require('../src/desktop/yt-auth.ts');
     process.env.JPLP_LOGIN_BROWSER = process.execPath; process.env.TMPDIR = tmp;
     const ses = { cookies: { get: async () => [] } };
     const svc = createYtService({ session: { defaultSession: ses, fromPartition: () => ses }, getMainWin: () => null });

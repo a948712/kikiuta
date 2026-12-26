@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "strict": false, "noImplicitAny": false, "strictNullChecks": false, "noUncheckedIndexedAccess": false, "noImplicitReturns": false,
+    "exactOptionalPropertyTypes": false, "noUnusedLocals": true, "noUnusedParameters": false, "useUnknownInCatchVariables": false,
+    "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": []
+  },
+  "include": [".", "../web"]
+}

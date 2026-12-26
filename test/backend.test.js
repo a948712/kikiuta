@@ -3,9 +3,10 @@ const assert = require('node:assert/strict');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
-const { isPrivateIp, resolvePublicUrl } = require('../lib/ssrf');
-const { htmlToLines } = require('../lib/web');
-const { pickJson, aiParse, createAiService } = require('../lib/ai');
+const { isPrivateIp, resolvePublicUrl } = require('../src/desktop/ssrf.ts');
+const { htmlToLines } = require('../src/shared/webpage.ts');
+const { pickJson, aiParse } = require('../src/ai/parse.ts');
+const { createAiService } = require('../src/desktop/ai.ts');
 
 test('SSRF protection blocks private IPv4, IPv6, IPv4-mapped IPv6, and private DNS resolutions', async () => {
   assert.equal(isPrivateIp('127.0.0.1'), true);
@@ -115,7 +116,7 @@ test('SSRF：NAT64、6to4、IPv4 相容、測試網段也會擋', () => {
 });
 
 test('搜尋結果解析：Bing、DuckDuckGo 的網頁格式', () => {
-  const { parseBing, parseDdg } = require('../lib/web');
+  const { parseBing, parseDdg } = require('../src/shared/webpage.ts');
   const bing = fs.readFileSync(path.join(__dirname, 'fixtures', 'bing.html'), 'utf8');
   const ddg = fs.readFileSync(path.join(__dirname, 'fixtures', 'ddg.html'), 'utf8');
   assert.deepEqual(parseBing(bing).map(x => x[0]), ['https://example.com/a', 'https://example.org/b']);
@@ -123,7 +124,7 @@ test('搜尋結果解析：Bing、DuckDuckGo 的網頁格式', () => {
 });
 
 test('搜尋結果解析：標題裡有標籤、不是結果的連結不收；標籤沒關的壞網頁不會卡住', () => {
-  const { parseBing, parseDdg } = require('../lib/web');
+  const { parseBing, parseDdg } = require('../src/shared/webpage.ts');
   assert.deepEqual(parseDdg('<a href="/x">選單</a><a\n class="result__a" href="https://a.example/">歌<b>詞</b></a><a class="result__url" href="https://b.example/">b</a>'),
     [['https://a.example/', '歌<b>詞</b>']]);
   assert.deepEqual(parseBing('<li class="b_algo"><p>沒有標題</p></li><li class="b_algo"><h2>不是連結</h2><h2>\n<a class="t" href="https://c.example/">c</a></h2></li>'),
@@ -137,7 +138,7 @@ test('搜尋結果解析：標題裡有標籤、不是結果的連結不收；�
 });
 
 test('學習資料存檔：一個 key 一個檔案、大小寫不同的影片 ID 不會撞名、刪除', async () => {
-  const { createDataStore } = require('../lib/datastore');
+  const { createDataStore } = require('../src/desktop/datastore.ts');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-data-'));
   const a = createDataStore({ getUserDataDir: () => dir });
   const r = await a.apply({ set: { 'zh:abcDEF12345': '{"x":1}', 'zh:abcdef12345': '{"x":2}', 'furiFix:*': '{}' }, migrated: true });
@@ -154,7 +155,7 @@ test('學習資料存檔：一個 key 一個檔案、大小寫不同的影片 ID
 });
 
 test('學習資料存檔：長 key、格式不對的 key、殘留暫存檔、同一個 key 連續寫入的順序', async () => {
-  const { createDataStore } = require('../lib/datastore');
+  const { createDataStore } = require('../src/desktop/datastore.ts');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-data-'));
   const a = createDataStore({ getUserDataDir: () => dir });
   const long = 'zhsrc:' + '長'.repeat(60);
@@ -171,7 +172,7 @@ test('學習資料存檔：長 key、格式不對的 key、殘留暫存檔、同
 });
 
 test('學習資料存檔：改動會通知主程式（外觀設定要馬上套用），通知出錯不影響存檔', async () => {
-  const { createDataStore } = require('../lib/datastore');
+  const { createDataStore } = require('../src/desktop/datastore.ts');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-data-'));
   const seen = [];
   const a = createDataStore({ getUserDataDir: () => dir, onChange: (k, raw) => { seen.push([k, raw]); if (k === 'boom') throw new Error('x'); } });
@@ -183,7 +184,7 @@ test('學習資料存檔：改動會通知主程式（外觀設定要馬上套�
 });
 
 test('學習資料存檔：檔案被短暫鎖住（EPERM）時會重試', async () => {
-  const { withRetry } = require('../lib/datastore');
+  const { withRetry } = require('../src/desktop/datastore.ts');
   let n = 0;
   const v = await withRetry(async () => { if (++n < 3) { const e = new Error('locked'); e.code = 'EPERM'; throw e; } return 'ok'; });
   assert.equal(v, 'ok');
@@ -192,7 +193,7 @@ test('學習資料存檔：檔案被短暫鎖住（EPERM）時會重試', async 
 });
 
 test('學習資料：每天自動備份一次、保留 7 天、可以還原（還原前先另存目前的）', async () => {
-  const { createDataStore } = require('../lib/datastore');
+  const { createDataStore } = require('../src/desktop/datastore.ts');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-data-'));
   let day = new Date(2026, 11, 1);
   const a = createDataStore({ getUserDataDir: () => dir, now: () => day });
@@ -215,7 +216,9 @@ test('學習資料：每天自動備份一次、保留 7 天、可以還原（�
 });
 
 test('AI：自動模式不先用 Opus；補翻漏行的提示編號照原本行號', () => {
-  const { AUTO_ORDER, aiPromptPick, aiParse } = require('../lib/ai');
+  const { AUTO_ORDER } = require('../src/ai/models.ts');
+  const { aiPromptPick } = require('../src/ai/prompts.ts');
+  const { aiParse } = require('../src/ai/parse.ts');
   assert.notEqual(AUTO_ORDER.claude.full[0], 'claude-opus-5-5');
   assert.equal(AUTO_ORDER.claude.quick[0], 'claude-haiku-5-5');
   const p = aiPromptPick([[4, '夢を見た'], [9, '明日へ']], 'x', 'y');
@@ -238,7 +241,7 @@ test('網頁轉文字：一堆沒關的 <、<script、<rt> 不會讓程式卡住
 });
 
 test('AI 花費：Claude 讀快取用各模型的快取價、Gemini 優惠期結束自動改價、DeepSeek 離峰價', () => {
-  const { costOf, priceOf } = require('../lib/ai');
+  const { costOf, priceOf } = require('../src/ai/models.ts');
   // Sonnet 5.5：一般輸入 100 × $2 + 讀快取 50 × $0.10 + 輸出 20 × $10
   assert.equal(Math.round(costOf('claude-sonnet-5-5', 150, 20, 50, 0) * 1e9), 405000);
   assert.equal(priceOf('gemini-3.8-flash', new Date('2026-12-31T12:00:00Z')).in, 0.75);
@@ -288,7 +291,7 @@ test('AI 講解（/ai/explain）：把答錯的字送給 AI，回傳整理好的
 });
 
 test('學習資料：有 key 寫入失敗時不標記「已從 localStorage 搬移」，下次還會再搬', async () => {
-  const { createDataStore } = require('../lib/datastore');
+  const { createDataStore } = require('../src/desktop/datastore.ts');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-mig-'));
   const data = path.join(dir, 'data');
   fs.mkdirSync(data, { recursive: true });
@@ -308,7 +311,7 @@ test('學習資料：有 key 寫入失敗時不標記「已從 localStorage 搬�
 });
 
 test('學習資料：讀不到的資料檔會列在 broken；還原時備份檔讀不到就不還原', async () => {
-  const { createDataStore } = require('../lib/datastore');
+  const { createDataStore } = require('../src/desktop/datastore.ts');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-broken-'));
   const data = path.join(dir, 'data');
   fs.mkdirSync(data, { recursive: true });
@@ -330,7 +333,7 @@ test('學習資料：讀不到的資料檔會列在 broken；還原時備份檔�
 });
 
 test('學習資料：還原備份進行中，一般寫入會被拒絕（409），還原完才恢復', async () => {
-  const { createDataStore } = require('../lib/datastore');
+  const { createDataStore } = require('../src/desktop/datastore.ts');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-rest-'));
   const day = new Date(2026, 0, 2);
   const a = createDataStore({ getUserDataDir: () => dir, now: () => day });
@@ -353,7 +356,7 @@ test('學習資料：還原備份進行中，一般寫入會被拒絕（409）�
 });
 
 test('學習資料：有資料檔讀不到（唯讀）時也能從自動備份還原；留下的 .partial 會清掉', async () => {
-  const { createDataStore } = require('../lib/datastore');
+  const { createDataStore } = require('../src/desktop/datastore.ts');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-rebroken-'));
   const hex = (k) => Buffer.from(k).toString('hex') + '.json';
   const data = path.join(dir, 'data'), bk = path.join(dir, 'backups', '2026-01-01');

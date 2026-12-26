@@ -15,7 +15,7 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
     p.on('pageerror', e => { bad++; console.log('✗', dev, '頁面錯誤', e.message); });
     const step = async (name, fn) => { try { await fn(); console.log('✓', dev, name); } catch (e) { bad++; console.log('✗', dev, name, e.message.split('\n')[0]); } };
     const wait = (ms) => p.waitForTimeout(ms);
-    const app = (fn, a) => p.evaluate(`(async()=>{const m=await import('/app.js');return (${fn})(m,${JSON.stringify(a)})})()`);
+    const app = (fn, a) => p.evaluate(`(async()=>{const m=__test.app;return (${fn})(m,${JSON.stringify(a)})})()`);
     // 用手指點：被別的東西蓋住、點不到就會失敗
     const tap = (sel) => p.tap(sel, { timeout: 4000 });
     const times = () => app('m=>m.lines.map(l=>l.time)');
@@ -66,7 +66,7 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       const a = await p.$('.askBtns button'); if (a) { await a.tap(); await wait(200); }
     });
     await step('AI 對時：開始、取消（對 Gemini 的請求也停掉）', async () => {
-      await p.evaluate(() => import('/study.js').then(m => m.aiConfig({ provider: 'gemini', geminiKey: 'AIza-test' })));
+      await p.evaluate(() => Promise.resolve(__test.study).then(m => m.aiConfig({ provider: 'gemini', geminiKey: 'AIza-test' })));
       s.mock.alignMs = 20000; const k = s.calls.length;
       await app("m=>m.showTab('aialign')"); await tap('#aaStart');
       for (let i = 0; i < 50 && !s.calls.slice(k).some(x => x.body && x.body.contents); i++) await wait(100);

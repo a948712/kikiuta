@@ -5,8 +5,8 @@ const fs = require('fs'), os = require('os'), path = require('path');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const https = require('https');
-const { createNetCache } = require('../lib/netcache');
-const { proxyJisho, proxyZh } = require('../lib/web');
+const { createNetCache } = require('../src/desktop/netcache.ts');
+const { proxyJisho, proxyZh } = require('../src/desktop/web.ts');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'kk-net-'));
 const DAY = 24 * 3600 * 1000;

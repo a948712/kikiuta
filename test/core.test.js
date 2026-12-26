@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const TransAlign = require('../src/core/transalign.ts');
 const Dictation = require('../src/core/dictation.ts');
 const LRCLIB = require('../src/core/lrclib.ts');
-const YT = require('../lib/ytparse');
+const YT = require('../src/shared/ytparse.ts');
 
 test('TransAlign.isZh accepts Chinese lines containing occasional Japanese kana', () => {
   assert.equal(TransAlign.isZh('在澀谷的「スクランブル」交叉口相遇'), true);

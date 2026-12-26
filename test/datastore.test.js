@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const { createDataStore } = require('../lib/datastore');
+const { createDataStore } = require('../src/desktop/datastore.ts');
 
 const hex = (k) => Buffer.from(k).toString('hex') + '.json';
 // files ＝ { 'data/library': 內容, 'backups/2026-12-20/library': 內容 }

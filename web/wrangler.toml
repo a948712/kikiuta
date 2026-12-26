@@ -1,7 +1,7 @@
 # Kikiuta 網頁版：Cloudflare Workers（免費方案就夠用）
 # 部署後網址是 https://kikiuta.<你的帳號子網域>.workers.dev
 name = "kikiuta"
-main = "worker.js"
+main = "../src/worker/index.ts"
 compatibility_date = "2026-11-01"
 
 # 小幫手固定在台灣執行（使用者所在地）。不設的話 Cloudflare 會看線路分到新加坡，YouTube Music 在那裡很多日文歌

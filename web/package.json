@@ -9,6 +9,7 @@
     "deploy": "node build.js && wrangler deploy"
   },
   "dependencies": {
+    "esbuild": "0.28.2",
     "kuromoji": "0.1.2"
   },
   "devDependencies": {

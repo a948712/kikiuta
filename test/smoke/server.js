@@ -1,12 +1,12 @@
 // 冒煙測試用的假主程式（不用 Electron）：真的 lib/datastore、lib/ai，其餘網路功能用假資料
 const http = require('http'), fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..'), DATA = process.env.SMOKE_DATA, PORT = Number(process.env.SMOKE_PORT) || 47615;
-const { createDataStore } = require(path.join(ROOT, 'lib/datastore'));
-const { createAiService } = require(path.join(ROOT, 'lib/ai'));
-const { sendJson } = require(path.join(ROOT, 'lib/web'));
+const { createDataStore } = require(path.join(ROOT, 'src/desktop/datastore.ts'));
+const { createAiService } = require(path.join(ROOT, 'src/desktop/ai.ts'));
+const { sendJson } = require(path.join(ROOT, 'src/desktop/web.ts'));
 const ds = createDataStore({ getUserDataDir: () => DATA });
 const ai = createAiService({ getUserDataDir: () => DATA, safeStorage: null });
-const SRC = path.join(ROOT, 'src');
+const SRC = path.join(ROOT, 'out', 'test', 'app');   // node scripts/build.js --test
 let KM = path.join(ROOT, 'node_modules', 'kuromoji');
 try { KM = path.dirname(require.resolve('kuromoji/package.json')); } catch {}
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css' };

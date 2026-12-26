@@ -1,4 +1,4 @@
-// 手機網頁版的測試伺服器：web/public（先跑 web/build.js）＋真的 web/worker.js，外部網站全部用假資料。
+// 手機網頁版的測試伺服器：web/public（先跑 web/build.js）＋真的 src/worker，外部網站全部用假資料。
 const http = require('http'), fs = require('fs'), path = require('path'), { pathToFileURL } = require('url');
 const PUB = path.join(__dirname, '..', '..', 'web', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -33,7 +33,7 @@ global.fetch = async (input, init = {}) => {
   return J({}, 404);
 };
 async function start(port = 47616) {
-  const worker = (await import(pathToFileURL(path.join(__dirname, '..', '..', 'web', 'worker.js')).href)).default;
+  const worker = (await import(pathToFileURL(path.join(__dirname, '..', '..', 'src', 'worker', 'index.ts')).href)).default;
   const hdr = {};
   for (const l of fs.readFileSync(path.join(PUB, '_headers'), 'utf8').split('\n')) { const m = l.match(/^\s+([\w-]+): (.+)$/); if (m) hdr[m[1]] = m[2]; }
   const srv = http.createServer(async (req, res) => {

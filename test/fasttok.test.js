@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), zlib = require('node:zlib');
 const FastTok = require('../src/core/fasttok.ts');
-const { createDictPack } = require('../lib/dictpack');
+const { createDictPack } = require('../src/desktop/dictpack.ts');
 
 // GitHub 上只裝 web/ 的套件，所以也從那裡找
 const root = path.join(__dirname, '..');

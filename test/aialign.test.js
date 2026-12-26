@@ -1,7 +1,8 @@
-// AI 對時：解析 Gemini 回的時間（lib/ai.js）與整理成新歌詞（src/aialign-core.js）
+// AI 對時：解析 Gemini 回的時間（src/ai）與整理成新歌詞（src/core/aialign-core.ts）
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { alignParse, alignTime, alignPrompt } = require('../lib/ai.js');
+const { alignParse, alignTime } = require('../src/ai/parse.ts');
+const { alignPrompt } = require('../src/ai/prompts.ts');
 const A = require('../src/core/aialign-core.ts');
 
 test('alignTime 看得懂秒數和 mm:ss', () => {
@@ -71,7 +72,7 @@ test('compare：AI 和原本時間的整體差距', () => {
 
 test('/ai/align：把 YouTube 網址交給 Gemini、舊模型不支援 fps 時拿掉再送', async () => {
   const fs = require('fs'), os = require('os'), path = require('path');
-  const { createAiService } = require('../lib/ai.js');
+  const { createAiService } = require('../src/desktop/ai.ts');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-align-'));
   const svc = createAiService({ getUserDataDir: () => dir, safeStorage: null });
   svc.aiSave({ provider: 'gemini', geminiKey: 'AIza-test', geminiModel: 'gemini-3.8-flash' });
@@ -124,7 +125,7 @@ test('estimate：依影片長度估 tokens，有上次實際用量就照比例�
 // 共用：在暫存資料夾開一個 AI 服務，送一個請求到 aiRoute
 function aiHarness(cfg) {
   const fs = require('fs'), os = require('os'), path = require('path');
-  const { createAiService } = require('../lib/ai.js');
+  const { createAiService } = require('../src/desktop/ai.ts');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-ai-'));
   const svc = createAiService({ getUserDataDir: () => dir, safeStorage: null });
   svc.aiSave(cfg);
@@ -177,7 +178,7 @@ test('Gemini 3 以後用 thinkingLevel；回 400 invalid argument 就拿掉思�
 });
 
 test('alignParse：截斷的 JSON、程式碼框裡的陣列、sure 是 null', () => {
-  const { alignParse } = require('../lib/ai.js');
+  const { alignParse } = require('../src/ai/parse.ts');
   if (!alignParse) return;   // 沒匯出就略過
   let r = alignParse('{"lines":[{"n":1,"start":4.2,"sure":0.8},{"n":2,"start":"0:09.5","sure":null},{"n":3,"sta', 3, 200);
   assert.deepEqual(r.times, [4.2, 9.5, null]);
@@ -188,6 +189,7 @@ test('alignParse：截斷的 JSON、程式碼框裡的陣列、sure 是 null', (
 
 // 假的 Gemini／DeepSeek：gen(url) 回答產生內容的請求，回傳送出去的模型順序
 async function withFakeAi(cfg, gen, fn) {
+  require('../src/ai/gemini.ts').forgetGemini();
   const h = aiHarness(cfg), asked = [];
   const realFetch = global.fetch;
   global.fetch = async (url) => {

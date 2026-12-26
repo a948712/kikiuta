@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const CC = require('../src/core/ccalign.ts');
-const YT = require('../lib/ytparse.js');
+const YT = require('../src/shared/ytparse.ts');
 
 const LY = ['君の笑顔が好きだった', 'あの日の空を覚えてる', 'さよならなんて言わないで', 'もう一度だけ会いたいよ',
   '夜空に光る星のように', '僕らはずっと輝いてた', '涙の数だけ強くなれる', '明日の風に吹かれて'];
