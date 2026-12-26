@@ -1,7 +1,7 @@
 /* =====================================================================
    Kikiuta 聴き歌：深色外觀
    style.css 是淺色；這個檔案在 style.css 後面載入，蓋掉顏色變數。
-   什麼時候生效由 index.html 的 <link id="darkCss" media="…"> 決定（app.js setTheme 切換）：
+   什麼時候生效由 index.html 的 <link id="darkCss" media="…"> 決定（settings/theme.ts 切換）：
      跟著系統 media="(prefers-color-scheme: dark)"、固定深色 media="all"、固定淺色 media="not all"
    ===================================================================== */
 

@@ -12,7 +12,7 @@ let roWhere = store.oneOf('roWhere', ['both', 'sub', 'list']);
 const roCache = new Map();
 let roFixSig = null;
 export function romajiOf(text) {
-  if (!roOn || !text || !tokenizer || !tkReady || typeof Romaji === 'undefined') return '';
+  if (!roOn || !text || !tokenizer || !tkReady) return '';
   const fixes = furiFixes();
   if (roFixSig !== fixes) { roFixSig = fixes; roCache.clear(); }
   if (roCache.has(text)) return roCache.get(text);

@@ -47,7 +47,7 @@ B.runtime.onInstalled.addListener(setupRules);
 if (B.runtime.onStartup) B.runtime.onStartup.addListener(setupRules);
 
 // ---- 側邊欄與影片頁上的字幕都透過這裡連網 ----
-// 影片頁上的 content.js 跑在 YouTube 的網頁裡，只開放它真的會用到的幾種（AI 只能查字典）；
+// 影片頁上的 content.ts 跑在 YouTube 的網頁裡，只開放它真的會用到的幾種（AI 只能查字典）；
 // AI 設定、翻譯、文法、認歌名這些只給擴充功能自己的頁面（側邊欄／面板）用。
 const CONTENT_TYPES = new Set(['ui:open', 'eng:ensure', 'eng:find', 'eng:apply', 'eng:zh', 'eng:offset', 'api:lookup', 'api:ai']);
 const EXT_BASE = B.runtime.getURL('');
@@ -82,8 +82,8 @@ B.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 // ---- AI（Gemini／DeepSeek／Claude）：金鑰存在背景程式自己的 IndexedDB（'aiCfg'），每次請求時交給 src/ai（跟電腦版、手機版同一份） ----
-// 不放 storage.local：影片頁上的 content.js 也能讀 storage.local（存取權限只能整個開或整個關），放那裡金鑰等於攤在 YouTube 網頁旁邊。
-// content.js 和面板只看 storage.local 的 'aiOn'（能不能用 AI）；要改設定或用 AI 都要透過背景程式。
+// 不放 storage.local：影片頁上的 content.ts 也能讀 storage.local（存取權限只能整個開或整個關），放那裡金鑰等於攤在 YouTube 網頁旁邊。
+// content.ts 和面板只看 storage.local 的 'aiOn'（能不能用 AI）；要改設定或用 AI 都要透過背景程式。
 let aiDb: Promise<IDBDatabase> | null = null;
 function secretDb() {
   if (!aiDb) {

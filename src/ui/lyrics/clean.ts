@@ -16,7 +16,7 @@ export function cleanLyrics(parsed, label) {
     const total = new Set(c.lines.map(l => (l.text || '').trim()).filter(Boolean)).size;
     const src: TransSource = { type: 'lrclib', label: `${label}附的中文翻譯${zh === c.zh ? '' : CN_NOTE}`, hit: n, total, sig: lyricSig() };
     store.set(`zhlrc:${song.id}`, { map: zh, src });
-    // 只附了少數幾行：不當成整首的翻譯，照平常的順序用 AI 或 Google 翻（study.js 的 autoTranslate）
+    // 只附了少數幾行：不當成整首的翻譯，照平常的順序用 AI 或 Google 翻（translate/sources.ts 的 autoTranslate）
     if (LyricClean.enough(c.lines.map(l => l.text), zh)) { store.set(`zh:${song.id}`, zh); store.set(`zhsrc:${song.id}`, src); }
   } else if (song.id) store.set(`zhlrc:${song.id}`, null);
   return { removed: c.removed, zh: n };

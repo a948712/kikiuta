@@ -1,6 +1,6 @@
 # 第三方授權聲明 Third-party notices
 
-## open-anki-jlpt-decks（`src/jlpt.js` 的 JLPT 單字等級資料）
+## open-anki-jlpt-decks（`src/core/jlpt.ts` 的 JLPT 單字等級資料）
 
 https://github.com/jamsinclair/open-anki-jlpt-decks
 
@@ -26,7 +26,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## OpenCC（`src/zhtw.js` 的簡體→繁體對照表）
+## OpenCC（`src/core/zhtw.ts` 的簡體→繁體對照表）
 
 https://github.com/BYVoid/OpenCC
 
@@ -56,7 +56,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## kuromoji.js（`src/fasttok.js` 的斷詞方法）
+## kuromoji.js（`src/core/fasttok.ts` 的斷詞方法）
 
 https://github.com/takuyaa/kuromoji.js
 
@@ -66,7 +66,7 @@ Copyright 2014 Takuya Asano；Copyright 2010-2014 Atilika Inc. and contributors.
 
 ## 執行時下載的套件
 
-`npm install` 時才下載、沒有放在這個 repository 裡的套件（Electron、kuromoji 與其字典、@anthropic-ai/sdk 等），各自依照它們自己的授權條款。
+`npm install` 時才下載、沒有放在這個 repository 裡的套件（Electron、kuromoji 與其字典、@anthropic-ai/sdk 等），各自依照它們自己的授權條款。打包進程式裡的（kuromoji、@anthropic-ai/sdk），授權條款放在安裝資料夾的 `licenses/`。
 
 ## Apache License 2.0（OpenCC、kuromoji.js）
 

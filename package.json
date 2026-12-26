@@ -45,8 +45,14 @@
     },
     "files": [
       "out/desktop/**/*",
-      "package.json",
-      "THIRD_PARTY_NOTICES.md"
+      "!out/desktop/licenses/**",
+      "package.json"
+    ],
+    "extraFiles": [
+      {
+        "from": "out/desktop/licenses",
+        "to": "licenses"
+      }
     ],
     "win": {
       "target": [

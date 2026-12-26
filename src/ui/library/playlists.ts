@@ -42,7 +42,7 @@ function songScore(id, dt) {
 const metaName = (m) => (m ? `${m.title}${m.artist ? ' / ' + m.artist : ''}` : '');
 // 播得了的歌：存過歌詞的，或從播放清單匯入的（播到時會自動找歌詞）
 const plCanPlay = (id, lib, meta) => !!(lib[id] || meta[id]);
-// 把播放清單（app.js 的 showPlaylist）整個建成一個歌單；同名的歌單就把沒有的歌加到後面
+// 把播放清單（find/search.ts 的 showPlaylist）整個建成一個歌單；同名的歌單就把沒有的歌加到後面
 export function plImport(title, items) {
   items = (items || []).filter(v => v && /^[\w-]{11}$/.test(v.id));
   if (!items.length) { showToast('這個播放清單沒有歌。'); return; }

@@ -1,5 +1,5 @@
 // AI 對時（Gemini 聽影片）的純計算部分：把 AI 給的時間整理成每一行的結果、挑掉順序錯亂的行、組出新的歌詞。
-// 不碰畫面，Node 測試（test/aialign.test.js）和前端（aialign.js）共用。
+// 不碰畫面，Node 測試（test/aialign.test.js）和畫面（ui/lyrics/aialign.ts）共用。
 import type { Line } from './types.ts';
 
 export interface AlignReply { times?: (number | null)[]; sure?: (number | null)[] }

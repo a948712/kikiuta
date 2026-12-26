@@ -149,7 +149,7 @@ async function raw(target: string, yt: boolean) {
   });
 }
 
-// YouTube Music 的內部介面（youtubei/v1）：手機上的 shim.ts 組好要送的內容（ytparse.js 的 musicPayload），
+// YouTube Music 的內部介面（youtubei/v1）：手機上的 shim.ts 組好要送的內容（ytparse.ts 的 musicPayload），
 // 這裡只轉送、不解析。只開放 next／browse／search 三種，也不帶任何登入資料。
 // 下載影片字幕（json3）。網址由手機從 player 的回應取出；這裡只准連 www.youtube.com/api/timedtext
 async function ytcc(target: string) {

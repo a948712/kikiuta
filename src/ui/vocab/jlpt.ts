@@ -24,7 +24,7 @@ export function ensureJlpt() {
   return jlptJob;
 }
 const jlptShown = (n) => n && (jlptMode === 'all' || (jlptMode === 'n4' && n <= 4) || (jlptMode === 'n3' && n <= 3));
-// 給 app.js 的 paintText 用：回傳每個字的 '等級:第幾個詞'，沒有等級的字是 ''
+// 給 lyrics/text.ts 用：回傳每個字的 '等級:第幾個詞'，沒有等級的字是 ''
 export function jlptChars(text) {
   if (!jlptOn && !jlptSub) return null;
   if (!JLPT) { ensureJlpt(); return null; }

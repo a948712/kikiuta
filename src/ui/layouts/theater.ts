@@ -42,7 +42,7 @@ function kkBtn(id, icon, text, onclick, title = text) {
 // 把原本的元件搬到新的位置；home() 搬回原位（原位留一個註解當記號）
 const homes = new Map();
 function put(node, box, before = null) {
-  if (!homes.has(node)) { const mark = document.createComment(' layout.js '); node.before(mark); homes.set(node, mark); }
+  if (!homes.has(node)) { const mark = document.createComment(' theater '); node.before(mark); homes.set(node, mark); }
   if (node.parentElement !== box) box.insertBefore(node, before);
 }
 function home(node) { const mark = homes.get(node); if (mark && mark.nextSibling !== node) mark.after(node); }

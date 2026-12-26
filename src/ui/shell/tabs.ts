@@ -18,7 +18,7 @@ export function showTab(name) {
   $$('.subtab').forEach(t => { t.classList.toggle('active', t.dataset.tab === name); t.setAttribute('aria-selected', String(t.dataset.tab === name)); });
   $$('.subpanel').forEach(p => p.classList.toggle('active', p.id === name));
   App.currentTab = name;
-  App.emit('panelChange', name);   // 先讓版面換好欄寬（ui-v2.js），下面畫清單時才不會先用舊的欄寬排一次
+  App.emit('panelChange', name);   // 先讓版面換好欄寬（layouts/karaoke.ts），下面畫清單時才不會先用舊的欄寬排一次
   App.emit('tabChange', name);
   if (at) fillTo($('#study'), at);
 }

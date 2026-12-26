@@ -1,6 +1,7 @@
 // 花費預估
 import { App } from '../base/bus.ts';
 import { $ } from '../base/dom.ts';
+import { esc } from '../base/format.ts';
 import { store } from '../base/store.ts';
 import { lyricTexts } from '../song.ts';
 import { AI_NAME, aiCfg, aiConfig, MODEL_NAME, provCfg, usdTwd } from './config.ts';
@@ -29,7 +30,6 @@ function firstModel(prov) {
   return (aiCfg.auto && aiCfg.auto[prov]) || (aiCfg.models[prov] || [])[0];
 }
 export function spend() { const s = store.get('aiSpend', { by: {} }); s.by = s.by || {}; return s; }
-const escH = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function renderCost() {
   const box = $('#aiCost');
   if (!aiCfg) { box.innerHTML = ''; return; }
@@ -37,7 +37,7 @@ export function renderCost() {
   const size = songSize(), t = estTokens(prov, model, size);
   const who = size.real ? `這首歌（${size.lines} 行）` : '一首一般長度的歌（約 40 行）';
   const tuned = aiCfg.last && aiCfg.last[prov] && aiCfg.last[prov].model === model && aiCfg.last[prov].chars > 0 && (aiCfg.last[prov].lines || 0) >= 5;
-  let html = `<div class="ctitle">預估消耗 <span class="muted">${escH(MODEL_NAME[model] || model)}</span></div>`;
+  let html = `<div class="ctitle">預估消耗 <span class="muted">${esc(MODEL_NAME[model] || model)}</span></div>`;
   html += `<div>${who}：約 ${(t.inTok + t.outTok).toLocaleString()} tokens（送出 ${t.inTok.toLocaleString()}＋回傳 ${t.outTok.toLocaleString()}）</div>`;
   if (price) {
     const usd = (t.inTok * price.in + t.outTok * price.out) / 1e6;
@@ -45,7 +45,7 @@ export function renderCost() {
     if (price.free) html += '<div class="cfree">免費額度內不收費；沒綁信用卡的話，超過只會暫時不能用。</div>';
     if (prov === 'deepseek') html += `<div class="muted">${aiCfg.peak ? '現在是尖峰時段（2 倍價格）' : '現在是離峰時段（半價）'}。尖峰：平日 09:00–12:00、14:00–18:00（台灣時間）。</div>`;
   } else html += '<div class="muted">這個模型的價格請看官網。</div>';
-  html += `<div class="muted small">每百萬 tokens：輸入 ${price ? 'US$' + escH(price.in) : '?'}／輸出 ${price ? 'US$' + escH(price.out) : '?'}（${escH(aiCfg.pricesChecked || '2026-11')} 的價格，以官網為準；1 美元＝${usdTwd()} 台幣）。${tuned ? '已依上次實際用量校正。' : ''}</div>`;
+  html += `<div class="muted small">每百萬 tokens：輸入 ${price ? 'US$' + esc(price.in) : '?'}／輸出 ${price ? 'US$' + esc(price.out) : '?'}（${esc(aiCfg.pricesChecked || '2026-11')} 的價格，以官網為準；1 美元＝${usdTwd()} 台幣）。${tuned ? '已依上次實際用量校正。' : ''}</div>`;
   const mine = spend().by[prov];
   if (mine && (mine.songs || mine.calls || mine.aligns)) html += `<div class="cspent">${AI_NAME[prov]} ${[mine.songs ? `已翻 ${mine.songs} 首` : '', mine.calls ? `查字典／文法解說 ${mine.calls} 次` : '', mine.aligns ? `AI 對時 ${mine.aligns} 次` : ''].filter(Boolean).join('、')}，實際花費 ${mine.usd ? fmtTWD(mine.usd) : 'NT$0'}${mine.free ? `（其中 ${mine.free} 首在免費額度內可能不收費）` : ''} <button id="aiSpendReset" class="link">歸零</button></div>`;
   box.innerHTML = html;

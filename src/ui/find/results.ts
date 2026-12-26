@@ -95,7 +95,7 @@ export function applyFound(i, auto) {
   if (!r.syncedLyrics && !wl) {
     $('#fStatus').textContent = `已套用「${who}」，但沒有時間軸，請用「打拍對時」加上時間。${cleanNote(c)}`;
     showTab('sync');
-    App.emit('needTiming', 'found');   // aialign.js：可以自動用 AI 對時
+    App.emit('needTiming', 'found');   // lyrics/aialign.ts：可以自動用 AI 對時
     return;
   }
   const ccNote = r.src !== 'cc' ? '' : r.ccKind === 'ja' ? `字幕：${r.ccTrack}。`

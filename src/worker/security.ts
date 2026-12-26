@@ -1,5 +1,5 @@
 // 畫面檔案的安全標頭。網頁會直接連的外部網址：YouTube 播放器（iframe_api、嵌入影片）、縮圖（i.ytimg.com）、
-// Google 翻譯和 Jotoba 字典（web.js 用手機自己的網路連）；其他都經過這支程式（同網域）
+// Google 翻譯和 Jotoba 字典（shim.ts 用手機自己的網路連）；其他都經過這支程式（同網域）
 export const CSP = [
   "default-src 'self'",
   "script-src 'self' https://www.youtube.com https://s.ytimg.com",

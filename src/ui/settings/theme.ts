@@ -1,5 +1,5 @@
 // 外觀（設定 → 外觀：跟著系統／淺色／深色）
-// 深色的顏色在 dark.css，這裡只改它什麼時候生效；主程式收到 'theme' 存檔時會一起換視窗標題列（main.js applyTheme）。
+// 深色的顏色在 dark.css，這裡只改它什麼時候生效；主程式收到 'theme' 存檔時會一起換視窗標題列（desktop/main.ts applyTheme）。
 import { $ } from '../base/dom.ts';
 import { store } from '../base/store.ts';
 

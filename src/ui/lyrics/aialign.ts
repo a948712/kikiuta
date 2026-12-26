@@ -255,7 +255,7 @@ export function initAiAlign() {
     clearAlignResult(); setStatus('歌詞換過了，請重新對時。', 'warn');
   });
   App.on('tabChange', (n) => { if (n !== 'aialign') { stopCur(); return; } paintCost(); if (result) startCur(); });
-  // 選好的歌詞沒有時間軸（app.js 會發這個事件）：有 Gemini 金鑰又開著「自動 AI 對時」，就直接開始
+  // 選好的歌詞沒有時間軸（'needTiming' 事件）：有 Gemini 金鑰又開著「自動 AI 對時」，就直接開始
   App.on('needTiming', async () => {
     if (!autoOn() || job || starting) return;
     const id = song.id, sig = lyricSig();

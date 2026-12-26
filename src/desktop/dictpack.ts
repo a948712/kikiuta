@@ -1,4 +1,4 @@
-// 振假名字典的快取檔：把 kuromoji 的 11 個 .dat.gz（解開 100 MB）整理成一個不用解壓縮的檔案（約 33 MB，見 src/core/fasttok.js），
+// 振假名字典的快取檔：把 kuromoji 的 11 個 .dat.gz（解開 100 MB）整理成一個不用解壓縮的檔案（約 33 MB，見 src/core/fasttok.ts），
 // 之後每次開程式字典馬上就好。第一次用過程式後在背景做一次，壞掉或版本不對就重做；沒有它也能用（照舊讀 .dat.gz）。
 import fsp from 'node:fs/promises';
 import path from 'node:path';

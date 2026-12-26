@@ -481,7 +481,7 @@ body.sub-overlay #nowLine {
   cursor: move; user-select: none; touch-action: none;
 }
 /* 寬度要用 max-content：fit-content 只會用到 left 右邊剩下的空間（大約一半），長的歌詞會被提早折行。
-   --dx 是 app.js 算的：長歌詞會超出影片邊邊時，往裡面推回來 */
+   --dx 是 lyrics/subtitle.ts 算的：長歌詞會超出影片邊邊時，往裡面推回來 */
 body.sub-overlay #nowLine.moved { right: auto; bottom: auto; width: max-content; max-width: 94%; transform: translate(calc(-50% + var(--dx, 0px)), -50%); }
 body.sub-overlay #nowLine.dragging { outline: 2px dashed var(--tint); }
 body.sub-overlay #nowLine:hover { outline: 1px dashed rgba(255, 255, 255, .45); }
@@ -871,8 +871,8 @@ html.web #bkAuto { display: none; }
 /* 網頁版不能登入 YouTube，登入的說明也不用顯示 */
 html.web #ytHelp { display: none; }
 
-/* 演唱進度（測試功能，卡拉 OK 效果）：app.js paintProgress 依時間給字加 k-done（唱過）、k-now（正在唱，--kp 是這個字唱了多少）。
-   怎麼標示由「字幕樣式」決定（app.js applySubFx 寫在 <body data-subfx>），跟版面、字幕位置無關：
+/* 演唱進度（測試功能，卡拉 OK 效果）：lyrics/progress.ts 依時間給字加 k-done（唱過）、k-now（正在唱，--kp 是這個字唱了多少）。
+   怎麼標示由「字幕樣式」決定（lyrics/look.ts 寫在 <body data-subfx>），跟版面、字幕位置無關：
      color＝文字變色，顏色是 --sung…；mark＝螢光筆，顏色是 --mark。版面只能換這些變數，不要另外寫一套標示。
    padding-bottom 一直都在，行內元素的上下 padding 不影響排版 */
 :root { --mark: #ffb3a3; --sub-font: "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo UI", "Meiryo", -apple-system, "Segoe UI", sans-serif; }

@@ -1,6 +1,6 @@
 // 版面（設定 → 外觀 → 版面：classic 原版／b 劇院／k 深夜卡拉 OK）
-//  - 劇院：<html data-layout="b">，樣式在 layouts.css，主選單、播放列在 layout.js
-//  - 深夜卡拉 OK：<html data-ui="v2">，樣式在 redesign.css、redesign-dark.css，左邊選單在 ui-v2.js
+//  - 劇院：<html data-layout="b">，樣式在 layouts.css，主選單、播放列在 theater.ts
+//  - 深夜卡拉 OK：<html data-ui="v2">，樣式在 redesign.css、redesign-dark.css，左邊選單在 karaoke.ts
 //  - 原版兩個屬性都沒有。手機網頁版固定用自己的版面
 import { App } from '../base/bus.ts';
 import { $ } from '../base/dom.ts';

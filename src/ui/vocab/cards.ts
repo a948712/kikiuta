@@ -4,7 +4,7 @@ import * as SRS from '../../core/srs.ts';
 import { store } from '../base/store.ts';
 
 const DAY = 864e5;
-// 單字本搜尋：不分英文大小寫（extra.js 匯出 Anki 也用）
+// 單字本搜尋：不分英文大小寫（匯出 Anki 也用）
 export function cardMatches(c, q) {
   const k = String(q || '').toLowerCase();
   return [c.w, c.r, c.m, c.note, c.line, c.title].some(v => v && String(v).toLowerCase().includes(k));
@@ -44,7 +44,7 @@ export function dueCards() {
   const t = Date.now();
   return Object.values(store.peek('vocab', {})).filter(c => c.due <= t).sort((a, b) => a.due - b.due);
 }
-// 依回答排下次複習：邏輯在 srs.js（純函式，有單元測試）
+// 依回答排下次複習：邏輯在 core/srs.ts（純函式，有單元測試）
 export function schedule(c, g, load = dueLoad(c)) { return SRS.schedule(c, g, Date.now(), load); }
 // 幾天後的那天已經排了幾張別的卡：同一天加的單字才會分散到不同天複習，不會每次都擠在同一天
 export function dueLoad(card) {

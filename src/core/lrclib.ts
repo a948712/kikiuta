@@ -1,10 +1,9 @@
 // LRCLIB（https://lrclib.net）歌詞搜尋：標題整理、拆分、多組關鍵字搜尋、排序。
-// 實際連線走 main.js 的本機轉送 /lrclib/<search|get>?...，避開跨網域限制。
-// 把 YouTube 影片標題拆成 { track, artist }（最可能的一組）
+// 實際連線由呼叫的人給：電腦版、手機版走自己的轉送 /lrclib/<search|get>?...，避開跨網域限制。
 import type { LyricRecord } from './types.ts';
 
 export type Roma = (text: string) => Promise<string> | string;
-/** 測試用：換掉連線的方式 */
+/** 怎麼連線：網址是 /lrclib/search?… 或 /lrclib/get?… */
 export type FetchFn = (url: string) => Promise<Pick<Response, 'ok' | 'status' | 'json'>>;
 interface NamePair { track: string; artist: string }
 /** AI 從標題認出來的 */

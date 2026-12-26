@@ -60,7 +60,7 @@ function saveFuriEdit(reading) {
 export function initReadings() {
   document.addEventListener('click', (e) => {
     const ruby = hit(e, 'ruby[data-base]');
-    // 版面「劇院」：點字是查字典（study.js），改讀音在字典裡（layout.js）
+    // 版面「劇院」：點字是查字典，改讀音在字典視窗裡
     if (ruby && !App.wordClick && (ruby.closest('#lyrics') || (ruby.closest('#nowLine') && !document.body.classList.contains('sub-overlay')))) {
       e.stopPropagation(); e.preventDefault();
       return openFuriEdit(ruby);

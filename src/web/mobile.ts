@@ -35,9 +35,9 @@ export function initMobile() {
   // ---------------- 小工具 ----------------
   const hasTimes = () => Array.isArray(song.lines) && song.lines.length && song.lines[0].time !== null;
   const curIdx = () => (hasTimes() ? LRC.indexAt(song.lines, now() - song.offset) : -1);
-  const playing = () => typeof player !== 'undefined' && player && player.getPlayerState && player.getPlayerState() === 1;
+  const playing = () => !!player && player.getPlayerState && player.getPlayerState() === 1;
   function togglePlay() {
-    if (typeof player === 'undefined' || !player || !player.getPlayerState) return;
+    if (!player || !player.getPlayerState) return;
     if (playing()) pause(); else player.playVideo();
   }
   function gotoLine(d) {
@@ -52,7 +52,7 @@ export function initMobile() {
   }
   function toggleRepeat() {
     if (!hasTimes()) { showToast(song.lines && song.lines.length ? '這份歌詞還沒有時間，先用「⋯ 更多 → AI 對時」加上時間才能重複一行。' : '還沒有歌詞。'); return; }
-    if (typeof ab !== 'undefined' && ab) $('#abOff').click(); else $('#abLine').click();
+    if (ab) $('#abOff').click(); else $('#abLine').click();
   }
   const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
@@ -112,7 +112,7 @@ export function initMobile() {
   ]);
   $('#playerNotice').after(bar);
 
-  // app.js 的 layoutSub 會把字幕插在 #controls 前面；#controls 已搬走，改插在按鈕列前面。
+  // subtitle.ts 的 layoutSub 會把字幕插在 #controls 前面；#controls 已搬走，改插在按鈕列前面。
   // 全螢幕時字幕一律放進影片框（直拿時由 CSS 排在影片下方）
   const layoutSub = App.layoutSubHook = function () {
     const fs = body.classList.contains('m-fs');
@@ -196,7 +196,7 @@ export function initMobile() {
     layoutSub();
     $('#fsBtn').textContent = on ? '⛶ 離開全螢幕' : '⛶ 全螢幕';
   }
-  // app.js 的全螢幕按鈕、F 鍵都會呼叫 toggleFullscreen
+  // shell/fullscreen.ts 的按鈕、F 鍵都會呼叫 toggleFullscreen
   const toggleFullscreen = App.fullscreenHook = function (on?: boolean) { setFs(typeof on === 'boolean' ? on : !body.classList.contains('m-fs')); };
   // 用系統的返回鍵／手勢離開真的全螢幕時，一起離開
   const onFsChange = () => { if (!document.fullscreenElement && !document.webkitFullscreenElement && body.classList.contains('m-fs') && !iosPseudo()) setFs(false); };
@@ -222,8 +222,8 @@ export function initMobile() {
         b.querySelector('.ml').textContent = p ? '暫停' : '播放';
       }
     }
-    setOn('rep', ['#mRep', '#mfsRep'], typeof ab !== 'undefined' && !!ab);
-    setOn('zh', ['#mZh', '#mfsZh'], !!(typeof trans.on !== 'undefined' && trans.on));
+    setOn('rep', ['#mRep', '#mfsRep'], !!ab);
+    setOn('zh', ['#mZh', '#mfsZh'], !!trans.on);
     if (body.classList.contains('m-fs')) {
       const d = videoDuration() || 0, t = now();
       const max = String(d || 100);

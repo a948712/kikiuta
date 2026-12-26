@@ -4,7 +4,7 @@
 // 只處理沒有代理字元（表情符號等）的文字：Furigana.tokenize 已經先把那些字切開了。
 //
 // 電腦版第一次用過之後，主程式會把 11 個字典檔（解開 100 MB）整理成一個 32 MB 的檔案（pack），
-// 只留用得到的內容、不用解壓縮，之後每次開程式直接讀它（main.js 的 dictPack、kuromoji-worker.js）。
+// 只留用得到的內容、不用解壓縮，之後每次開程式直接讀它（desktop/dictpack.ts、ui/kuromoji-worker.ts）。
 import type { Token, Tokenizer } from './types.ts';
 
 export type GetBuffer = (file: string) => Promise<ArrayBuffer>;

@@ -1,4 +1,4 @@
-// 快速斷詞（src/fasttok.js）斷出來的結果要跟 kuromoji 一字不差：讀原本的字典檔、讀整理好的一個檔案（pack）都要
+// 快速斷詞（src/core/fasttok.ts）斷出來的結果要跟 kuromoji 一字不差：讀原本的字典檔、讀整理好的一個檔案（pack）都要
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), zlib = require('node:zlib');

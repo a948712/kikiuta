@@ -1,4 +1,4 @@
-/* Kikiuta 擴充功能：所有對外連線都在背景程式（background.js）裡做。
+/* Kikiuta 擴充功能：所有對外連線都在背景程式（background.ts）裡做。
  * 擴充功能有 host_permissions，可以直接連 LRCLIB、Jisho、Google 翻譯、YouTube Music，不用雲端小幫手。 */
 import * as LRCLIB from '../core/lrclib.ts';
 import { googleZhUrl, jotoba, lookupWord, parseGoogleZh } from '../shared/dictionary.ts';
@@ -12,10 +12,10 @@ async function getJSON(url: string, init?: RequestInit) {
   return r.json();
 }
 
-// ---- LRCLIB：lrclib.js 會呼叫 fetchFn('/lrclib/search?...')，這裡換成真正的網址 ----
+// ---- LRCLIB：core/lrclib.ts 會呼叫 fetchFn('/lrclib/search?...')，這裡換成真正的網址 ----
 const lrclibFetch = (u) => fetch('https://lrclib.net/api/' + u.replace(/^\/lrclib\//, ''), { headers: { 'Lrclib-Client': UA_NOTE } });
 
-// ---- YouTube Music 內部介面：Origin／Referer 由 background.js 的 declarativeNetRequest 規則補上 ----
+// ---- YouTube Music 內部介面：Origin／Referer 由 background.ts 的 declarativeNetRequest 規則補上 ----
 async function ytmCall(ep, payload) {
   if (!/^(next|browse|search)$/.test(ep)) throw new Error('bad endpoint');
   return getJSON(`https://music.youtube.com/youtubei/v1/${ep}?alt=json&prettyPrint=false`, {

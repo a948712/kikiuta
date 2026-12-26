@@ -19,7 +19,7 @@ function idFromInput(text) {
   const l = linkFromInput(text);
   return l && l.id ? { id: l.id, bare: false } : null;
 }
-// 網址（YouTube／YouTube Music 都可以）→ { id（影片）, list（播放清單）, browse（專輯頁）, music }（見 lrc.js 的 ytLink），不是網址回 null
+// 網址（YouTube／YouTube Music 都可以）→ { id（影片）, list（播放清單）, browse（專輯頁）, music }（見 core/lrc.ts 的 ytLink），不是網址回 null
 function linkFromInput(text) {
   text = text.trim();
   if (!/youtu\.?be|^https?:|^(www\.|m\.|music\.)?youtube\.com\//i.test(text)) return null;

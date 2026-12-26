@@ -1,5 +1,5 @@
 // 用錄下來的真實回應重播，算出每個標題的成績。不連網路。
-//   node test/corpus/evaluate.js [tune|sealed|all] [lrclib.js 的路徑] [all＝連自己填、AI 的找法一起算] [-v]
+//   node test/corpus/evaluate.js [tune|sealed|all] [lrclib.ts 的路徑] [all＝連自己填、AI 的找法一起算] [-v]
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 const H = require('./replay.js');
 const at = (f) => path.join(__dirname, f);

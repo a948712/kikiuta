@@ -1,4 +1,4 @@
-// 解析 YouTube 網頁裡的資料（搜尋結果、登入的帳號）。純函式，main.js 用；也方便單獨測試。
+// 解析 YouTube 網頁裡的資料（搜尋結果、登入的帳號）。純函式，電腦版（yt-auth.ts）、手機版（shim.ts）、擴充功能共用。
 
 // YouTube 的文字欄位有好幾種寫法：字串、{simpleText}、{content}、{runs:[{text}]}
 const text = (t) => !t ? '' : typeof t === 'string' ? t

@@ -20,7 +20,7 @@ export function initDictClicks() {
     const pos = charAtPoint(el, e.clientX, e.clientY);
     const { text } = walkLine(el), ctx = el.id === 'vLine' ? null : lineCtx(lineOf(el));   // 先記下是哪一行：等斷詞的時候可能換到下一行、歌詞重畫
     const w = await wordAtAsync(text, pos);
-    if (!w) {   // 點在單字以外（時間、空白、標點）：講解整句文法（extra.js）
+    if (!w) {   // 點在單字以外（時間、空白、標點）：講解整句文法（grammar.ts）
       if (el.id !== 'vLine') openGrammar(ctx, e.clientX, e.clientY);
       return;
     }

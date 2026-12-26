@@ -2,13 +2,13 @@
 //   node test/corpus/record.js meta      videos.txt 每部影片的標題、頻道名、長度（meta.json、titles.json）
 //   node test/corpus/record.js lrc       titles.json 每個標題可能會送的 LRCLIB 查詢（cache.json）
 //   node test/corpus/record.js ytm       現在的算法會問 YouTube Music 的歌名（cache.json）
-//   node test/corpus/record.js algo 路徑 用指定的 lrclib.js（和現在的）把每個標題的各種找法都跑一次，補錄還沒錄到的
+//   node test/corpus/record.js algo 路徑 用指定的 lrclib.ts（和現在的）把每個標題的各種找法都跑一次，補錄還沒錄到的
 //   node test/corpus/record.js jobs      只補 jobs.json 列出的查詢
 // 都可以中斷再繼續。YouTube 一個一個慢慢問；只要被擋（轉址、403、429）就馬上停，不重試
 // 不存歌詞本文：只留歌名、歌手、長度、有沒有時間軸、日文比例，和歌詞的「指紋」（用來判斷兩份歌詞是不是同一首）
 const fs = require('fs'), path = require('path'), https = require('https');
 const DIR = __dirname, ROOT = path.join(DIR, '..', '..');
-const YT = require(path.join(ROOT, 'lib', 'ytparse.js'));
+const YT = require(path.join(ROOT, 'src', 'shared', 'ytparse.ts'));
 const LRCLIB = require(path.join(ROOT, 'src', 'core', 'lrclib.ts'));
 const H = require('./replay.js'), { judge } = require('./evaluate.js');
 const file = (n) => path.join(DIR, n);
@@ -143,7 +143,7 @@ async function ytmAll() {
   }
   write('cache.json', cache); console.log((blocked ? '沒做完。' : '完成。') + summary());
 }
-// 用指定的算法把每個標題的六種找法都實際跑一次，錄下它會問的東西：node record.js algo [lrclib.js 的路徑]
+// 用指定的算法把每個標題的六種找法都實際跑一次，錄下它會問的東西：node record.js algo [lrclib.ts 的路徑]
 async function algo() {
   const libs = [...new Set([LRCLIB, ...(process.argv[3] ? [require(path.resolve(process.argv[3]))] : [])])], titles = read('titles.json', []), roma = await H.romaji(); let n = 0;
   const lim = limiter(3, 0), none = async () => null;

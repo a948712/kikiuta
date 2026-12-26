@@ -98,7 +98,7 @@ export function initLibrary() {
   window.addEventListener('beforeunload', () => {
     if (song.dirty && song.id && hasLyrics() && store.peek('library', {})[song.id]) saveSong();
   });
-  // 關視窗前主程式會先呼叫這個（main.js 的 close），等資料真的寫進檔案才關：
+  // 關視窗前主程式會先呼叫這個（desktop/main.ts 的 close），等資料真的寫進檔案才關：
   //  - 改過、但不在歌曲清單的歌：回傳 'ask'，主程式問要不要存，再用 'save'／'discard' 呼叫一次
   //  - 回傳 'ok'（都寫好了）或 'fail'（有資料沒寫成功，主程式會問要不要照樣關）
   window.__kkBeforeClose = async (choice) => {
@@ -106,7 +106,7 @@ export function initLibrary() {
     if (!choice && unsaved && !store.peek('library', {})[song.id]) return 'ask';
     if (unsaved && (choice === 'save' || store.peek('library', {})[song.id])) saveSong();
     if (choice === 'discard') song.dirty = false;
-    App.emit('beforeClose');   // 例如 study.js 存學習紀錄
+    App.emit('beforeClose');   // 例如存學習紀錄
     if (!dataOk || dataBroken) return 'ok';
     return (await flushData()) ? 'ok' : 'fail';
   };

@@ -84,7 +84,7 @@ function setLineAdj(on) {
 }
 
 export function initLineAdjust() {
-  // app.js 每次換歌詞（setLines）後發出；換過的歌詞（套用 AI 對時、選別筆）不能用之前的時間復原
+  // 每次換歌詞（setLines）後：換過的歌詞（套用 AI 對時、選別筆）不能用之前的時間復原
   App.on('linesChange', () => { laHist.length = 0; addLineAdj(); });
   addLineAdj();
   $('#lineAdj').onclick = (e) => { e.target.blur(); setLineAdj(!laOn); };

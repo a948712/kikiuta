@@ -10,7 +10,7 @@ import { famChars } from '../vocab/familiarity.ts';
 import { jlptChars } from '../vocab/jlpt.ts';
 
 export let furiMode = store.get('furi', 'hira');
-// 每個字要加的 class：JLPT 等級（extra.js）＋單字熟悉度（learn.js）。回傳 ['class|第幾個詞', …]，沒有標示的字是 ''
+// 每個字要加的 class：JLPT 等級（vocab/jlpt.ts）＋單字熟悉度（vocab/familiarity.ts）。回傳 ['class|第幾個詞', …]，沒有標示的字是 ''
 function charMarks(text) {
   const lv = jlptChars(text), fm = famChars(text);
   if (!lv && !fm) return null;

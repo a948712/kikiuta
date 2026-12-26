@@ -1,7 +1,7 @@
 /* =====================================================================
-   Kikiuta 聴き歌：版面「深夜卡拉 OK」（設定 → 外觀 → 版面；元件由 ui-v2.js 加）
+   Kikiuta 聴き歌：版面「深夜卡拉 OK」（設定 → 外觀 → 版面；元件由 layouts/karaoke.ts 加）
    - 全部規則限定在 html[data-ui="v2"] 之下，換成別的版面時完全不影響 style.css / dark.css
-   - 深色變數放在 redesign-dark.css，由 ui-v2.js 跟著 #darkCss 同步 media
+   - 深色變數放在 redesign-dark.css，由 layouts/karaoke.ts 跟著 #darkCss 同步 media
    - 保留所有原有 id / data-* / ARIA / 卡拉 OK 振假名繪製與全螢幕行為
    ===================================================================== */
 
@@ -528,7 +528,7 @@ html[data-ui="v2"] #playerHint {
   gap: 8px;
 }
 
-/* 舞台右上角浮動全螢幕鈕（由 ui-v2.js 掛進 #playerWrap） */
+/* 舞台右上角浮動全螢幕鈕（由 layouts/karaoke.ts 掛進 #playerWrap） */
 html[data-ui="v2"] #v2FsBtn {
   position: absolute;
   top: 12px;

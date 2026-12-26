@@ -19,7 +19,7 @@ const ccLangName = (t) => (t.name || t.lang || '') + (t.asr ? '（自動產生�
 // → { map, src } 或 null。src.type 'ytcc'，sig 記住是哪份歌詞（換了歌詞就不適用）
 const zhPref = (l) => { const i = ['zh-tw', 'zh-hant', 'zh-hk', 'zh', 'zh-cn', 'zh-hans', 'zh-sg'].indexOf(String(l).toLowerCase()); return i < 0 ? 99 : i; };
 export async function ccZh(id) {
-  if (!id || typeof CCAlign === 'undefined' || !song.lines.length) return null;
+  if (!id || !song.lines.length) return null;
   const cc = await ccInfo(id);
   if (id !== song.id || !cc || !cc.tracks) return null;
   const zh = cc.tracks.filter(t => !t.asr && /^zh/i.test(t.lang)).sort((a, b) => zhPref(a.lang) - zhPref(b.lang))[0];

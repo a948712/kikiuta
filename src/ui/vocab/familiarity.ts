@@ -6,10 +6,7 @@ import { store } from '../base/store.ts';
 import { tkReady, tokenizer, trimCache } from '../lyrics/tokenizer.ts';
 import { ensureJlpt, jlptOfToken } from './jlpt.ts';
 
-// 2026-12-17 加的學習功能（在 extra.js 之後載入，跟其他檔案只透過 App 事件／掛鉤溝通）：
-//  1. 單字熟悉度（不會／學習中／已會）標示＋歌曲難度   2. 每行自動暫停   3. 羅馬拼音   4. 聽寫的 AI 講解
-
-// ---- 單字熟悉度 ----
+// 單字熟悉度（不會／學習中／已會）：算每個字會不會，標在歌詞上
 // 'wordStatus' = { 原形: 'known' | 'learning' | 'unknown' }（自己在字典視窗標的，優先）
 // 沒標的字：在單字本裡 → 學習中（複習間隔 ≥ 21 天算已會）；famAuto 設定的 JLPT 等級以下 → 已會；其他 → 不會
 let famOn = store.get('famOn', false);
@@ -52,7 +49,7 @@ export function statusOf(base, jl) {
   return { st: 'unknown', why: '' };
 }
 export const tokStatus = (t) => statusOf(baseOf(t), jlptOf(t)).st;
-// 給 app.js 的 paintText：每個字回傳 'fam-u:第幾個詞'（不會）／'fam-l:…'（學習中），已會的字是 ''
+// 給 lyrics/text.ts：每個字回傳 'fam-u:第幾個詞'（不會）／'fam-l:…'（學習中），已會的字是 ''
 export function famChars(text) {
   if (!famOn && !famSub) return null;
   if (!tokenizer || !tkReady) return null;
@@ -83,7 +80,7 @@ function paintFamSet() {
   document.body.classList.toggle('fam-no-list', !famOn);
   document.body.classList.toggle('fam-no-sub', !famSub);
 }
-// 等級資料（jlpt.js）由 extra.js 需要時才載入：熟悉度依等級自動算、歌曲難度都要用
+// 等級資料（jlpt-data.ts）需要時才載入：熟悉度依等級自動算、歌曲難度都要用
 export function needJlpt() {
   if (JLPT) return;
   ensureJlpt().then((ok) => { if (ok) { refreshFam(); App.emit('jlptReady'); } });

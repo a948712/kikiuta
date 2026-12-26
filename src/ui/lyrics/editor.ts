@@ -13,7 +13,7 @@ import { showTab } from '../shell/tabs.ts';
 
 // 貼上／開啟的歌詞：Lyricsfile（YAML）或 LRC／純文字都可以
 function parseLyricsText(text) {
-  if (typeof Lyricsfile !== 'undefined' && Lyricsfile.looksLike(text)) {
+  if (Lyricsfile.looksLike(text)) {
     const r = Lyricsfile.parse(text);
     return { lines: r.lines, lf: r };
   }
@@ -47,7 +47,7 @@ export function initEditor() {
       setTimeout(() => notify(msg), 0);
     } else if (c.removed) setTimeout(() => notify(cleanNote(c)), 0);
     showTab(song.lines.length && song.lines[0].time === null ? 'sync' : 'view');
-    if (song.lines.length && song.lines[0].time === null) App.emit('needTiming', 'paste');   // aialign.js：可以自動用 AI 對時
+    if (song.lines.length && song.lines[0].time === null) App.emit('needTiming', 'paste');   // aialign.ts：可以自動用 AI 對時
   };
   $('#openFileBtn').onclick = () => $('#fileInput').click();
   $('#fileInput').onchange = async (e) => {

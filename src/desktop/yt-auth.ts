@@ -388,7 +388,7 @@ function createYtService({ BrowserWindow, session, getMainWin }) {
     return { items, why: items.length ? '' : (why || '沒有找到影片') };
   }
 
-  // 呼叫 YouTube Music 網頁自己用的介面（youtubei/v1）。payload 由 ytparse.js 的 musicPayload 組好。
+  // 呼叫 YouTube Music 網頁自己用的介面（youtubei/v1）。payload 由 ytparse.ts 的 musicPayload 組好。
   // 不帶任何登入資料（cookie），所以跟使用者的帳號無關。網址固定是 music.youtube.com，不會被拿去連別的地方。
   function ytmCall(ep: string, payload: unknown, opt: CallOptions = {}): Promise<any> {
     if (!(opt.www ? ep === 'player' : /^(next|browse|search)$/.test(ep))) return Promise.reject(new Error('bad endpoint'));

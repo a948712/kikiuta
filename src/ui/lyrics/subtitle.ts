@@ -1,4 +1,4 @@
-// 字幕位置
+// 字幕放在影片上還是影片下面，跟著影片的大小調整
 import { App } from '../base/bus.ts';
 import { $, panelOpen } from '../base/dom.ts';
 import { store } from '../base/store.ts';
@@ -16,7 +16,7 @@ export function setSubPos(v, save = true) {
   layoutSub();
 }
 export function layoutSub() {
-  if (typeof App.layoutSubHook === 'function') return App.layoutSubHook();   // 網頁版手機介面（web/static/mobile.js）自己排字幕
+  if (typeof App.layoutSubHook === 'function') return App.layoutSubHook();   // 手機介面（web/mobile.ts）自己排字幕
   const v = document.fullscreenElement ? 'overlay' : subPos;
   const nl = $('#nowLine');
   if (v === 'overlay') $('#playerWrap').appendChild(nl);
@@ -27,7 +27,7 @@ export function layoutSub() {
 }
 // 字幕在影片下方：每行歌詞高矮不同（折行、有沒有中文和羅馬拼音、間奏沒有字），下面的按鈕會跟著上下跳。
 // 所以先量這首最長的一行要多高，整首都用這個高度（真的不夠才再變高）；換歌、改字級、改視窗大小才重算。
-// 劇院的播放頁另外算（layout.js 的 fitNow）
+// 劇院的播放頁另外算（layouts/theater.ts 的 fitNow）
 let nowKeep = 0, nowKeepFor = '';
 const longText = (list) => list.reduce((a, x) => (String(x || '').length > a.length ? String(x) : a), '');
 function tallestNow(nl) {

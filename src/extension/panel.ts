@@ -20,7 +20,7 @@ const api = async (type: string, extra?: object) => {
 };
 
 // ---------- 設定 ----------
-let aiOn = false;                 // 有沒有填好 AI 金鑰（background.js 存在 storage 'aiOn'）
+let aiOn = false;                 // 有沒有填好 AI 金鑰（background.ts 存在 storage 'aiOn'）
 let cfg = { ...DEF_CFG };
 
 // ---------- 狀態 ----------
@@ -116,7 +116,7 @@ async function onVideo(m) {
   else $('#msg').textContent = cfg.autoFind ? '🔍 正在找歌詞…（找到會自動出現）' : '這首還沒有歌詞，到「找歌詞」搜尋。';
   await showLastFound(!song);
 }
-// 找歌詞由影片頁（content.js）請背景程式做，結果存在 storage：這裡只要跟著顯示
+// 找歌詞由影片頁（content.ts）請背景程式做，結果存在 storage：這裡只要跟著顯示
 // 背景程式上次找到的結果（同一部影片才顯示）
 async function showLastFound(tell) {
   const lf = await get('lastFound', null);

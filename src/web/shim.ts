@@ -6,7 +6,7 @@ import { PROVIDERS } from '../ai/models.ts';
 /* Kikiuta 網頁版的轉接層：在其他程式之前載入。
  * 桌面版的畫面會呼叫 /yt/search、/web/search、/ai/... 這些「本機伺服器」網址；
  * 網頁版沒有本機伺服器，這裡把它們改成：
- *   - 歌詞、字典 → 交給雲端小幫手（worker.js）轉送；字典連不上時改用 Jotoba（手機直接連）
+ *   - 歌詞、字典 → 交給雲端小幫手（src/worker）轉送；字典連不上時改用 Jotoba（手機直接連）
  *   - Google 翻譯 → 手機直接連（雲端的 IP 常被 Google 限流），失敗才走小幫手
  *   - YouTube 搜尋、網路翻譯文章 → 小幫手只抓原始網頁，這裡在手機上解析（省雲端 CPU）
  *   - AI 設定 → 存在這個瀏覽器的 localStorage，每次請求時一起送出
@@ -41,7 +41,7 @@ import { PROVIDERS } from '../ai/models.ts';
     } catch (err) { return { items: [], why: '連不到 YouTube：' + err.message }; }
   }
 
-  // ---- YouTube Music：雲端小幫手只轉送，看懂資料在手機上做（ytparse.js，跟桌面版同一份） ----
+  // ---- YouTube Music：雲端小幫手只轉送，看懂資料在手機上做（ytparse.ts，跟桌面版同一份） ----
   async function ytmCall(ep, payload) {
     const r = await realFetch('/ytm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ep, payload }) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -59,7 +59,7 @@ import { PROVIDERS } from '../ai/models.ts';
       .catch(err => ({ title: '', items: [], why: '連不到 YouTube Music：' + err.message }));
   }
 
-  // ---- 影片字幕（同桌面版 lib/yt-auth.js 的 ytCaptions）：人工上傳的日文當歌詞、中文當翻譯，其他語言只拿時間 ----
+  // ---- 影片字幕（同桌面版 desktop/yt-auth.ts 的 ytCaptions）：人工上傳的日文當歌詞、中文當翻譯，其他語言只拿時間 ----
   async function ytCaptions(id) {
     const P = YTParse;
     if (!/^[\w-]{11}$/.test(id)) return { ok: false, tracks: [] };
@@ -72,7 +72,7 @@ import { PROVIDERS } from '../ai/models.ts';
         return cues.length ? { lang: t.lang, name: t.name, asr: t.asr, cues } : null;
       } catch { return null; }   // 這個字幕下載不了就跳過
     }));
-    // YouTube 有時會要雲端的連線登入驗證（LOGIN_REQUIRED）、不給字幕：算失敗，一分鐘後可以再試（app.js ytmGet）
+    // YouTube 有時會要雲端的連線登入驗證（LOGIN_REQUIRED）、不給字幕：算失敗，一分鐘後可以再試（find/ytmusic.ts）
     const st = (j && j.playabilityStatus) || {};
     return { ok: all.length > 0 || st.status !== 'LOGIN_REQUIRED', id, status: st.status || '', all: all.map(t => ({ lang: t.lang, name: t.name, asr: t.asr })), tracks: got.filter(Boolean) };
   }
@@ -154,14 +154,14 @@ import { PROVIDERS } from '../ai/models.ts';
     return realFetch(input, init);
   };
 
-  // ---- 手機：換成手機專用介面（mobile.js），字幕預設疊在影片上（省空間） ----
+  // ---- 手機：換成手機專用介面（mobile.ts），字幕預設疊在影片上（省空間） ----
   const PHONE = matchMedia('(max-width: 820px), (pointer: coarse) and (max-height: 600px)').matches;
   if (PHONE) {
     document.documentElement.classList.add('m');
     try { if (localStorage.getItem('subPos') === null) localStorage.setItem('subPos', '"overlay"'); } catch {}
   }
 
-  // ---- 電腦瀏覽器（例如 Safari）不支援把一般元素全螢幕時：改成撐滿畫面。手機的全螢幕由 mobile.js 處理 ----
+  // ---- 電腦瀏覽器（例如 Safari）不支援把一般元素全螢幕時：改成撐滿畫面。手機的全螢幕由 mobile.ts 處理 ----
   const E = Element.prototype;
   if (!PHONE && !E.requestFullscreen) {
     let fsEl = null;

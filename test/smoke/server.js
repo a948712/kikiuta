@@ -1,4 +1,4 @@
-// 冒煙測試用的假主程式（不用 Electron）：真的 lib/datastore、lib/ai，其餘網路功能用假資料
+// 冒煙測試用的假主程式（不用 Electron）：真的 src/desktop/datastore.ts、ai.ts，其餘網路功能用假資料
 const http = require('http'), fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..'), DATA = process.env.SMOKE_DATA, PORT = Number(process.env.SMOKE_PORT) || 47615;
 const { createDataStore } = require(path.join(ROOT, 'src/desktop/datastore.ts'));
