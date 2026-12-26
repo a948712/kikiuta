@@ -1,10 +1,10 @@
 // 建置手機網頁版：把電腦版的畫面（src/ui）＋手機專用的程式（src/web）＋振假名字典，組成 public/ 資料夾。
-// 兩邊永遠用同一份畫面程式。--test：給 test/smoke/mobile.js 用的版本
+// 兩邊永遠用同一份畫面程式。--test：給 test/smoke/mobile.js 用的版本，建到 out/web-test/（不會混進要部署的 public/）
 const fs = require('fs');
 const path = require('path');
 const { ROOT, packageDir, clean, copy, bundle, buildUi, copyKuromoji, copyLicenses } = require('../scripts/bundle.js');
 
-const OUT = path.join(__dirname, 'public'), HERE = [__dirname, ROOT];
+const TEST = process.argv.includes('--test'), OUT = TEST ? path.join(ROOT, 'out', 'web-test') : path.join(__dirname, 'public'), HERE = [__dirname, ROOT];
 const esbuild = require(require.resolve('esbuild', { paths: HERE }));
 const km = packageDir('kuromoji', HERE);
 const need = (cond, what) => { if (!cond) { console.error('檔案格式變了（index.html），找不到：' + what); process.exit(1); } };
@@ -28,12 +28,12 @@ function mobileHtml(html) {
   return html.replace(css, `${head}\n${css}\n<link rel="stylesheet" href="mobile.css">`).replace(main, `<script src="web.js"></script>\n${main}`);
 }
 
-async function build({ test = process.argv.includes('--test') } = {}) {
+async function build() {
   clean(OUT);
   const src = path.join(ROOT, 'src', 'web'), version = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
   const app = `${require(path.join(ROOT, 'package.json')).version}（網頁版 ${version}）`;   // 設定頁最下面：看得出網頁版更新了沒
   await Promise.all([
-    buildUi(esbuild, { outdir: OUT, main: path.join(src, 'main.ts'), test, html: mobileHtml }),
+    buildUi(esbuild, { outdir: OUT, main: path.join(src, 'main.ts'), test: TEST, html: mobileHtml }),
     bundle(esbuild, { web: path.join(src, 'shim.ts'), sw: path.join(src, 'sw.ts') }, OUT, {
       format: 'iife',
       define: { __APP_VERSION__: JSON.stringify(app), __BUILD__: JSON.stringify(version), __DICT__: JSON.stringify(require(path.join(km, 'package.json')).version) },

@@ -12,7 +12,6 @@ import { PROVIDERS } from '../ai/models.ts';
  *   - AI 設定 → 存在這個瀏覽器的 localStorage，每次請求時一起送出
  * 另外補上手機需要的：長按查字典、iPhone 沒有的全螢幕、加入主畫面（PWA）。 */
 (() => {
-  'use strict';
   const realFetch = window.fetch.bind(window);
   const AI_KEY = 'webAiCfg';
   const jsonRes = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });

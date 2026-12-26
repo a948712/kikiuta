@@ -37,7 +37,7 @@ function extract(zip) {
   try {
     // 用 cwd 指定目的地，避免把含中文的路徑當參數傳給 tar
     cp.execFileSync(tar, ['-xf', zip], { cwd: dist, stdio: 'inherit' });
-  } catch (e) {
+  } catch {
     console.log('tar failed, trying PowerShell Expand-Archive...');
     cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
       'Expand-Archive -LiteralPath $env:EZ_ZIP -DestinationPath $env:EZ_DEST -Force'],

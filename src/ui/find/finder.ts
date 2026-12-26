@@ -1,5 +1,6 @@
 import * as LRCLIB from '../../core/lrclib.ts';
 import * as Romaji from '../../core/romaji.ts';
+import { api } from '../base/api.ts';
 import { App } from '../base/bus.ts';
 import { $ } from '../base/dom.ts';
 import { store } from '../base/store.ts';
@@ -23,7 +24,7 @@ function autoFindFromEmbed(tries = 0) {
 function autoFindFromPage() {
   const title = pageTitle();
   if (!title) return;
-  autoFind(title, '', isFinite(pageState.d) ? pageState.d : 0);
+  autoFind(title, '', Number.isFinite(pageState.d) ? pageState.d : 0);
 }
 const autoFails = new Map();   // 影片 ID → 自動找歌詞連線失敗幾次（失敗可以再試，但最多 3 次）
 async function autoFind(title, author, duration) {
@@ -138,7 +139,7 @@ async function runFind(want: LRCLIB.Want): Promise<LRCLIB.Found | null> {
   // 先放在區域變數：搜尋還沒回來就換歌時，不能把上一首的結果蓋到 findResults（refineByDuration 會拿去套用）
   let found: LRCLIB.Found;
   try {
-    found = await LRCLIB.find({ ...want, roma: romaOf, ytm: ytmSong(id) });
+    found = await LRCLIB.find({ ...want, roma: romaOf, ytm: ytmSong(id) }, api);
     lrcErr = found.error || null;   // LRCLIB 連不上，但 YouTube Music 有找到
   } catch (err) {
     found = []; lrcErr = err;

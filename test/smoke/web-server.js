@@ -1,6 +1,6 @@
-// 手機網頁版的測試伺服器：web/public（先跑 web/build.js）＋真的 src/worker，外部網站全部用假資料。
+// 手機網頁版的測試伺服器：out/web-test（先跑 web/build.js --test）＋真的 src/worker，外部網站全部用假資料。
 const http = require('http'), fs = require('fs'), path = require('path'), { pathToFileURL } = require('url');
-const PUB = path.join(__dirname, '..', '..', 'web', 'public');
+const PUB = path.join(__dirname, '..', '..', 'out', 'web-test');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const calls = [];   // 小幫手對外送出的請求（測試用來檢查）
 const LYRIC = '[00:01.00]沈むように溶けてゆくように\n[00:05.00]二人だけの空が広がる夜に\n[00:09.00]さよならだけだった\n[00:13.00]その一言で全てが分かった\n[00:17.00]日が沈み出した空と君の姿\n[00:21.00]フェンス越しに重なっていた\n[00:25.00]初めて会った日から\n[00:29.00]僕の心の全てを奪った';

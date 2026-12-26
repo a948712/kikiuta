@@ -74,4 +74,4 @@ export interface Saved {
 export interface AiAnswer { model?: string; [answer: string]: any }
 export type SavedKey = keyof Saved;
 /** 裡面是「鍵 → 一筆」的那幾種：可以用 store.put 只改一筆 */
-export type SavedMap = { [K in SavedKey]: Saved[K] extends Record<string, infer V> ? (string extends keyof Saved[K] ? K : never) : never }[SavedKey];
+export type SavedMap = { [K in SavedKey]: Saved[K] extends Record<string, unknown> ? (string extends keyof Saved[K] ? K : never) : never }[SavedKey];

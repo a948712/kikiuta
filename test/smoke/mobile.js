@@ -1,14 +1,14 @@
 // 手機網頁版（web/）：模擬 iPhone 與 Android，走一遍主要功能，外部網站全部用假資料。
-// 用法：先 node web/build.js，再 node test/smoke/mobile.js（要有 playwright）
+// 用法：先 node web/build.js --test，再 node test/smoke/mobile.js ["iPhone 13"｜"Pixel 7"]（沒寫就兩種都跑；要有 playwright）
 const { chromium, devices } = require('playwright');
 const fs = require('fs'), path = require('path');
 const { start } = require('./web-server');
 const FAKE_YT = fs.readFileSync(path.join(__dirname, 'run.js'), 'utf8').match(/const FAKE_YT = `([\s\S]*?)`;/)[1];
 const must = (v, msg) => { if (!v) throw new Error(msg); };
 (async () => {
-  const s = await start(), b = await chromium.launch();
+  const s = await start(Number(process.env.SMOKE_PORT) || undefined), b = await chromium.launch();
   let bad = 0;
-  for (const dev of ['iPhone 13', 'Pixel 7']) {
+  for (const dev of process.argv[2] ? [process.argv[2]] : ['iPhone 13', 'Pixel 7']) {
     const c = await b.newContext({ ...devices[dev] });
     await c.route(/^https:/, r => (r.request().url().includes('iframe_api') ? r.fulfill({ contentType: 'text/javascript', body: FAKE_YT }) : r.fulfill({ status: 404, body: '' })));
     const p = await c.newPage();

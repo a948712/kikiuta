@@ -550,7 +550,7 @@ const steps = {
     const lrc = (ls) => ls.map((x, i) => `[00:${String(i * 4 + 1).padStart(2, '0')}.00]${x}`).join('\n');
     const { c, p } = await open(b, errs, { trans: 'true', library: JSON.stringify({ ppppppppppp: song(lrc(LS)) }) }, { '**/zh?*': r => { n++; return zhAll(r); } });
     await p.evaluate(async ({ LS, B }) => {
-      const a = __test.app, s = __test.study; a.openSaved('ppppppppppp');
+      const a = __test.app; a.openSaved('ppppppppppp');
       const src = { type: 'lrclib', label: '附的中文', hit: 8, total: 8, sig: a.lyricSig() }, map = Object.fromEntries(LS.map(x => [x, '附：' + x]));
       a.store.set('zhlrc:ppppppppppp', { map, src }); a.store.set('zh:ppppppppppp', map); a.store.set('zhsrc:ppppppppppp', src); App.emit('transRecheck');
       await new Promise(q => setTimeout(q, 300)); a.setLines(a.lines.map((l, i) => ({ ...l, text: B[i] })));
@@ -696,9 +696,12 @@ if (require.main === module) {
   require('./server');
   (async () => {
     const b = await require('playwright').chromium.launch(), errs = [];
-    const [part, parts] = (process.env.SMOKE_SHARD || '0/1').split('/').map(Number);
-    for (const [i, [name, fn]] of Object.entries(steps).entries()) {
-      if (i % parts !== part || (process.argv[2] && !name.includes(process.argv[2]))) continue;
+    // 好幾份同時跑時（all.js）：做完一項就去拿下一項，先建好資料夾的那份做，才不會有一份特別久
+    const QUEUE = process.env.SMOKE_QUEUE, mine = (i) => { if (!QUEUE) return true; try { fs.mkdirSync(path.join(QUEUE, String(i))); return true; } catch { return false; } };
+    const long = ([name]) => /^(版面：|字幕樣式：|單首重播：)/.test(name);   // 要十幾秒以上的先做，最後才不會只剩一份在跑
+    const list = Object.entries(steps).sort((x, y) => long(y) - long(x));
+    for (const [i, [name, fn]] of list.entries()) {
+      if ((process.argv[2] && !name.includes(process.argv[2])) || !mine(i)) continue;
       const n = errs.length, t = Date.now();
       try { await fn(b, errs); } catch (e) { errs.push(e.message); }
       console.log(errs.length > n ? '✗' : '✓', name, `${Date.now() - t} ms`, errs.slice(n).join('\n  '));

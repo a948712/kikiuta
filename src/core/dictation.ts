@@ -7,7 +7,7 @@ export interface Block { text: string; fixed: boolean; given?: boolean; reading?
 const PARTICLES = new Set(['は', 'が', 'を', 'に', 'で', 'と', 'も', 'の', 'へ', 'や', 'か', 'ね', 'よ', 'な', 'さ', 'わ', 'から', 'まで', 'より', 'けど', 'だけ', 'ほど', 'など', 'でも', 'には', 'では', 'とは', 'へと', 'のに', 'ので']);
 const HIRA = /^[ぁ-ゟー]+$/;
 const KANJI_END = /[一-鿿々]$/;
-const PUNCT = /^[\s\p{P}\p{S}\p{Cf}\ufe0f]+$/u;   // \p{Cf}、\ufe0f：❤️ 後面看不見的字、零寬空白，不能變成一格
+const PUNCT = /^(?:\ufe0f|[\s\p{P}\p{S}\p{Cf}])+$/u;   // \p{Cf}、\ufe0f：❤️ 後面看不見的字、零寬空白，不能變成一格
 const seg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('ja', { granularity: 'word' }) : null;
 
 // 回傳 [{text, fixed}]；fixed = 標點符號，直接顯示、不用填
@@ -77,7 +77,7 @@ function pickBlanks(blocks: Block[], ratio: number, rnd = Math.random) {
 // 手打模式：比對時不分平假名／片假名、全形／半形、大小寫，忽略空白和標點
 const toHira = (s: unknown) => String(s || '').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
 function norm(s: unknown) {
-  return toHira(String(s || '').normalize('NFKC').toLowerCase()).replace(/[\s\p{P}\p{S}\p{Cf}\ufe0f]/gu, '');
+  return toHira(String(s || '').normalize('NFKC').toLowerCase()).replace(/\ufe0f|[\s\p{P}\p{S}\p{Cf}]/gu, '');
 }
 // 打的字對不對：寫法一樣，或打的是讀音（漢字可以只打假名）
 function typedOk(typed: unknown, block: Block) {

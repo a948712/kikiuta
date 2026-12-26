@@ -105,7 +105,7 @@ const PAGE_PROBE = `(() => {
   }
   if (!v) return null;
   // 快播完（還在播），或兩次偵測之間已經播完停住（ended）：都算播完
-  if (!ad && isFinite(v.duration) && v.duration > 1 && ((!v.paused && v.currentTime >= v.duration - 0.4) || v.ended)) {
+  if (!ad && Number.isFinite(v.duration) && v.duration > 1 && ((!v.paused && v.currentTime >= v.duration - 0.4) || v.ended)) {
     v.pause(); v.currentTime = 0;
     return { t: 0, paused: true, rate: v.playbackRate, d: v.duration, ad: false, end: true };
   }
@@ -132,7 +132,7 @@ async function probePage() {
     me.wv._badAt = 0;
     if (s && !s.ad) {
       pageState = { t: s.t, paused: s.paused, rate: s.rate || 1, d: s.d, at: performance.now() };
-      if (isFinite(s.d) && s.d > 0) App.emit('videoLength');
+      if (Number.isFinite(s.d) && s.d > 0) App.emit('videoLength');
       if (!s.paused) scheduleTick();
     }
     if (s && s.end) songEnded();
@@ -229,7 +229,7 @@ export function embedData() {
   return d.video_id && d.video_id !== song.id ? null : d;
 }
 export function videoDuration() {
-  if (mode === 'page') return isFinite(pageState.d) ? pageState.d || 0 : 0;
+  if (mode === 'page') return Number.isFinite(pageState.d) ? pageState.d || 0 : 0;
   return playerReady && player.getDuration ? player.getDuration() || 0 : 0;
 }
 

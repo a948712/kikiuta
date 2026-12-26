@@ -1,0 +1,44 @@
+{
+	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+	"files": {
+		"includes": [
+			"src/**/*.ts",
+			"scripts/*.js",
+			"web/build.js",
+			"extension/build.js",
+			"setup-electron.js",
+			"test/**/*.js"
+		]
+	},
+	"formatter": { "enabled": false },
+	"assist": { "enabled": false },
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "none",
+			"correctness": {
+				"preset": "recommended",
+				"noUnusedFunctionParameters": "off",
+				"noUnusedVariables": "error",
+				"noUnusedImports": "error"
+			},
+			"suspicious": {
+				"preset": "recommended",
+				"noExplicitAny": "off",
+				"noImplicitAnyLet": "off",
+				"noAssignInExpressions": "off",
+				"noConfusingVoidType": "off",
+				"useIterableCallbackReturn": "off",
+				"noControlCharactersInRegex": "off",
+				"noGlobalIsFinite": "error",
+				"noRedundantUseStrict": "error"
+			},
+			"security": { "preset": "recommended" },
+			"style": {
+				"useConst": "error",
+				"useImportType": "error",
+				"useNodejsImportProtocol": "off"
+			}
+		}
+	}
+}

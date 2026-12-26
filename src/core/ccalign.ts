@@ -23,7 +23,7 @@ const JA_CHAR = /[ぁ-ゖァ-ヺー㐀-鿿豈-﫿々〆]/;
 // 字幕裡不是歌詞的東西：♪、[音楽]、(拍手)、♪～♪
 function stripNoise(s: unknown) {
   return String(s || '')
-    .replace(/[♪♫♬♩🎵🎶]/g, ' ')
+    .replace(/[♪♫♬♩🎵🎶]/gu, ' ')
     .replace(/[\[［【(（]\s*(音楽|拍手|歓声|笑|music|applause|laughter|音樂|掌聲|歡呼|間奏|前奏|後奏|instrumental)[^\]］】)）]*[\]］】)）]/gi, ' ')
     .replace(/[ \t\u3000]+/g, ' ').replace(/ *\n */g, '\n').trim();
 }
@@ -87,7 +87,7 @@ function makeUnits(lines: readonly Line[] | null | undefined) {
 function fillTimes(units: Unit[], t: (number | null)[]) {
   const n = units.length, len = units.map(u => Math.max(1, norm(u.text).length));
   const known = [];
-  for (let i = 0; i < n; i++) if (t[i] !== null && t[i] !== undefined && isFinite(t[i]!)) known.push(i);
+  for (let i = 0; i < n; i++) if (t[i] !== null && t[i] !== undefined && Number.isFinite(t[i]!)) known.push(i);
   if (!known.length) return null;
   const out = t.map(x => x ?? 0);   // 沒有時間的下面會全部補上
   for (let k = 0; k + 1 < known.length; k++) {
@@ -176,7 +176,7 @@ function alignSnap(units: Unit[], cues: readonly TrackCue[], prior?: number): Al
     return best;
   };
   const cands = new Set<number>();
-  const hasPrior = typeof prior === 'number' && isFinite(prior);
+  const hasPrior = typeof prior === 'number' && Number.isFinite(prior);
   for (const i of idx) for (const s of starts) {
     const d = s - b[i]!;
     if (hasPrior ? Math.abs(d - prior) <= 1.5 : Math.abs(d) <= 40) cands.add(Math.round(d * 10) / 10);

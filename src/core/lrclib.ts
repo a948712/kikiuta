@@ -204,11 +204,10 @@ async function aiPlan(t: AiName, title: string | null | undefined, author: strin
   return { track, artist, tie, hints, people: [artist, ...artistAlt, t.singer].filter(Boolean), jaName: JP.test(track) };
 }
 
-async function call(kind: 'search' | 'get', params: Record<string, string | undefined>, fetchFn?: FetchFn) {
+async function call(kind: 'search' | 'get', params: Record<string, string | undefined>, fetchFn: FetchFn) {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v) qs.set(k, v);
-  const fn = fetchFn || ((u) => fetch(u, { headers: { 'X-App': 'lyrics-player' } }));
-  const res = await fn(`/lrclib/${kind}?${qs}`);
+  const res = await fetchFn(`/lrclib/${kind}?${qs}`);
   if (res.status === 404) return kind === 'get' ? null : [];
   if (!res.ok) throw new Error(`LRCLIB 回應 ${res.status}`);
   return res.json();
@@ -337,7 +336,7 @@ function nameScore(r: Row, jaName?: boolean) {
 // 2. 看第一輪的結果，把剩下的次數用在最需要的地方：筆數滿了或分不出是哪一首就加歌手，找不到就換拼音，還有沒搜過的歌名就搜；
 //    YouTube Music 這時候一起問
 // 3. 比整份結果：最好那筆的分數高的 → 日文歌詞多的 → 筆數多的 → 排在前面的
-async function find(want: Want, fetchFn?: FetchFn) {
+async function find(want: Want, fetchFn: FetchFn) {
   const { artist, duration } = want, track = want.track || '';
   const long = isLong(track), title = want.title || (long ? track : '');
   const author = want.author !== undefined ? want.author : artist;
@@ -399,7 +398,7 @@ async function find(want: Want, fetchFn?: FetchFn) {
   const canPick = (n: Name) => { const w = wantOf(n); return pick(rank([...n.rows.values()], w), w) >= 0; };
 
   // 第二輪
-  let run = order();
+  const run = order();
   const sure = run[0].top >= 16 || (canPick(run[0]) && run[0].top >= 12);
   const yn = sure ? [run[0]] : run.filter(n => n.asked).slice(0, 2);
   const yts = typeof want.ytm === 'function' ? yn.map(n => Promise.resolve().then(() => want.ytm!(n.track, n.artist || '')).catch(() => null)) : [];

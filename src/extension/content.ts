@@ -97,7 +97,7 @@ function start() {
       author = txt('ytd-watch-metadata ytd-channel-name a') || txt('#owner ytd-channel-name a');
     }
     const v = videoEl();
-    return { id: currentId(), title, author, duration: v && isFinite(v.duration) ? v.duration : 0, site: MUSIC ? 'music' : 'youtube', url: location.href };
+    return { id: currentId(), title, author, duration: v && Number.isFinite(v.duration) ? v.duration : 0, site: MUSIC ? 'music' : 'youtube', url: location.href };
   }
   const isAd = () => { const p = playerEl(); return !!(p && p.classList.contains('ad-showing')); };
 
@@ -733,7 +733,7 @@ function start() {
     port.onMessage.addListener((m) => {
       const v = videoEl();
       if (!m || !v) return;
-      if (m.cmd === 'seek' && isFinite(m.t)) { v.currentTime = Math.max(0, m.t); if (m.play) v.play(); }
+      if (m.cmd === 'seek' && Number.isFinite(m.t)) { v.currentTime = Math.max(0, m.t); if (m.play) v.play(); }
       else if (m.cmd === 'toggle') { if (v.paused) v.play(); else v.pause(); }
       else if (m.cmd === 'rate' && m.r > 0) v.playbackRate = m.r;
       else if (m.cmd === 'hello') port.postMessage({ type: 'video', ...meta() });

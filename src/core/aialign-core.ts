@@ -40,7 +40,7 @@ function longestRising(times: (number | null)[]) {
 function rows(lines: readonly Line[], res: AlignReply | null | undefined, ofs = 0) {
   const times = lines.map((_, i) => {
     const t = res && Array.isArray(res.times) ? res.times[i] : null;
-    return typeof t === 'number' && isFinite(t) && t >= 0 ? t : null;
+    return typeof t === 'number' && Number.isFinite(t) && t >= 0 ? t : null;
   });
   const keep = longestRising(times);
   return lines.map((l, i) => {

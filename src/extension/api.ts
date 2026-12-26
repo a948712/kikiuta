@@ -24,7 +24,10 @@ async function ytmCall(ep, payload) {
     body: JSON.stringify(payload),
   });
 }
-const timeout = (p, ms) => Promise.race([p, new Promise(res => setTimeout(() => res(null), ms))]);
+function timeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let t;
+  return Promise.race([p, new Promise<null>((res) => { t = setTimeout(() => res(null), ms); })]).finally(() => clearTimeout(t));
+}
 
 // 換成跟 LRCLIB 結果一樣的格式（跟桌面版的 ytmEntry 一樣）
 function ytmEntry(m) {

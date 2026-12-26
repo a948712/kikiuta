@@ -77,7 +77,7 @@ async function inject(id) {
   try {
     await B.scripting.executeScript({ target: { tabId: id }, files: ['content.js'] });
     connect(true);
-  } catch (err) { $('#msg').textContent = '無法連到這個分頁，重新整理 YouTube 頁面試試。'; }
+  } catch { $('#msg').textContent = '無法連到這個分頁，重新整理 YouTube 頁面試試。'; }
 }
 const send = (m) => { if (port) try { port.postMessage(m); } catch {} };
 B.tabs.onActivated.addListener(pickTab);

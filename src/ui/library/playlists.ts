@@ -188,7 +188,7 @@ function playWhenReady(id) {
       if (cur === 1) return finish();
       if (cur === 5) player.playVideo();   // 已載入（cued）才按；使用者自己按暫停（2）不要硬播
     } else if (mode === 'page') {
-      if (!(pageState && isFinite(pageState.d) && pageState.d > 0)) return;
+      if (!(pageState && Number.isFinite(pageState.d) && pageState.d > 0)) return;
       finish();
       if (pageState.paused) seek(0);
     }

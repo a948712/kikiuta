@@ -1,4 +1,4 @@
-/** 找一個元件。index.html 裡一定有的才這樣用（test/ui-ids.test.js 會檢查），所以不逐個標型別 */
+/** 找一個元件。index.html 裡一定有的才這樣用（test/architecture.test.js 會檢查），所以不逐個標型別 */
 export const $ = (s: string): any => document.querySelector(s);
 /** 找全部 */
 export const $$ = (s: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(s)];

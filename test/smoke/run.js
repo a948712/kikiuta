@@ -291,10 +291,8 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     if (JSON.parse((await dataAll()).theme || 'null') !== 'system') throw new Error('沒有存回跟著系統');
   });
   // ===== 2026-12-17 新功能 =====
-  const appMod = () => p.evaluate(() => Promise.resolve(__test.app).then(m => ({ ok: true })));
   part = 2;
   await step('羅馬拼音：設定打開後歌詞下面有羅馬字，關掉就沒有', async () => {
-    await appMod();
     await p.click('[data-tab="view"]');
     await p.selectOption('#library', 'aaaaaaaaaaa'); await p.waitForTimeout(1500);
     await p.click('[data-tab="settings"]'); await p.check('#roOn'); await p.waitForTimeout(300);
@@ -727,7 +725,6 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     if (!(await p.textContent('#offsetVal')).includes('0.0')) throw new Error('offset not reset');
     await p.click('[data-tab="settings"]'); await p.click('#settings [data-goto="aialign"]'); await p.waitForTimeout(200);
     await p.click('#aaUndo'); await p.waitForTimeout(300);
-    const undone = await p.evaluate(() => Promise.resolve(__test.app).then(m => m.lines.map(l => l.time)));
     const back = await p.evaluate(() => Promise.resolve(__test.app).then(m => ({ t: m.lines.map(l => l.time), off: m.offset })));
     if (JSON.stringify(back) !== JSON.stringify(st0)) throw new Error('undo ' + JSON.stringify(back));
     // 貼上沒時間軸的歌詞 → 自動開始 AI 對時（還要按「套用」才會改）

@@ -79,7 +79,7 @@ export function cleanTitleReply(j: any): TitleReply | null {
 
 // "83.4"、83.4、"1:23.4"、"01:23"、"00:01:23.4" → 秒；看不懂 → null
 export function alignTime(v: unknown): number | null {
-  if (typeof v === 'number') return isFinite(v) && v >= 0 ? v : null;
+  if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? v : null;
   const t = String(v == null ? '' : v).trim().normalize('NFKC').replace(/^(\d+),(\d+)/, '$1.$2');   // 83,4 → 83.4
   if (!t || /^null$/i.test(t)) return null;
   let m = t.match(/^(\d+(?:\.\d+)?)\s*(s|sec|秒)?$/i);
@@ -115,7 +115,7 @@ export function alignParse(text: unknown, n: number, duration = 0) {
     if (t === null || (duration && t > duration + 2)) continue;
     times[k] = Math.round(t * 100) / 100;
     const s = row.sure == null || row.sure === '' ? NaN : Number(row.sure);   // null 不要變成 0（把握 0%）
-    sure[k] = isFinite(s) ? Math.max(0, Math.min(1, s)) : null;
+    sure[k] = Number.isFinite(s) ? Math.max(0, Math.min(1, s)) : null;
   }
   return { times, sure, hit: times.filter(t => t !== null).length, total: n };
 }
