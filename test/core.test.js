@@ -1,9 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const TransAlign = require('../src/transalign');
-const Dictation = require('../src/dictation');
-const LRCLIB = require('../src/lrclib');
-const YT = require('../lib/ytparse');
+const TransAlign = require('../src/core/transalign.ts');
+const Dictation = require('../src/core/dictation.ts');
+const LRCLIB = require('../src/core/lrclib.ts');
+const YT = require('../src/shared/ytparse.ts');
 
 test('TransAlign.isZh accepts Chinese lines containing occasional Japanese kana', () => {
   assert.equal(TransAlign.isZh('在澀谷的「スクランブル」交叉口相遇'), true);
@@ -77,7 +77,7 @@ test('ytparse extracts search results, account info, and premium status', () => 
 });
 
 test('標題清理不會把 Ed、Op 這類名字當成雜訊；LRCLIB 排序穩定', () => {
-  const L = require('../src/lrclib');
+  const L = require('../src/core/lrclib.ts');
   assert.equal(L.parseTitle('Ed Sheeran - Shape of You').artist, 'Ed Sheeran');
   assert.equal(L.parseTitle('米津玄師 - Lemon MV').track, 'Lemon');
   const list = [
@@ -130,4 +130,14 @@ test('只貼中文、副歌只寫一次：行數剛好等於不重複的歌詞�
   const zh = ja.map((_, i) => `中文翻譯第${i}行`);
   const m = TransAlign.alignPage([...ja.slice(0, 10), ...ja.slice(0, 2), ...ja.slice(10)], zh).map;
   ja.forEach((x, i) => assert.equal(m[x], zh[i]));
+});
+
+test('翻譯：改了幾行歌詞，沒改的照用，改錯字的那行接原本的翻譯', () => {
+  const before = ['君の声が聞こえる', '夢を見ていた', '君の声が聞こえる', '走り出す明日へ'], map = { 君の声が聞こえる: '聽見你的聲音', 夢を見ていた: '做了夢', 走り出す明日へ: '奔向明天' };
+  const add = (after) => { const m = TransAlign.carry(before, after, map); return Object.fromEntries(Object.entries(m).filter(([k]) => !map[k])); };
+  assert.deepEqual(add(['君の声が聞こえる', '夢を見てた', '君の声が聞こえる', '走り出す明日へ']), { 夢を見てた: '做了夢' });          // 改錯字
+  assert.deepEqual(add(['君の声が聞こえる', '夢を見ていた', '君の声が聞こえる', '走りだす明日へ']), { 走りだす明日へ: '奔向明天' });   // 最後一行
+  assert.deepEqual(add(['夢を見ていた', '新しい行', '走り出す明日へ']), {});                                                       // 刪一行、加一行：不猜
+  assert.deepEqual(add(['君の声が聞こえる', 'さよならは言わない', '君の声が聞こえる', '走り出す明日へ']), {});                        // 整句換掉：不是同一句
+  assert.deepEqual(TransAlign.carry([], ['夢'], {}), {});
 });

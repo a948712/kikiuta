@@ -1,9 +1,9 @@
 // 2026-12-17：羅馬拼音、聽寫難度／打字比對／分數
 const test = require('node:test');
 const assert = require('node:assert');
-const Romaji = require('../src/romaji.js');
-const D = require('../src/dictation.js');
-const Furigana = require('../src/furigana.js');
+const Romaji = require('../src/core/romaji.ts');
+const D = require('../src/core/dictation.ts');
+const Furigana = require('../src/core/furigana.ts');
 
 test('假名轉羅馬字：拗音、促音、長音、ん', () => {
   assert.strictEqual(Romaji.kana('とうきょう'), 'toukyou');

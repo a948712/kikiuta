@@ -1,5 +1,5 @@
 // 用錄下來的真實回應重播，算出每個標題的成績。不連網路。
-//   node test/corpus/evaluate.js [tune|sealed|all] [lrclib.js 的路徑] [all＝連自己填、AI 的找法一起算] [-v]
+//   node test/corpus/evaluate.js [tune|sealed|all] [lrclib.ts 的路徑] [all＝連自己填、AI 的找法一起算] [-v]
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 const H = require('./replay.js');
 const at = (f) => path.join(__dirname, f);
@@ -20,7 +20,7 @@ function judge(t, all) {
   return (r) => (nameOk(r) && artOk(r)) || prints.some(p => H.alike(p, r.print) >= 0.4);
 }
 
-async function evaluate({ set = 'all', lib = path.join(__dirname, '..', '..', 'src', 'lrclib.js'), modes = ['自動', '貼標題'], fixture, without } = {}) {
+async function evaluate({ set = 'all', lib = path.join(__dirname, '..', '..', 'src', 'core', 'lrclib.ts'), modes = ['自動', '貼標題'], fixture, without } = {}) {
   const LRCLIB = require(path.resolve(lib)), cache = load(fixture), roma = await H.romaji();
   const titles = cache.titles.filter(t => set === 'all' || t.set === set);
   const rows = [], miss = { lrc: new Set(), ytm: new Map() }, used = { lrc: new Set(), ytm: new Set() };

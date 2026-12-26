@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const LF = require('../src/lyricsfile.js');
-const LRC = require('../src/lrc.js');
+const LF = require('../src/core/lyricsfile.ts');
+const LRC = require('../src/core/lrc.ts');
 
 // LRCGET 2.0（serde_yaml）輸出的樣子：清單和 key 同一層、單引號字串、|- 多行
 const SERDE = `version: '1.0'

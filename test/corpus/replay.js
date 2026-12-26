@@ -1,7 +1,7 @@
 // 找歌詞的真實標題測試：共用的讀檔、重播、判斷對錯
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const ROOT = path.join(__dirname, '..', '..');
-const Romaji = require(path.join(ROOT, 'src', 'romaji.js'));
+const Romaji = require(path.join(ROOT, 'src', 'core', 'romaji.ts'));
 
 // videos.txt → [{ id, kind, t 歌名, a 歌手, alt 歌名其他寫法, aalt 歌手其他寫法 }]
 function videos() {

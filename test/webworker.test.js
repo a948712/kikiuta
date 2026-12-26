@@ -1,23 +1,13 @@
-// 網頁版的雲端小幫手（web/worker.js）：AI 對時，和跟桌面版 lib/ai.js 共用的那一段有沒有一致
+// 網頁版的雲端小幫手（src/worker）：AI、影片字幕、取消
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs'), path = require('path');
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
 const J = (o, status = 200) => new Response(JSON.stringify(o), { status });
-const load = () => import('../web/worker.js').then(m => m.default);
+const load = () => import('../src/worker/index.ts').then(m => m.default);
 const post = (body, signal) => new Request('https://k.test/ai/align', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://k.test' }, body: JSON.stringify(body), signal });
 const BODY = { videoId: 'aaaaaaaaaaa', lines: ['夢', '', '声'], duration: 100, title: 't', _cfg: { geminiKey: 'k', geminiModel: 'gemini-3.8-flash' } };
 const ok = (rows) => J({ candidates: [{ content: { parts: [{ text: JSON.stringify({ lines: rows }) }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 100 } });
 async function withFetch(fn, run) { const old = global.fetch; global.fetch = fn; try { return await run(); } finally { global.fetch = old; } }
 
-test('AI 對時的提示詞、解析跟桌面版一樣', () => {
-  const cut = (s, end) => s.slice(s.indexOf('const ALIGN_SYSTEM = ['), s.indexOf(end)).trim();
-  assert.equal(cut(read('web/worker.js'), 'async function aiAlign('), cut(read('lib/ai.js'), 'function createAiService('));
-});
-test('AI 認歌名的提示詞、整理方式跟桌面版一樣', () => {
-  const cut = (s, end) => s.slice(s.indexOf('const TITLE_SYSTEM = ['), s.indexOf(end)).trim();
-  assert.equal(cut(read('web/worker.js'), 'async function aiTitle('), cut(read('lib/ai.js'), '// ---- AI 對時（Gemini'));
-});
 test('/ai/title：回傳跟桌面版一樣的格式', async () => {
   const w = await load(), sent = [];
   const req = (b) => new Request('https://k.test/ai/title', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://k.test' }, body: JSON.stringify({ ...b, _cfg: BODY._cfg }) });
@@ -27,13 +17,6 @@ test('/ai/title：回傳跟桌面版一樣的格式', async () => {
     assert.match((await (await w.fetch(req({ title: '' }), {})).json()).error, /沒有影片標題/);
   });
   assert.equal(sent.length, 1); assert.match(sent[0], /影片長度：90 秒/);
-});
-test('網頁版的搜尋結果解析跟桌面版一樣', () => {
-  const cut = (s, end) => { const i = s.indexOf('const attr = '); return s.slice(i, s.indexOf(end, i)).replace(/^\s+/gm, '').replace(/\/\/.*$/gm, '').trim(); };
-  const desk = cut(read('lib/web.js'), 'async function webSearch(').replace(/Buffer\.from\((.*), 'base64'\)\.toString\('utf8'\)/, 'b64utf8($1)').split('\n');
-  const web = cut(read('web/static/web.js'), 'async function webSearch(').split('\n');
-  const end = desk.lastIndexOf('return out;') + 2;   // 只比到 parseDdg 結束
-  assert.deepEqual(web.slice(0, end), desk.slice(0, end));
 });
 test('/ai/align：先回應、再送結果；影片網址直接給 Gemini', async () => {
   const w = await load(), sent = [];
@@ -100,11 +83,8 @@ test('手機取消查字典、翻譯：對 AI 的請求也停掉，不會換模�
     }
   }
 });
-test('網頁版的快取：即時資料（worker.js 轉送的網址）都不能存進手機快取', () => {
-  const API = Function('return ' + read('web/static/sw.js').match(/const API = (.*);/)[1])();
-  const api = read('web/worker.js').match(/const api = \/\^\\\/\((.*)\)\$\/\.test/)[1];
-  const paths = api.replace(/\\\//g, '/').replace(/(\w+\/)\(([^)]*)\)/g, (_, a, b) => b.split('|').map(x => a + x).join('|')).split('|');
-  assert.ok(paths.includes('ytcc') && paths.includes('ai/align') && paths.includes('lrclib/get'), paths.join());
-  for (const p of paths) assert.ok(API.test('/' + p), p);
-  for (const p of ['/', '/zhtw.js', '/app.js', '/jlpt.js']) assert.ok(!API.test(p), p + ' 要能離線用');
+test('網頁版的快取：即時資料（小幫手轉送的網址）不存進手機，畫面檔案要能離線用', async () => {
+  const { isApi } = await import('../src/worker/routes.ts');
+  for (const p of ['/ytcc', '/zh', '/ai/align', '/lrclib/get']) assert.ok(isApi(p), p);
+  for (const p of ['/', '/zhtw.js', '/main.js', '/zh/x', '/ai/unknown']) assert.ok(!isApi(p), p + ' 要能離線用');
 });

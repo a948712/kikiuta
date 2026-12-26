@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { schedule, dayStart, MAX_IVL } = require('../src/srs.js');
+const { schedule, dayStart, MAX_IVL } = require('../src/core/srs.ts');
 
 const base = { w: '猫', ivl: 0, ease: 2.5, reps: 0, lapses: 0 };
 const NOW = new Date(2026, 11, 19, 23, 30).getTime();   // 當地時間晚上 11:30

@@ -4,22 +4,28 @@
   "version": "1.2.0",
   "description": "聴き歌 Kikiuta：用 YouTube MV 與同步歌詞學日文",
   "author": "kuroneko",
-  "main": "main.js",
-  "engines": { "node": ">=22.12" },
+  "main": "out/desktop/main.js",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
-    "start": "electron .",
-    "dist": "electron-builder --win nsis --x64",
+    "build": "node scripts/build.js",
+    "start": "node scripts/build.js && electron .",
+    "dist": "node scripts/build.js && electron-builder --win nsis --x64",
     "test": "node --test test/*.test.js",
     "check": "node scripts/check.js",
-    "smoke": "node test/smoke/run.js"
+    "smoke": "node test/smoke/index.js"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.21.0",
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "^22.20.8",
+    "axe-core": "4.14.1",
     "electron": "45.7.0",
-    "electron-builder": "26.18.1"
-  },
-  "dependencies": {
+    "electron-builder": "26.18.1",
+    "esbuild": "0.28.2",
     "kuromoji": "0.1.2",
-    "@anthropic-ai/sdk": "1.21.0"
+    "typescript": "7.1.2"
   },
   "build": {
     "appId": "local.jp-lyrics-player",
@@ -34,22 +40,30 @@
       "enableNodeCliInspectArguments": false,
       "onlyLoadAppFromAsar": true
     },
-    "directories": { "output": "release", "buildResources": "build" },
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
     "files": [
-      "main.js",
-      "lib/**/*",
-      "src/**/*",
-      "package.json",
-      "build/icon.png",
-      "!test/**",
-      "!**/*.map",
-      "!**/*.md",
-      "!**/{test,tests,__tests__,example,examples,docs}/**",
-      "THIRD_PARTY_NOTICES.md",
-      "node_modules/kuromoji/NOTICE.md"
+      "out/desktop/**/*",
+      "!out/desktop/licenses/**",
+      "package.json"
+    ],
+    "extraFiles": [
+      {
+        "from": "out/desktop/licenses",
+        "to": "licenses"
+      }
     ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.ico"
     },
     "nsis": {

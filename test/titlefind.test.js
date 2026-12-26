@@ -1,7 +1,7 @@
 // 找歌詞：真實標題裡量到的每一種失敗，各留一個小例子（歌詞庫是假的，歌名、歌手的寫法照真實的情況）
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const LRCLIB = require('../src/lrclib');
+const LRCLIB = require('../src/core/lrclib.ts');
 
 // 每首歌各自的假歌詞：同一個 key 就是同一首
 const text = (key, n = 12) => Array.from({ length: n }, (_, i) => [...key].map(c => String.fromCharCode(0x3042 + (c.charCodeAt(0) * 7 + i * 13) % 80)).join('') + 'のうた' + 'あいうえおかきくけこさしすせそ'[i]);

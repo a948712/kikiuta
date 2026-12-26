@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const ZhTw = require('../src/zhtw');
+const ZhTw = require('../src/core/zhtw.ts');
 
 test('ZhTw.text 簡體轉成台灣的繁體', () => {
   for (const [a, b] of [

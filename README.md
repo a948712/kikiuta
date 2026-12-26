@@ -15,7 +15,7 @@ YouTube 影片 + 同步日文歌詞的桌面程式（Electron）。
    - 改了程式之後，重新執行 `build.bat` 再安裝一次就會更新（資料不會不見）。解除安裝也不會刪掉資料。
 
 ### 直接執行（開發用）
-1. 先裝 Node.js（https://nodejs.org ，選 LTS，需要 22.12 以上）。
+1. 先裝 Node.js（https://nodejs.org ，選 LTS，需要 22.18 以上）。
 2. Windows：雙擊 `start.bat`；Mac：雙擊 `start.command`。
    第一次會自動下載 Electron（約 120 MB），之後就直接開。
 
@@ -244,20 +244,18 @@ YouTube 很慢或連不到時，歌曲清單、歌詞、單字本照樣能用；
 ## 安裝檔的已知限制
 
 - 安裝檔沒有程式碼簽章（簽章憑證每年要付費），第一次執行時 Windows SmartScreen 會跳出「Windows 已保護您的電腦」：按「其他資訊 → 仍要執行」即可。
-- 沒有自動更新：GitHub 倉庫是私人的，程式讀不到新版本。要更新時重新執行 `build.bat` 產生新的安裝檔，直接安裝覆蓋即可（學習資料不會被刪）。
+- 沒有自動更新。要更新時重新執行 `build.bat` 產生新的安裝檔，直接安裝覆蓋即可（學習資料不會被刪）。
   如果以後把倉庫改成公開，可以加上 electron-updater 從 GitHub Releases 自動更新。
 
-## 開發者檢查
+## 開發
 
-- `npm test`：跑單元測試（Node 內建 `node:test`，不用另外裝套件；需要 Node 22.12 以上，Windows 上才會自己展開 `test/*.test.js`），涵蓋 LRC 解析（含逐字時間）、Lyricsfile 讀寫、振假名、歌詞清理、翻譯對齊、聽寫切塊、聽寫挖空／打字比對／分數、羅馬拼音、LRCLIB 排序、影片字幕對時、AI 對時（解析 Gemini 回的時間、順序錯亂的行、預覽與套用）、後端 SSRF／AI 解析。
-- `npm run check`：每個 .js 檔做語法檢查，並檢查前端檔案沒有直接改別的檔案的頂層變數、沒有呼叫未定義的函式、呼叫本機 API 都有帶 `X-App` 標頭。
-  `test/corpus.test.js` 用錄下來的真實回應重播兩百多個 YouTube 標題（`test/corpus/`，不連網路、不含歌詞本文）：不能套錯歌、一個標題最多 6 個 LRCLIB 請求、正確的歌要排第一；已知找不到的寫在 `test/corpus/limits.txt`。
-  改了找歌詞的算法、出現「有沒錄到的查詢」時：`node test/corpus/record.js algo src/lrclib.js` 補錄，再 `node test/corpus/fixture.js`。看成績：`node test/corpus/evaluate.js all src/lrclib.js all -v`。
-- `npm run smoke`：畫面冒煙測試（要先 `npm i -D playwright` 和 `npx playwright install chromium`）。用假的 YouTube 播放器和假網路資料，把載入歌曲、找歌詞、聽寫、字典、翻譯、資料搬移等流程點一遍。
-  後半在 `test/smoke/more.js`，可以只跑名稱有某個字的步驟：`node test/smoke/more.js 快捷鍵`。
-- `node test/smoke/mobile.js`：手機網頁版的測試（先跑 `node web/build.js`）。模擬 iPhone 和 Android，用真的雲端小幫手程式加假的外部網站，把播放、查字典、AI 對時（開始／取消／套用／復原）、全螢幕、歌單等流程點一遍。
-- 推到 GitHub 後，`.github/workflows/test.yml` 會自動跑 `npm test` 和 `npm run check`。
-- 前端 `app.js`、`study.js`、`extra.js`、`learn.js`、`aialign.js`、`layout.js`、`ui-v2.js` 是 ES module（`<script type="module">`）：要用別的檔案的東西就 `import`，不能直接改別的檔案的變數（瀏覽器會直接報錯）；要改設定走 `App.setSpeed()` 這類掛鉤。
-  `lrc.js`、`lyricsfile.js`、`lrclib.js`、`furigana.js`、`lyricclean.js`、`dictation.js`、`romaji.js`、`transalign.js`、`zhtw.js`（簡體轉繁體）是純函式，維持一般 script，讓 Node 測試可以直接 `require`。
-- 版面「劇院」：`src/layout.js` 加主選單和播放列、把幾個原本的元件換位置；`src/layouts.css` 決定每一頁放哪裡（深色的顏色在 `dark.css` 最下面）。版面「深夜卡拉 OK」：`src/ui-v2.js`、`src/redesign.css`、`src/redesign-dark.css`。YouTube 播放器不能在 DOM 裡搬，換頁只用 CSS 改位置和大小。
-- 前端四個檔案（app.js、study.js、extra.js、learn.js）之間用 `App.on('videoChange' | 'linesChange' | 'tick' | 'tabChange' | 'playerState' | 'save' | 'deleteSong' | 'dictOpen' | 'layoutChange' | 'repaint', …)` 事件和 `App.xxx` 掛鉤溝通。
+程式怎麼分、為什麼這樣分、改的時候要守的規則、怎麼跑測試：見 [docs/architecture.md](docs/architecture.md)。
+
+```
+npm install
+node setup-electron.js   下載 Electron（第一次）
+npm start                打開程式
+npm run check            檢查型別和常見錯誤
+npm test                 單元測試
+npm run smoke            真的打開畫面操作一遍
+```

@@ -1,0 +1,121 @@
+// 看懂 AI 的回覆：回覆可能多了說明文字、被截斷、格式不對，能救多少算多少
+import { clip } from './prompts.ts';
+
+// 平衡括號掃描 JSON，避免前後文含有 { } 時被截斷或破壞。
+// 這段在主程式跑、輸入是 AI 的回覆：限制長度，而且每個「{」最多掃一次結尾
+// （之前一堆沒關的「{」會每個都掃到字串尾，變成 n² 的時間，整個程式卡住）。
+const PICK_MAX = 200000;
+export function pickJson(text: unknown): any {
+  let s = String(text || '');
+  if (s.length > PICK_MAX) s = s.slice(0, PICK_MAX);
+  // 最常見的情況：整段就是 JSON
+  const t = s.trim();
+  if (t[0] === '{' && t[t.length - 1] === '}') {
+    try { const v = JSON.parse(t); if (v && typeof v === 'object' && !Array.isArray(v)) return v; } catch {}
+  }
+  // end[i]：從 i 這個「{」開始掃時對應的「}」位置；-1 還不知道、-2 掃到字串尾都沒關（從這裡開始一定不會成功）。
+  // 某次掃描時 i 不在字串裡，從 i 開始掃的結果就跟這次一樣，可以直接沿用，不用再掃一次。
+  const end = new Int32Array(s.length).fill(-1);
+  const stack: number[] = [];
+  for (let start = s.indexOf('{'); start >= 0; start = s.indexOf('{', start + 1)) {
+    if (end[start] === -2) continue;
+    if (end[start]! < 0) {
+      let inStr = false, esc = false;
+      stack.length = 0;
+      for (let i = start; i < s.length; i++) {
+        const ch = s[i];
+        if (inStr) {
+          if (esc) esc = false;
+          else if (ch === '\\') esc = true;
+          else if (ch === '"') inStr = false;
+          continue;
+        }
+        if (ch === '"') { inStr = true; continue; }
+        if (ch === '{') stack.push(i);
+        else if (ch === '}') {
+          end[stack.pop()!] = i;
+          if (!stack.length) break;
+        }
+      }
+      for (const k of stack) end[k] = -2;
+      if (end[start]! < 0) continue;
+    }
+    try { return JSON.parse(s.slice(start, end[start] + 1)); } catch { /* 換下一個「{」 */ }
+  }
+  return null;
+}
+
+// 「編號|中文」一行一句 → 照編號放好，沒有的是空字串
+export function aiParse(text: unknown, n: number, offsetIdx = 0) {
+  const out = new Array<string>(n).fill('');
+  const clean = String(text || '').replace(/\*\*|`/g, '');
+  for (const row of clean.split(/\r?\n/)) {
+    const m = row.trim().match(/^\[?([0-9０-９]{1,3})\]?\s*[|｜:：.．、]\s*(.*)$/);
+    if (m) {
+      const i = +m[1]!.normalize('NFKC') - 1 - offsetIdx;
+      if (i >= 0 && i < n && !out[i]) out[i] = m[2]!.trim();
+    }
+  }
+  return out;
+}
+
+/** AI 從影片標題認出來的歌 */
+export interface TitleReply { track: string; artist: string; trackAlt: string[]; artistAlt: string[]; cover: boolean; singer: string; tie: string; sure: number }
+// 整理 AI 回的歌名／歌手（拿掉多餘的引號、空白，限制長度）
+export function cleanTitleReply(j: any): TitleReply | null {
+  if (!j || typeof j !== 'object') return null;
+  const one = (v: unknown) => clip(v, 120).replace(/^[\s「『"“'【\[]+|[\s」』"”'】\]]+$/g, '').replace(/\s+/g, ' ').trim();
+  const many = (v: unknown) => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []).map(one).filter(Boolean).slice(0, 4);
+  const out = {
+    track: one(j.track), artist: one(j.artist), trackAlt: many(j.trackAlt), artistAlt: many(j.artistAlt),
+    cover: j.cover === true || j.cover === 'true', singer: one(j.singer), tie: one(j.tie),
+    sure: Math.max(0, Math.min(1, Number(j.sure) || 0)),
+  };
+  if (!out.track) return null;
+  out.trackAlt = out.trackAlt.filter(x => x !== out.track);
+  out.artistAlt = out.artistAlt.filter(x => x !== out.artist);
+  return out;
+}
+
+// "83.4"、83.4、"1:23.4"、"01:23"、"00:01:23.4" → 秒；看不懂 → null
+export function alignTime(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? v : null;
+  const t = String(v == null ? '' : v).trim().normalize('NFKC').replace(/^(\d+),(\d+)/, '$1.$2');   // 83,4 → 83.4
+  if (!t || /^null$/i.test(t)) return null;
+  let m = t.match(/^(\d+(?:\.\d+)?)\s*(s|sec|秒)?$/i);
+  if (m) return +m[1]!;
+  m = t.match(/^(?:(\d+):)?(\d{1,3}):(\d{1,2}(?:\.\d+)?)$/);
+  if (m) return (+(m[1] || 0)) * 3600 + +m[2]! * 60 + +m[3]!;
+  return null;
+}
+
+// AI 回的 JSON → times[i]（秒或 null）、sure[i]（0～1 或 null）
+export function alignParse(text: unknown, n: number, duration = 0) {
+  const times = new Array<number | null>(n).fill(null), sure = new Array<number | null>(n).fill(null);
+  const j = pickJson(text);
+  let rows: any[] | null = j && Array.isArray(j.lines) ? j.lines : null;
+  if (!rows && Array.isArray(j)) rows = j;
+  if (!rows) {
+    const t = String(text || '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+    try { const a = JSON.parse(t); if (Array.isArray(a)) rows = a; else if (a && Array.isArray(a.lines)) rows = a.lines; } catch {}
+  }
+  // 回應被截斷（超過輸出上限）或 JSON 壞掉：一筆一筆撈出看得懂的 {"n":…,"start":…}，不要整首重跑（重跑要再付一次整部影片的錢）
+  if (!rows) {
+    rows = [];
+    const re = /\{\s*"(?:n|line)"\s*:\s*"?(\d+)"?\s*,\s*"(?:start|time)"\s*:\s*("[^"]*"|[\d.]+|null)(?:\s*,\s*"sure"\s*:\s*([\d.]+|null))?/g;
+    for (const m of String(text || '').matchAll(re)) {
+      rows.push({ n: +m[1]!, start: m[2] === 'null' ? null : m[2]!.replace(/"/g, ''), sure: m[3] == null || m[3] === 'null' ? null : +m[3] });
+    }
+  }
+  for (const row of rows || []) {
+    if (!row || typeof row !== 'object') continue;
+    const k = parseInt(row.n != null ? row.n : row.line, 10) - 1;
+    if (!(k >= 0 && k < n) || times[k] !== null) continue;
+    const t = alignTime(row.start != null ? row.start : row.time);
+    if (t === null || (duration && t > duration + 2)) continue;
+    times[k] = Math.round(t * 100) / 100;
+    const s = row.sure == null || row.sure === '' ? NaN : Number(row.sure);   // null 不要變成 0（把握 0%）
+    sure[k] = Number.isFinite(s) ? Math.max(0, Math.min(1, s)) : null;
+  }
+  return { times, sure, hit: times.filter(t => t !== null).length, total: n };
+}

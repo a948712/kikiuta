@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const LRCLIB = require('../src/lrclib');
-const { cleanTitleReply, pickJson } = require('../lib/ai');
+const LRCLIB = require('../src/core/lrclib.ts');
+const { cleanTitleReply, pickJson } = require('../src/ai/parse.ts');
 
 test('cleanTitleReply 整理 AI 回的歌名／歌手', () => {
   const j = pickJson('```json\n{"track":"「なんもねえ」","artist":" 忘れらんねえよ ","trackAlt":["Nanmonee","なんもねえ"],"artistAlt":"Wasureranneyo","cover":"false","tie":"ヤニねこ","sure":1.4}\n```');

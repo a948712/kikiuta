@@ -1,12 +1,12 @@
-// 查過的字典、Google 翻譯存在硬碟（lib/netcache.js）：再查不用連網路；空的、錯誤的、過期的不能用
+// 查過的字典、Google 翻譯存在硬碟（src/desktop/netcache.ts）：再查不用連網路；空的、錯誤的、過期的不能用
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const https = require('https');
-const { createNetCache } = require('../lib/netcache');
-const { proxyJisho, proxyZh } = require('../lib/web');
+const { createNetCache } = require('../src/desktop/netcache.ts');
+const { proxyJisho, proxyZh } = require('../src/desktop/web.ts');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'kk-net-'));
 const DAY = 24 * 3600 * 1000;

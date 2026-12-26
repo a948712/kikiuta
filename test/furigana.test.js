@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Furigana = require('../src/furigana');
+const Furigana = require('../src/core/furigana.ts');
 
 test('Furigana.align separates kanji from okurigana', () => {
   assert.deepEqual(Furigana.align('駆ける', 'カケル'), [

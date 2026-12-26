@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { pickJson } = require('../lib/ai');
-const { unent } = require('../lib/web');
+const { pickJson } = require('../src/ai/parse.ts');
+const { unent } = require('../src/shared/webpage.ts');
 
 test('pickJson：一堆沒關的「{」也很快結束', () => {
   const t0 = Date.now();
@@ -29,7 +29,7 @@ test('unent：不合法的數字字元參照原樣保留', () => {
 
 test('AI 金鑰：檔案只有自己能讀、解密過的設定會快取、Linux basic_text 當成沒加密', async () => {
   const os = require('os'), fs = require('fs'), path = require('path');
-  const { createAiService } = require('../lib/ai');
+  const { createAiService } = require('../src/desktop/ai.ts');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-ai2-'));
   try {
     let n = 0, backend = 'gnome_libsecret';
@@ -69,7 +69,7 @@ test('AI 金鑰：檔案只有自己能讀、解密過的設定會快取、Linux
 });
 
 test('網頁轉文字：script 裡的 <script 字串、有屬性的 <br>、註解', () => {
-  const { htmlToLines } = require('../lib/web');
+  const { htmlToLines } = require('../src/shared/webpage.ts');
   // 以前後面的歌詞整段不見
   assert.deepEqual(htmlToLines(`<p>前</p><script>window.jQuery||document.write('<script src="a.js"><\\/script>')</script><p>夢を見ていた</p><p>君の声</p>`).lines,
     ['前', '夢を見ていた', '君の声']);
@@ -82,12 +82,12 @@ test('網頁轉文字：script 裡的 <script 字串、有屬性的 <br>、註�
 });
 
 test('網頁編碼：Content-Type 的 charset 有引號', () => {
-  const { decodeHtml } = require('../lib/web');
-  assert.equal(decodeHtml({ headers: { 'content-type': 'text/html; charset="Shift_JIS"' }, body: Buffer.from([0x96, 0xb2]) }), '夢');
+  const { decodeHtml } = require('../src/shared/webpage.ts');
+  assert.equal(decodeHtml({ type: 'text/html; charset="Shift_JIS"', body: Buffer.from([0x96, 0xb2]) }), '夢');
 });
 
 test('搜尋結果：排除的網站只比對主機名稱（marumaru-x.com 不是 x.com）', () => {
-  const { NOT_LYRICS } = require('../lib/web');
+  const { NOT_LYRICS } = require('../src/shared/webpage.ts');
   for (const u of ['https://x.com/a/status/1', 'https://www.youtube.com/watch?v=1', 'https://open.spotify.com/track/1', 'https://music.apple.com/tw/album/1',
     'https://youtu.be/1', 'https://www.bing.com/ck/a?x=1', 'https://www.kkbox.com/tw/tc/song/abc', 'https://www.facebook.com'])
     assert.equal(NOT_LYRICS.test(u), true, u);
@@ -96,7 +96,7 @@ test('搜尋結果：排除的網站只比對主機名稱（marumaru-x.com 不�
 });
 
 test('fetchBuf：網址的帳號部分不合法時只回報錯誤，期限到了不會丟出沒接住的例外', async () => {
-  const { fetchBuf } = require('../lib/ssrf');
+  const { fetchBuf } = require('../src/desktop/ssrf.ts');
   const got = [];
   const on = (e) => got.push(e);
   process.prependListener('uncaughtException', on);
@@ -109,7 +109,7 @@ test('fetchBuf：網址的帳號部分不合法時只回報錯誤，期限到了
 
 test('fetchBuf：轉到別的網站不帶 cookie 和授權標頭，同一個網站照樣帶', async () => {
   const http = require('http'), { EventEmitter } = require('events');
-  const { fetchBuf } = require('../lib/ssrf');
+  const { fetchBuf } = require('../src/desktop/ssrf.ts');
   const real = http.get, seen = [];
   // 假的網路：a.example/1 → a.example/2 → b.example/3 → a.example/4
   const next = { '/1': '/2', '/2': 'http://b.example/3', '/3': 'http://a.example/4' };

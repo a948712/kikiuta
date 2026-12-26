@@ -1,6 +1,7 @@
 // 量速度：真的 Electron＋假資料（很多歌、很多單字），YouTube 換成假的播放器。
-//   node test/perf/bench.js [--root 程式資料夾] [--songs 500] [--vocab 3000] [--runs 3] [--only 啟動｜名稱裡的字] [--out 結果.json]
+//   node scripts/build.js --bench，再 node test/perf/bench.js [--root 舊版的資料夾] [--songs 500] [--vocab 3000] [--runs 3] [--only 啟動｜名稱裡的字] [--out 結果.json]
 // Linux 沒有螢幕時前面加 xvfb-run -a。要先 npm install 和 node setup-electron.js，並裝 playwright。
+// --root 可以指到還沒改成 TypeScript 的舊版資料夾（main aed6317 以前），同一台電腦前後各量一次就能比。
 const { _electron } = require('playwright');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { writeData, vid } = require('./data');
@@ -8,6 +9,7 @@ const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i < 0 ?
 const ROOT = path.resolve(arg('root', path.join(__dirname, '..', '..')));
 const SONGS = +arg('songs', 500), VOCAB = +arg('vocab', 3000), OUT = arg('out', ''), ONLY = arg('only', '');
 const RUNS = +arg('runs', 3);
+const APP = fs.existsSync(path.join(ROOT, 'src', 'desktop')) ? path.join(ROOT, 'out', 'bench', 'main.js') : ROOT;
 const EXE = require(path.join(__dirname, '..', '..', 'node_modules', 'electron'));
 
 const FAKE_YT = `(() => {
@@ -28,18 +30,17 @@ window.onYouTubeIframeAPIReady && window.onYouTubeIframeAPIReady(); })()`;
 
 const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 async function launch(home) {
   const t0 = Date.now();
-  const app = await _electron.launch({ executablePath: EXE, args: ['--no-sandbox', ROOT], env: { ...process.env, XDG_CONFIG_HOME: home } });
+  const app = await _electron.launch({ executablePath: EXE, args: ['--no-sandbox', APP], env: { ...process.env, XDG_CONFIG_HOME: home } });
   const p = await app.firstWindow();
   return { app, p, t0 };
 }
 // 開程式 → 畫面可以操作（歌曲清單列好）→ 振假名字典載好 → 第一首歌的振假名出現
 async function startup(home) {
   const { app, p, t0 } = await launch(home);
-  await p.waitForFunction(() => document.querySelectorAll('#library option').length > 1 && window.App && window.App.songLevelText, null, { polling: 5, timeout: 60000 });
+  await p.waitForFunction(() => document.querySelectorAll('#library option').length > 1 && document.readyState === 'complete', null, { polling: 5, timeout: 60000 });
   const m = await p.evaluate(() => { const n = performance.getEntriesByType('navigation')[0]; return { origin: performance.timeOrigin, dcl: n.domContentLoadedEventEnd, load: n.loadEventEnd }; });
   const r = { nav: m.origin - t0, ready: m.origin + m.dcl - t0, page: m.dcl };
   return { app, p, t0, r };
@@ -79,6 +80,8 @@ async function main() {
   await p.evaluate(FAKE_YT);
   await p.waitForFunction(() => document.querySelector('#furiState').textContent === '', null, { timeout: 60000 });
   await sleep(1500);
+  // 程式裡的函式：新版在 window.__test，舊版從網址匯入
+  await p.evaluate(`(async () => { window.__m = window.__test ? __test.app : { ...await import('/app.js'), ...await import('/study.js') }; })()`);
   await p.evaluate(() => {
     const frame = () => new Promise(r => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }));
     window.__b = {
@@ -97,26 +100,25 @@ async function main() {
     };
   });
   const open = `(id) => { const s = document.querySelector('#library'); s.value = id; s.dispatchEvent(new Event('change')); }`;
-  const V = (i) => vid(i);
   // 換到別的分頁，停一下再回來（平常使用也是這樣，不會一直連點）
   await p.evaluate(() => { window.away = async () => { document.querySelector('.tab[data-tab=view]').click(); await new Promise(r => setTimeout(r, 250)); }; });
   const step = async (name, js, a) => { if (ONLY && !name.includes(ONLY)) return; try { put(name, await p.evaluate(js, a)); } catch (e) { console.log('✗', name, e.message.split('\n')[0]); } };
   await step('打開歌曲到出現振假名（沒開過）', `window.__b.until((i) => (${open})('song' + String(100 + i).padStart(7, '0')), () => document.querySelectorAll('#lyrics ruby').length > 60 && document.querySelectorAll('#lyrics .zh').length > 50, 7)`);
   await step('打開歌曲到出現振假名（開過）', `window.__b.until((i) => (${open})('song' + String(100 + i).padStart(7, '0')), () => document.querySelectorAll('#lyrics ruby').length > 60 && document.querySelectorAll('#lyrics .zh').length > 50, 7)`);
   await step('換歌時主執行緒忙多久', `window.__b.sync((i) => (${open})('song' + String(100 + i).padStart(7, '0')), 7)`);
-  await step('儲存歌曲（含送去寫檔）', `(async () => { const m = await import('/app.js'); return window.__b.sync((i) => { m.setOffset(i / 10 + 0.1); m.saveSong(); m.flushData(); }, 7, () => new Promise(r => setTimeout(r, 200))); })()`);
+  await step('儲存歌曲（含送去寫檔）', `(async () => { const m = window.__m; return window.__b.sync((i) => { m.setOffset(i / 10 + 0.1); m.saveSong(); m.flushData(); }, 7, () => new Promise(r => setTimeout(r, 200))); })()`);
   await step('打開單字本', `window.__b.sync(() => document.querySelector('.subtab[data-tab=vocab]').click(), 5, away)`);
   await step('單字本搜尋打一個字', `window.__b.sync((i) => { const f = document.querySelector('#vFilter'); f.value = ['愛', '意', '', '名', ''][i]; f.dispatchEvent(new Event('input')); }, 5)`);
-  await step('單字卡評分一張', `(async () => { document.querySelector('#vFilter').value = ''; document.querySelector('#vReview').click(); const m = await import('/study.js'); const r = await window.__b.sync(() => { m.showBack(); m.grade(3); }, 9); m.endReview(); return r; })()`);
+  await step('單字卡評分一張', `(async () => { document.querySelector('#vFilter').value = ''; document.querySelector('#vReview').click(); const m = window.__m; const r = await window.__b.sync(() => { m.showBack(); m.grade(3); }, 9); m.endReview(); return r; })()`);
   await step('打開學習紀錄', `window.__b.sync(() => document.querySelector('.subtab[data-tab=stats]').click(), 5, away)`);
   await step('打開歌單', `window.__b.sync(() => document.querySelector('.subtab[data-tab=plist]').click(), 5, away)`);
   // 整個歌庫的難度（歌單上的 N1～N5、幾個生字）：第一次、改過單字熟悉度之後
-  const level = `(async () => { const m = await import('/app.js'); await App.ensureJlpt(); const v = m.store.get('vocab'); for (const k of Object.keys(v).slice(0, 5)) v[k].ivl = v[k].ivl >= 21 ? 1 : 30; m.store.set('vocab', v);
+  const level = `(async () => { const m = window.__m; await (m.ensureJlpt || App.ensureJlpt)(); const v = m.store.get('vocab'); for (const k of Object.keys(v).slice(0, 5)) v[k].ivl = v[k].ivl >= 21 ? 1 : 30; m.store.set('vocab', v);
     await window.away(); const was = m.store.raw('songLevel'), t = performance.now(); document.querySelector('.subtab[data-tab=plist]').click();
     while (m.store.raw('songLevel') === was) { await new Promise(r => setTimeout(r, 5)); if (performance.now() - t > 60000) return NaN; } return performance.now() - t; })()`;
   await sleep(ONLY ? 0 : 3000);
   await step('改過單字後，歌單的難度全部重算完', level);
-  await step('加入單字本', `(async () => { const m = await import('/study.js'); document.querySelector('.tab[data-tab=view]').click();
+  await step('加入單字本', `(async () => { const m = window.__m; document.querySelector('.tab[data-tab=view]').click();
     return window.__b.sync(() => document.querySelector('#dpAdd').click(), 5, async (i) => { m.openDict({ surface: '試' + i, basic: '試' + i, reading: 'し' }, null, 300, 300); await new Promise(r => setTimeout(r, 50)); }); })()`);
   await p.evaluate(() => { document.querySelector('#dpClose').click(); document.querySelector('.tab[data-tab=view]').click(); });
 
@@ -135,8 +137,8 @@ async function main() {
     put(`  ${name} 程式`, d('ScriptDuration')); put(`  ${name} 樣式＋排版`, d('RecalcStyleDuration') + d('LayoutDuration'));
     // 不等畫面更新，連續叫 tick：一格要多少時間
     put(`  ${name} 一格 tick（µs）`, await p.evaluate(async () => {
-      const m = await import('/app.js'); window.__yt.hold = true; const t = performance.now(), N = 3000;
-      for (let i = 0; i < N; i++) { window.__yt.t = 20 + i / 60; m.tick(); }
+      const m = window.__m, tick = m.tick || (() => { App.emit('tick'); App.emit('paint'); }); window.__yt.hold = true; const t = performance.now(), N = 3000;
+      for (let i = 0; i < N; i++) { window.__yt.t = 20 + i / 60; tick(); }
       const r = (performance.now() - t) / N * 1000; window.__yt.hold = false; return r;
     }));
     await p.evaluate(() => window.__yt.pauseVideo()); await sleep(300);

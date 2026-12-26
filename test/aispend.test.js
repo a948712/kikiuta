@@ -1,11 +1,11 @@
 // AI 花費：斷線、逾時、忙碌時到底送出幾次請求（送到之後才斷線的話，對方可能已經算完、照樣收錢）。
-// 桌面版（lib/ai.js）和手機網頁版（web/worker.js）各跑一次；網路都是假的
+// 桌面版（src/desktop/ai.ts）和手機網頁版（src/worker）各跑一次；網路都是假的
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { Readable } = require('stream');
-const { createAiService } = require('../lib/ai.js');
-const NO_WEB = fs.existsSync(path.join(__dirname, '../web/worker.js')) ? false : '這個資料夾沒有手機網頁版（web/）';
+const { createAiService } = require('../src/desktop/ai.ts');
+const { forgetGemini } = require('../src/ai/gemini.ts');
 
 const KEYS = { geminiKey: 'k', deepseekKey: 'k', claudeKey: 'k' };
 const GEM = ['gemini-3.8-flash', 'gemini-3.6-flash'];
@@ -24,7 +24,7 @@ async function desktop(p, body, cfg) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 async function web(p, body, cfg) {
-  const w = (await import('../web/worker.js')).default;
+  const w = (await import('../src/worker/index.ts')).default;
   const r = await w.fetch(new Request('https://k.test' + p, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://k.test' }, body: JSON.stringify({ ...body, _cfg: { ...KEYS, ...cfg } }),
   }), {});
@@ -36,6 +36,7 @@ async function web(p, body, cfg) {
 let skew = 0;
 const tick = (s) => { skew += s * 1000; };
 async function run(call, [p, body, cfg], act, { list, short = 2500 } = {}) {
+  forgetGemini();
   const asked = [], old = { fetch: global.fetch, st: global.setTimeout, now: Date.now };
   Date.now = () => old.now() + skew;
   global.setTimeout = (f, ms, ...a) => old.st(f, ms === short ? 1 : ms, ...a);
@@ -60,11 +61,11 @@ const half = (sse) => () => new Response(new ReadableStream({
 const fail = (code, sec = 0) => () => { tick(sec); throw Object.assign(new TypeError('fetch failed'), { cause: { code } }); };
 const status = (n, message = 'x') => () => new Response(JSON.stringify({ type: 'error', error: { type: 'e', message } }), { status: n, headers: { 'content-type': 'application/json' } });
 
-for (const [name, call, sse, skip] of [['桌面版', desktop, true, false], ['網頁版', web, false, NO_WEB]]) {
+for (const [name, call, sse] of [['桌面版', desktop, true], ['網頁版', web, false]]) {
   const tr = (provider) => ['/ai/translate', LINES, { provider }];
   const jobs = [['Gemini', tr('gemini'), half()], ['DeepSeek', tr('deepseek'), half()], ['Claude', tr('claude'), half(sse)], ['AI 對時', ['/ai/align', ALIGN, {}], half()]];
 
-  test(`${name}：回應讀到一半斷線，只送一次，不重送、不換模型`, { skip }, async () => {
+  test(`${name}：回應讀到一半斷線，只送一次，不重送、不換模型`, async () => {
     for (const [who, job, act] of jobs) {
       const { asked, r } = await run(call, job, act);
       assert.equal(asked.length, 1, `${who} 送了 ${asked.join('、')}`);
@@ -72,7 +73,7 @@ for (const [name, call, sse, skip] of [['桌面版', desktop, true, false], ['�
     }
   });
 
-  test(`${name}：等了一陣子才斷線（對方可能已經在算）也不重送`, { skip }, async () => {
+  test(`${name}：等了一陣子才斷線（對方可能已經在算）也不重送`, async () => {
     for (const [who, job] of jobs) {
       const { asked, r } = await run(call, job, fail('ECONNRESET', 20));
       assert.equal(asked.length, 1, `${who} 送了 ${asked.join('、')}`);
@@ -80,7 +81,7 @@ for (const [name, call, sse, skip] of [['桌面版', desktop, true, false], ['�
     }
   });
 
-  test(`${name}：根本沒連上才自動再試一次，不換模型`, { skip }, async () => {
+  test(`${name}：根本沒連上才自動再試一次，不換模型`, async () => {
     for (const [who, job] of jobs) {
       const { asked, r } = await run(call, job, fail('ENOTFOUND'));
       assert.equal(asked.length, 2, `${who} 送了 ${asked.join('、')}`);
@@ -89,7 +90,7 @@ for (const [name, call, sse, skip] of [['桌面版', desktop, true, false], ['�
     }
   });
 
-  test(`${name}：Claude 自動模式不會用到 Opus；太忙時每個模型最多兩次`, { skip }, async () => {
+  test(`${name}：Claude 自動模式不會用到 Opus；太忙時每個模型最多兩次`, async () => {
     const S = 'claude-sonnet-5-5', H = 'claude-haiku-5-5';
     let x = await run(call, tr('claude'), status(529));
     assert.deepEqual(x.asked, [S, S, H, H]);
@@ -106,7 +107,7 @@ for (const [name, call, sse, skip] of [['桌面版', desktop, true, false], ['�
     assert.ok(x.r.models.claude.includes('claude-opus-5-5'));
   });
 
-  test(`${name}：Gemini 模型清單抓到一半斷線（不用錢），照樣用內建清單翻譯`, { skip }, async () => {
+  test(`${name}：Gemini 模型清單抓到一半斷線（不用錢），照樣用內建清單翻譯`, async () => {
     const ok = () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '1|夜空\n2|夢' }] } }] }));
     const { r } = await run(call, tr('gemini'), ok, { list: half() });
     assert.deepEqual(r.lines, ['夜空', '夢']);
@@ -124,16 +125,11 @@ test('桌面版：Claude 太久沒回應，只送一次', async () => {
   assert.equal(asked.length, 1);
   assert.match(r.error, /Claude 太久沒有回應/);
 });
-test('網頁版：Claude、DeepSeek 太久沒回應，只送一次', { skip: NO_WEB }, async () => {
+test('網頁版：Claude、DeepSeek 太久沒回應，只送一次', async () => {
   const slow = () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); };
   for (const provider of ['claude', 'deepseek']) {
     const { asked, r } = await run(web, ['/ai/translate', LINES, { provider }], slow);
     assert.equal(asked.length, 1);
     assert.match(r.error, /太久沒有回應/);
   }
-});
-test('自動模式的模型順序，網頁版跟桌面版一樣', { skip: NO_WEB }, () => {
-  const cut = (f) => { const s = fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'), i = s.indexOf('const AUTO_ORDER = {'); return s.slice(i, s.indexOf('\n};', i)); };
-  assert.ok(cut('lib/ai.js').includes('claude-sonnet'));
-  assert.equal(cut('web/worker.js'), cut('lib/ai.js'));
 });

@@ -1,7 +1,7 @@
 // 找歌詞：找不到時改用歌名的羅馬拼音再找一輪
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const LRCLIB = require('../src/lrclib');
+const LRCLIB = require('../src/core/lrclib.ts');
 const JA = '[00:01.00]夢を見ていた\n[00:05.00]君の声が聞こえる';
 const rec = (id, trackName, artistName, duration = 200) => ({ id, trackName, artistName, albumName: '', duration, syncedLyrics: JA, plainLyrics: JA, instrumental: false });
 const ROMA = { '夜に駆ける': 'yoru ni kakeru', '東京': 'toukyou', '米津玄師': 'yonezu kenshi', 'さくら': 'sakura' };

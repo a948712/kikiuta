@@ -8,9 +8,9 @@ if errorlevel 1 (
   exit /b 1
 )
 
-node -e "const v=process.versions.node.split('.').map(Number);process.exit(v[0]>22||(v[0]===22&&v[1]>=12)?0:1)"
+node -e "const v=process.versions.node.split('.').map(Number);process.exit(v[0]>22||(v[0]===22&&v[1]>=18)?0:1)"
 if errorlevel 1 (
-  echo [ERROR] Node.js is too old. Please install the latest LTS from https://nodejs.org ^(22.12 or newer^)
+  echo [ERROR] Node.js is too old. Please install the latest LTS from https://nodejs.org ^(22.18 or newer^)
   pause
   exit /b 1
 )

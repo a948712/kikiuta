@@ -1,7 +1,7 @@
 // 純搜尋（沒有 AI）：先只用歌名找，結果太多或沒有能用的才加歌手
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const LRCLIB = require('../src/lrclib');
+const LRCLIB = require('../src/core/lrclib.ts');
 
 const JA = '[00:01.00]一人になると\n[00:05.00]誰もいない世界に';
 const rec = (id, trackName, artistName, duration = 200, o = {}) =>
