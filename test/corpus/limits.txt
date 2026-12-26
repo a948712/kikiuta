@@ -1,0 +1,4 @@
+# 已知第一筆不會是正確歌曲的影片：影片 ID | 原因（test/corpus.test.js 會檢查；修好了就刪掉那一行）
+nPJhLiqv8Jc | 標題只有動畫名（このすば３ 的片頭曲），沒有寫歌名 Growing Up，也沒有歌手 Machico
+oniCRh8tWbA | 標題只有中文譯名「印記」和歌手 LiSA，沒有日文歌名 シルシ；歌詞庫沒有用「印記」登記的
+pZSh9skOLQ4 | 標題只有「One Piece Opening 1」，沒有歌名 ウィーアー！，也沒有歌手

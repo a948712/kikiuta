@@ -1,0 +1,250 @@
+# 影片ID|種類|歌名|歌手|歌名其他寫法(;)|歌手其他寫法(;)
+# 影片是從網頁搜尋引擎找到的真實 YouTube 影片；歌名、歌手是人工照影片標題和歌曲常識填的，沒有用我們自己的搜尋結果
+# 種類：mv 官方影片　anime 動畫 OP／ED（含歌名與動畫名並列）　space 只用空格隔開　roma 只有拼音或英文　cover 翻唱　short 常見短歌名　zh 中文字幕、歌詞影片　voca 虛擬歌手　less 標題沒寫歌名
+2FjRzlo5zHI|anime|FREEZE ME UP|SiM
+iH_YJde1yps|anime|Welcome トゥ 混沌|(K)NoW_NAME|Welcome トゥ 混沌(カオス);Welcome To Chaos|NoW_NAME
+8Sy5RyI3BiM|anime|生命のアリア|和楽器バンド||Wagakki Band
+H3SUAiwfyp0|anime|BOW AND ARROW|米津玄師||Kenshi Yonezu
+HrRxvh4bkHE|less|クスシキ|Mrs. GREEN APPLE|KUSUSHIKI|
+hJt8cctjXr0|less|Broken Identity|Minami||栗林みな実;Minami Kuribayashi
+nPJhLiqv8Jc|less|Growing Up|Machico
+bQjgt4NN-S4|anime|世界を射抜いて|Sou
+canptz0g5_k|anime|know me...|八木海莉||Kairi Yagi
+5ggfKnnQ-0Q|anime|逆様|ポルカドットスティングレイ||POLKADOT STINGRAY
+KY3MyHAFc68|anime|D.D.D.D|(K)NoW_NAME||NoW_NAME
+eVEWqzmJQG4|anime|404|(K)NoW_NAME||NoW_NAME
+cqgyAlwR7BI|anime|標火|やなぎなぎ||Nagi Yanagi;yanaginagi
+v8bZVdTgXoY|anime|廻廻奇譚|Eve|Kaikai Kitan|
+Lfp4ymcjKtM|anime|明日世界が終わるとしても|ASCA
+LHrRqAY4Roo|anime|菫|坂本真綾|Sumire;菫 (Sumire)|Maaya Sakamoto
+XxA2C35488E|anime|Link|愛美||Aimi
+H7cykKMpp_I|anime|COLORS|FLOW
+zul8B399nzA|anime|マイナーピース|ZAQ|Minor Piece|
+YFbno_aPm0w|anime|あーーっす！|きただにひろし||Hiroshi Kitadani
+FPT2OY_H8IE|anime|Forget Me Not|ENHYPEN
+210R0ozmLwg|anime|Bling-Bang-Bang-Born|Creepy Nuts
+5NzfqW_Yt6Y|mv|Bling-Bang-Bang-Born|Creepy Nuts
+Ga-LCUanHuc|roma|スカー|キタニタツヤ|Scar|Tatsuya Kitani
+IITjr6Ysh60|space|D-tecnoLife|UVERworld
+73O7tATQ8og|anime|もってけ！セーラーふく|泉こなた|Motteke! Sailor Fuku|平野綾;加藤英美里;福原香織;遠藤綾;Aya Hirano;Lucky Star;らき☆すた
+GLUKOY6J4fs|space|もってけ！セーラーふく|泉こなた|Motteke! Sailor Fuku|平野綾;加藤英美里;福原香織;遠藤綾;Aya Hirano;Lucky Star;らき☆すた
+n0sWvKrEYT8|roma|もってけ！セーラーふく|泉こなた|Motteke! Sailor Fuku|平野綾;加藤英美里;福原香織;遠藤綾;Aya Hirano;Lucky Star;らき☆すた
+508BdARp4Xc|space|君の知らない物語|supercell|Kimi no Shiranai Monogatari|
+fAk4o9WmcBo|cover|GO! GO! MANIAC|放課後ティータイム||Ho-kago Tea Time;Houkago Tea Time;HTT;豊崎愛生
+JUFfOTWJLDU|anime|Cagayake!GIRLS|桜高軽音部||放課後ティータイム;Ho-kago Tea Time;豊崎愛生;K-ON
+x0jVtrCACXA|space|ハレ晴レユカイ|平野綾|Hare Hare Yukai|茅原実里;後藤邑子;涼宮ハルヒ;Aya Hirano
+fawWoS110Pg|zh|鳥の歌|千里愛風
+vJO4Fg_iEss|cover|小さな恋のうた|MONGOL800|Chiisana Koi no Uta|新垣結衣;粉ミルク;モンゴル800
+6QI5h9Wdsug|zh|炎|LiSA|Homura|
+iTW1bv2eO9Y|zh|炎|LiSA|Homura|
+4DxL6IKmXx4|short|炎|LiSA|Homura|
+GKNJS80jW64|cover|炎|LiSA|Homura|結花乃
+rQKw_285rME|zh|僕は...|あたらよ||Atarayo
+DN6ye4ojn2w|cover|打上花火|DAOKO|打ち上げ花火;Uchiage Hanabi;Fireworks|米津玄師;まふまふ
+qzJSQURwmr8|cover|打上花火|DAOKO|打ち上げ花火;Uchiage Hanabi;Fireworks|米津玄師
+JiH8EDrnR9g|cover|打上花火|DAOKO|打ち上げ花火;Uchiage Hanabi;Fireworks|米津玄師;moona
+ai9FyBpVlsk|cover|打上花火|DAOKO|打ち上げ花火;Uchiage Hanabi;Fireworks|米津玄師;春茶;Harutya
+0u2GNoRsHH0|cover|打上花火|DAOKO|打ち上げ花火;Uchiage Hanabi;Fireworks|米津玄師;KOBASOLO;コバソロ;春茶
+hDh8_dzcQvE|zh|打上花火|DAOKO|打ち上げ花火;Uchiage Hanabi;Fireworks|米津玄師
+taU9jGlgJ-Y|space|きみにとどけ|タニザワトモフミ|Kimi ni Todoke;君に届け|Tomofumi Tanizawa
+X3dky4MGa4g|zh|左右盲|ヨルシカ||Yorushika
+GeK5TmZTxXk|zh|晴る|ヨルシカ|Haru;Sunny|Yorushika
+nPKst36YgcQ|cover|アイドル|YOASOBI|Idol|AZKi
+ra2SQJNNH54|zh|アイドル|YOASOBI|Idol|
+OstCQPIDnA4|mv|アイドル|YOASOBI|Idol|
+j9ypaPVzrbE|mv|ninelie|Aimer||EGOIST;chelly
+juhWcMHPz_k|zh|RE:I AM|SawanoHiroyuki[nZk]||Aimer;澤野弘之
+mTdfEMAa72s|zh|夜に駆ける|YOASOBI|Yoru ni Kakeru;Racing into the Night|
+tH40Hzvc_Rs|roma|夜に駆ける|YOASOBI|Yoru ni Kakeru;Racing into the Night|
+nx1u-3G-xHs|roma|夜に駆ける|YOASOBI|Yoru ni Kakeru;Racing into the Night|
+BwASeebfkx4|zh|群青|YOASOBI|Gunjou;Gunjo;Blue|
+zV-9AzO6eyk|roma|ドライフラワー|優里|Dry Flower;Dried Flowers|Yuuri;Yuri
+u2PT5nXOY5E|zh|ドライフラワー|優里|Dry Flower;Dried Flowers|Yuuri;Yuri
+ApGRKOiNxT0|cover|ドライフラワー|優里|Dry Flower;Dried Flowers|Yuuri;Yuri
+bQuBZV16S30|cover|ドライフラワー|優里|Dry Flower;Dried Flowers|Yuuri;Yuri;HojiU
+yna9ab4uZ90|cover|ドライフラワー|優里|Dry Flower;Dried Flowers|Yuuri;Yuri
+kzZ6KXDM1RI|mv|ドライフラワー|優里|Dry Flower;Dried Flowers|Yuuri;Yuri
+YMwYfh4Ouhk|roma|紅蓮華|LiSA|Gurenge|
+oomE4oltFRo|roma|紅蓮華|LiSA|Gurenge|
+pHB2wQkSWRc|roma|紅蓮華|LiSA|Gurenge|
+dIOjs3YRT_U|zh|紅蓮華|LiSA|Gurenge|
+UTSTalGHY2o|roma|遥か彼方|ASIAN KUNG-FU GENERATION|Haruka Kanata|アジアン・カンフー・ジェネレーション
+nnI_lhxy-O8|roma|遥か彼方|ASIAN KUNG-FU GENERATION|Haruka Kanata|アジアン・カンフー・ジェネレーション
+ZjhGzsMGSdk|short|桜|木村結香
+onPP2wIB0DA|short|花|中孝介|Hana|Kousuke Atari;Atari Kousuke
+w0lq7WWHm60|short|桜|河口恭吾|桜(2024);Sakura|Kyogo Kawaguchi
+iYkg90hDInc|short|花|ORANGE RANGE|Hana|
+SCOPc46Y29I|short|花|ORANGE RANGE|Hana|
+SfPkl7lol7g|short|花|藤井風|Hana|Fujii Kaze
+-odXzcvtbCA|short|花|藤井風|Hana|Fujii Kaze
+TAMyLwW9HW8|cover|雪の華|中島美嘉|Yuki no Hana|Mika Nakashima;yurisa
+Or5uEcjVieE|cover|雪の華|中島美嘉|Yuki no Hana|Mika Nakashima
+7BGFLTPie6A|voca|千本桜|黒うさP|Senbonzakura|初音ミク;WhiteFlame;Kurousa-P;Hatsune Miku;黒うさ
+shs0rAiwsGQ|voca|千本桜|黒うさP|Senbonzakura|初音ミク;WhiteFlame;Kurousa-P;Hatsune Miku;黒うさ
+mXRGnZ1WIbI|space|千本桜|黒うさP|Senbonzakura|初音ミク;WhiteFlame;Kurousa-P;Hatsune Miku;黒うさ
+b4AKrOm5g1U|space|千本桜|黒うさP|Senbonzakura|初音ミク;WhiteFlame;Kurousa-P;Hatsune Miku;黒うさ
+KushW6zvazM|voca|ゴーストルール|DECO*27|Ghost Rule|初音ミク;Hatsune Miku
+PD8PHqWuSUI|voca|ロキ|みきとP|Roki|mikitoP;Leo/need;鏡音リン;初音ミク
+5vTiTCmv3Fo|cover|命に嫌われている。|カンザキイオリ|Inochi ni Kirawarete Iru|まふまふ;初音ミク;ときのそら
+ZY_gtLv4Ssk|cover|命に嫌われている。|カンザキイオリ|Inochi ni Kirawarete Iru|まふまふ;初音ミク
+RHWqUHQC1uc|cover|フォニイ|ツミキ|Phony|可不;KAFU;tsumiki
+eDFQiLhsEik|space|フォニイ|ツミキ|Phony|可不;KAFU;tsumiki
+oeNebxZpbRM|cover|天天天国地獄国|Aiobahn|Tententengoku Jigokukoku;Paradise Hell|ななひら;P丸様
+XE6C3GfyrQQ|cover|春はゆく|Aimer|Haru wa Yuku;marie|
+Byr091EJ6sY|cover|キャンディーゲリラ|理芽||RIM;花譜
+aYa7LIjyM7M|cover|深淵|ヰ世界情緒||花譜;Isekaijoucho
+77GH0qHEsyU|mv|幻界|V.W.P
+-kgOFJG881I|mv|宿命|Official髭男dism|Shukumei|Official HIGE DANdism
+g4_nRpHotMo|short|傘|King Gnu|Kasa|
+nwuTgELuQj8|mv|白日|King Gnu|Hakujitsu|
+1XpMbMz7O6M|mv|白日|King Gnu|Hakujitsu|
+PKw06EtAdbU|zh|一途|King Gnu|Ichizu|
+kD7RYD-o8-g|cover|Lemon|米津玄師||Kenshi Yonezu
+q9PRPqiovSc|roma|Lemon|米津玄師||Kenshi Yonezu
+1oMxrHXzOsY|anime|ピースサイン|米津玄師|Peace Sign|Kenshi Yonezu
+ptnYBctoexk|mv|馬と鹿|米津玄師|Uma to Shika|Kenshi Yonezu
+s582L3gujnw|mv|パプリカ|米津玄師|Paprika|Kenshi Yonezu;Foorin
+T0valuAksuo|mv|パプリカ|Foorin|Paprika|米津玄師
+HQ6TbgfMwhk|mv|感電|米津玄師|Kanden|Kenshi Yonezu
+kBr5TnI3FSs|roma|LOSER|米津玄師||Kenshi Yonezu
+qmyIZfXEDRA|short|街|米津玄師|Machi|Kenshi Yonezu
+wgxjs5KHdsg|roma|IRIS OUT|米津玄師||Kenshi Yonezu
+Qp3b-RXtz4w|mv|うっせぇわ|Ado|Usseewa|
+UBu58IjRRuE|cover|秒針を噛む|ずっと真夜中でいいのに。|Byoushinwo Kamu|ZUTOMAYO;Sou;Eve
+I88PrE-KUPk|mv|MILABO|ずっと真夜中でいいのに。||ZUTOMAYO
+Qw-FSw7d2zE|mv|Dear. Mr「F」|ずっと真夜中でいいのに。|Dear Mr F|ZUTOMAYO
+YgmFIVOR1-I|mv|ばかじゃないのに|ずっと真夜中でいいのに。|Stay Foolish|ZUTOMAYO
+ut889MZ9yNo|mv|クズリ念|ずっと真夜中でいいのに。||ZUTOMAYO
+VXJdG0elwSY|mv|浪漫と算盤|椎名林檎|The Sun&moon|宇多田ヒカル;Sheena Ringo;Hikaru Utada
+skTm1_kwR8w|mv|スピカ|スピッツ|Spica|Spitz
+UPdlfIhzPEo|mv|二時間だけのバカンス|宇多田ヒカル||椎名林檎;Hikaru Utada
+z2TNnnQbGJs|mv|ミュージック|サカナクション|Music|sakanaction
+P31CxorjHjI|mv|I-BULL|jo0ji
+egoue2V-TAk|anime|ダレモ|トゲナシトゲアリ||TOGENASHI TOGEARI
+8eFicWRSgT8|roma|極私的極彩色アンサー|トゲナシトゲアリ|Answer to Extreme;Gokushiteki Gokusaishiki Answer|TOGENASHI TOGEARI
+wYmNq-2bLsI|roma|黎明を穿つ|トゲナシトゲアリ|Piercing the dawn of time;Reimei wo Ugatsu|TOGENASHI TOGEARI
+R7u3ISKPujU|mv|ノンシナリオ・エチュード|雨宮天|ノンシナリオエチュード|Sora Amamiya
+4nKc7dh4edU|mv|Skyreach|雨宮天||Sora Amamiya
+gp74P4DPZZ8|mv|誓い|雨宮天|Chikai|Sora Amamiya
+75yK3h7GdTc|mv|アイマイモコ|水瀬いのり||Inori Minase
+rCJCHBj1gMc|mv|Regeneration|雨宮天||Sora Amamiya
+fEBPF3VGkSc|anime|フリイジア|雨宮天||Sora Amamiya
+dK2_FkT_qIs|mv|時の流れに身をまかせ|テレサ・テン|Toki no Nagare ni Mi wo Makase|Teresa Teng;鄧麗君
+XyXPISpQ-q8|mv|別れの予感|テレサ・テン|Wakare no Yokan|Teresa Teng;鄧麗君
+JxcVuzSSA8E|mv|SWEET MEMORIES|松田聖子||Seiko Matsuda
+7c8k6fi6tKk|space|ピンクのモーツァルト|松田聖子||Seiko Matsuda
+toBSulGwzNI|zh|すずめ|RADWIMPS|Suzume|十明;Toaka
+PDSkFeMVNFs|mv|前前前世|RADWIMPS|Zenzenzense|
+vLGQQbjZc5A|mv|前前前世|RADWIMPS|Zenzenzense|
+UCQlJoaJ87o|mv|前前前世|RADWIMPS|Zenzenzense|
+_0AgIu0cjNU|roma|なんでもないや|RADWIMPS|Nandemonaiya|
+UM9XNpgrqVk|mv|怪獣の花唄|Vaundy|Kaiju no Hanauta;Kaijuu no Hanauta|
+GKOub1WJnFE|mv|怪獣の花唄|Vaundy|Kaiju no Hanauta;Kaijuu no Hanauta|
+oFLfbGI82lQ|cover|怪獣の花唄|Vaundy|Kaiju no Hanauta;Kaijuu no Hanauta|
+onhBN0qkUcE|mv|花占い|Vaundy|Hanauranai|
+Gbz2C2gQREI|mv|不可幸力|Vaundy|Fukakouryoku|
+BHeA_k66P1o|cover|猫|DISH//|Neko|北村匠海
+cbqvxDTLMps|mv|ベテルギウス|優里|Betelgeuse|Yuuri;Yuri
+-n790YakYKc|mv|ベテルギウス|優里|Betelgeuse|Yuuri;Yuri
+hkBbUf4oGfA|short|虹|菅田将暉|Niji|Masaki Suda
+h8zmLSLb7Ts|short|虹|菅田将暉|Niji|Masaki Suda
+G9yOkP1cNRY|short|虹|L'Arc〜en〜Ciel|Niji|L'Arc-en-Ciel;L'Arc～en～Ciel;ラルク
+-htsLEAtaKs|mv|天体観測|BUMP OF CHICKEN|Tentai Kansoku|
+5ezC1XdTnsw|mv|天体観測|BUMP OF CHICKEN|Tentai Kansoku|
+0Q_mjA3w_s4|cover|天体観測|BUMP OF CHICKEN|Tentai Kansoku|
+2WY1wrwpd3k|mv|記念撮影|BUMP OF CHICKEN|Kinen Satsuei|
+xkBDHE1bpAU|mv|Sleep Walking Orchestra|BUMP OF CHICKEN
+UA5JjEePTwU|mv|ブライダルドリーム|HoneyWorks|Bridal Dream|兎田ぺこら;宝鐘マリン;hololive
+lUDPjyfmJrs|mv|III|宝鐘マリン||こぼ・かなえる;Houshou Marine;Kobo Kanaeru
+HwGFMez_Tnc|mv|それでも雨は降るんだね|ツユ||TUYU
+M7FH1dL51oU|mv|泥の分際で私だけの大切を奪おうだなんて|ツユ||TUYU
+K8GZ8SoNfmE|mv|傷つけど、愛してる。|ツユ||TUYU
+Bq0ZINOzVng|mv|かくれんぼっち|ツユ||TUYU
+NFzyrPK9rtM|roma|鬼ノ宴|友成空|Demons Banquet;Oni no Utage|TOMONARI SORA;Tomonarisora
+766qmHTc2ro|mv|アメヲマツ、|美波|Ame wo Matsu|Minami
+4houEo1_9mI|mv|Good Morning|美波||Minami
+ZttNKZ6NLhs|zh|晩餐歌|tuki.|Bansanka;晚餐歌|優里
+t3BmzPBlBSI|cover|晩餐歌|tuki.|Bansanka;晚餐歌|星街すいせい
+12aiGFqEge0|zh|晩餐歌|tuki.|Bansanka;晚餐歌|
+gV4wbPxN1PI|roma|晩餐歌|tuki.|Bansanka;晚餐歌|
+pZSh9skOLQ4|less|ウィーアー！|きただにひろし|We Are!|Hiroshi Kitadani
+-Rz_1Nn5020|roma|アスタリスク|ORANGE RANGE|Asterisk;*~アスタリスク~|
+dr9NrUmTVX8|mv|きらり|藤井風|Kirari|Fujii Kaze
+JRHNYfBgMys|cover|旅路|藤井風|Tabiji|Fujii Kaze
+akmLnqTSA74|cover|帰ろう|藤井風|Kaerou|Fujii Kaze
+sABVNz31WA0|roma|死ぬのがいいわ|藤井風|Shinunoga E-Wa|Fujii Kaze
+UTx2ljTWXAs|roma|死ぬのがいいわ|藤井風|Shinunoga E-Wa|Fujii Kaze
+R8DooIkGjE0|mv|君の夢を聞きながら、僕は笑えるアイデアを！|あいみょん||Aimyon
+9qRCARM_LfE|mv|愛を伝えたいだとか|あいみょん||Aimyon
+yOAwvRmVIyo|mv|裸の心|あいみょん|Hadaka no Kokoro|Aimyon
+EQva8xKAZ7s|mv|真夏の夜の匂いがする|あいみょん||Aimyon
+0xSiBpUdW4E|mv|マリーゴールド|あいみょん|Marigold|Aimyon
+jRZQPRoYfiM|mv|マリーゴールド|あいみょん|Marigold|Aimyon
+kxs9Su_mbpU|mv|カタオモイ|Aimer|Kataomoi|
+zSOJk7ggJts|roma|カタオモイ|Aimer|Kataomoi|
+Opp9nqiN5m0|mv|カタオモイ|Aimer|Kataomoi|
+Du_5wIB26-M|mv|蝶々結び|Aimer|Chouchou Musubi|
+TRzfok1iOVI|mv|残響散歌|Aimer|Zankyosanka;Zankyou Sanka|
+KTZ-y85Erus|mv|だから僕は音楽を辞めた|ヨルシカ|Dakara Boku wa Ongaku wo Yameta|Yorushika
+Lcou3LpxQvY|cover|だから僕は音楽を辞めた|ヨルシカ|Dakara Boku wa Ongaku wo Yameta|Yorushika
+F6TdaEmaw7U|mv|花に亡霊|ヨルシカ|Hana ni Bourei;Ghost In A Flower|Yorushika
+9lVPAWLWtWc|mv|花に亡霊|ヨルシカ|Hana ni Bourei;Ghost In A Flower|Yorushika
+Sw1Flgub9s8|mv|春泥棒|ヨルシカ|Haru Dorobou;Spring Thief|Yorushika
+FRSfnD3k_ts|voca|ドリーマーズビート|40mP||初音ミク
+QAbwPeAYf_o|voca|チームメイト|HoneyWorks|Teammate|初音ミク;MORE MORE JUMP
+9BoFxNJ76QQ|voca|月曜日の憂鬱|HoneyWorks|Getsuyoubi no Yuuutsu|初音ミク;天月;AMATSUKI
+8pFUiwSZyuU|voca|贈り歌|HoneyWorks||初音ミク
+wbRyBx6qYV8|voca|メリュー|n-buna|Meru|初音ミク;ナブナ
+2CwBFr-Eoxg|voca|深海少女|ゆうゆ|Deep Sea Girl;Shinkai Shoujo|初音ミク;Yuuyu
+KmvydnVTriE|voca|FREELY TOMORROW|Mitchie M||初音ミク;Hatsune Miku
+8tQiWHXSGN0|mv|ファタール|GEMN|Fatal|
+pRmjTZVvGKQ|mv|絆ノ奇跡|MAN WITH A MISSION|Kizuna no Kiseki|milet
+ysdtX8kRTuQ|mv|残酷な夜に輝け|LiSA||
+bmxAksVmdrw|anime|青のすみか|キタニタツヤ|Ao no Sumika;Where Our Blue Is|Tatsuya Kitani
+2noL4iAqwrc|zh|青のすみか|キタニタツヤ|Ao no Sumika;Where Our Blue Is|Tatsuya Kitani
+efF_c9D-R-A|cover|青のすみか|キタニタツヤ|Ao no Sumika;Where Our Blue Is|Tatsuya Kitani;音乃瀬奏
+CPaBB6qPck0|cover|私は最強|Ado|I'm invincible;Watashi wa Saikyou|Mrs. GREEN APPLE;ウタ
+cFqaN3vgxLc|mv|only my railgun|fripSide
+HPkLvJn3rAI|mv|only my railgun|fripSide|only my railgun -version2020-|
+zLErkiGp6e0|roma|only my railgun|fripSide
+NOt2qxWtBv0|anime|only my railgun|fripSide
+o6wtDPVkKqI|mv|残酷な天使のテーゼ|高橋洋子|Zankoku na Tenshi no Teze;A Cruel Angel's Thesis;The Cruel Angel's Thesis|Yoko Takahashi
+sLeuH0bywnI|mv|点描の唄|Mrs. GREEN APPLE|Tenbyou no Uta|井上苑子
+tjC1iGweug4|mv|ケセラセラ|Mrs. GREEN APPLE|Que Sera Sera|
+kjd8eSm_IXA|mv|青と夏|Mrs. GREEN APPLE|Ao to Natsu|
+1wxTksLZ1Mw|mv|粉雪|レミオロメン|Konayuki|Remioromen
+nfPTFTaBSjo|mv|粉雪|レミオロメン|Konayuki|Remioromen
+UNRJyBHziX4|mv|3月9日|レミオロメン|Sangatsu Kokonoka|Remioromen
+iOpcHPKvHAE|mv|3月9日|レミオロメン|Sangatsu Kokonoka|Remioromen
+dCPmL_MX9d4|cover|愛唄|GReeeeN|Ai Uta|GRe4N BOYZ
+qC_jpXCFHP4|roma|君の知らない物語|supercell|Kimi no Shiranai Monogatari|
+mDVLM8O2iyQ|roma|君の知らない物語|supercell|Kimi no Shiranai Monogatari|
+ivF_f1QP0zs|roma|キラメキ|wacci|Kirameki|
+XCxhewTxNOs|roma|オレンジ|7!!|Orange|Seven Oops;セブンウップス
+fMreDeiFKeM|zh|Resolution|戸松遥||Haruka Tomatsu;戶松遙
+Dqe4s6szClo|zh|廻廻奇譚|Eve|Kaikai Kitan|
+RQShu2UM4vw|zh|燈|崎山蒼志|Akari|Soushi Sakiyama
+vTB8_ANN4UY|cover|Catch the Moment|LiSA||湊あくあ
+3vXCceAMJpA|zh|ADAMAS|LiSA
+NyPSM4o8klc|zh|crossing field|LiSA
+9o_CaUDGU2s|zh|往け|LiSA|Yuke|
+gYi09WFv87I|zh|unlasting|LiSA
+iuQPXd-PjVM|zh|蒼穹のファンファーレ|FictionJunction||藍井エイル;ASCA;ReoNa;梶浦由記
+0VnvdO3WJnU|zh|oath sign|LiSA
+oniCRh8tWbA|less|シルシ|LiSA|Shirushi|
+yPTLB01wB3o|mv|春よ、来い|松任谷由実|Haru yo, Koi|Yumi Matsutoya;荒井由実
+-tFwwxfyrnM|mv|Have a nice day|西野カナ||Kana Nishino
+tOkyxchJArk|mv|告白|竹内まりや|Kokuhaku|Mariya Takeuchi
+tgcwdmMIdL0|cover|Bling-Bang-Bang-Born|Creepy Nuts||天音かなた
+yaUTsW4SHNU|mv|夢を見る筋肉|乃木坂46||Nogizaka46
+3A0MwmvTMSE|roma|グッバイ宣言|Chinozo|Goodbye Declaration;Goodbye Sengen|FloweR;v flower
+I9vVgmTCJOk|cover|となりのトトロ|井上あずみ|Tonari no Totoro;My Neighbor Totoro|Azumi Inoue
+3SgBz8L3cMQ|anime|いつも何度でも|木村弓|Itsumo Nando Demo;Always with Me|Yumi Kimura
+gtOks_p85_w|anime|いつも何度でも|木村弓|Itsumo Nando Demo;Always with Me|Yumi Kimura
+rMQs37M9Sf0|cover|カントリー・ロード|本名陽子|カントリーロード;Country Road;Take Me Home, Country Roads|Yoko Honna
+DK1wCTd2b9U|cover|少女レイ|みきとP|Shoujo Rei|初音ミク;mikitoP
+DFHjckLgVG8|space|少女レイ|みきとP|Shoujo Rei|初音ミク;mikitoP
+DC6JppqHkaM|mv|春を告げる|yama|Haru wo Tsugeru|
+9dXkXwfnv8U|mv|春を告げる|yama|Haru wo Tsugeru|
+ktp7Cohd56Y|mv|ひまわりの約束|秦基博|Himawari no Yakusoku|Motohiro Hata
+UBcfeo8uImA|mv|夜行性の生き物3匹|ゆらゆら帝国|夜行性の生き物３匹|Yura Yura Teikoku

@@ -2139,6 +2139,8 @@ $('#fSearch').onclick = async () => {
 async function manualFind() {
   if (autoWant) autoWant.userPicked = true;
   const want = { track: $('#fTrack').value.trim(), artist: $('#fArtist').value.trim(), duration: Math.round(videoDuration()) || 0 };
+  // 正在播的影片標題：同名的歌很多、又沒填歌手時，用標題裡的歌手來分
+  if (videoId && info.title) want.video = { title: info.title, author: autoWant && autoWant.id === videoId ? autoWant.author : '' };
   if (want.artist && want.artist === guessArtist) want.artistGuess = true;
   // 歌名欄貼的是整串長標題：也先請 AI 分出歌名和歌手
   if (want.track && LRCLIB.isLong(want.track)) {

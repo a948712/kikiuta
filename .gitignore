@@ -24,3 +24,9 @@ npm-debug.log*
 # 網頁版建置輸出（build.js / wrangler 產生）
 web/public/
 web/.wrangler/
+
+# 找歌詞測試的錄製原始檔（test/corpus/record.js 產生；測試只用 fixture.json.gz）
+test/corpus/cache.json
+test/corpus/meta.json
+test/corpus/titles.json
+test/corpus/jobs.json
