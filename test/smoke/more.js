@@ -150,6 +150,8 @@ const steps = {
     must(json('library').ppppppppppp.lrc.includes(LS[2]) && json('vocab')['夢'].vid === 'ppppppppppp', '加單字沒有自動存歌');
     await p.keyboard.press('Escape'); await p.click('#deleteBtn'); await p.click('.askBtns button'); await p.waitForTimeout(300);
     must(!json('library').ppppppppppp, '沒有刪掉');
+    const r2 = await (await p.$('#lyrics li:nth-child(3) .txt ruby')).boundingBox();
+    must(await p.isVisible('#songLevel') && r2.y === r.y, `難度算好之後歌詞往下移了：${r.y} → ${r2.y}`);
     await p.mouse.click(r.x + r.width / 2, r.y + r.height - 4); await p.click('#dpAdd'); await p.waitForTimeout(300);
     must(!json('library').ppppppppppp, '自己刪掉的又存回來');
     await c.close();
@@ -668,6 +670,7 @@ const steps = {
     await look(); await p.waitForFunction(() => /沒有成功/.test(document.querySelector('#dpAi').textContent), null, { timeout: 4000 });
     must(sent[0].prev === LS[1] && sent[0].next === LS[3], sent[0]);
     must(/用的模型：Claude Sonnet 5\.5、Gemini 3\.5 Flash Lite）/.test(await p.textContent('#dpAi')), await p.textContent('#dpAi'));
+    await p.keyboard.press('Escape');   // 字典沒關會蓋住下一次要點的字
     for (const id of ['rrrrrrrrrrr', 'qqqqqqqqqqq']) {
       sent.length = 0; await look(); await load(id); await p.waitForTimeout(1200);
       must(sent.length === 1 && sent[0].line === LS[2] && sent[0].prev === '' && sent[0].next === '', { 換到: id, 送出: sent, 提示: await p.textContent('#playerNotice') });

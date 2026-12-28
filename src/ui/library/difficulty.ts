@@ -45,7 +45,7 @@ async function analyzeLines(ls) {
 const lvName = (r) => (r.lv ? `N${r.lv}` : '—');
 const pct = (r) => (r.total ? Math.round(r.known / r.total * 100) : 0);
 function paintSongLevel(r) {
-  const el = $('#songLevel');
+  const el = $('#songLevel'); el.classList.remove('wait');
   if (!r || !r.total) { el.hidden = true; return; }
   el.hidden = false; el.innerHTML = '';
   const b = document.createElement('b'); b.className = 'lvbadge' + (r.lv ? ' jlbadge jl' + r.lv : '');
@@ -54,7 +54,8 @@ function paintSongLevel(r) {
   const t = document.createElement('span');
   t.textContent = `生字 ${r.unk} 個・學習中 ${r.learning} 個・已懂 ${pct(r)}%`; t.title = `共 ${r.total} 個詞`;
   el.append(b, ' ', t);
-  for (const [tab, text, title] of [['prep', '預習生字', '先學這首歌不會的字，再開始聽'], ['rec', '錄音跟唱', '錄自己唱的，跟原唱比較']] as const) {
+  // 字要短：這一列折成兩行，下面的歌詞就會往下跳
+  for (const [tab, text, title] of [['prep', '預習', '預習生字：先學這首歌不會的字，再開始聽'], ['rec', '錄音', '錄音跟唱：錄自己唱的，跟原唱比較']] as const) {
     if (tab === 'prep' && !r.unk) continue;
     const go = document.createElement('button'); go.className = 'link'; go.textContent = text; go.title = title;
     go.onclick = () => showTab(tab);
@@ -66,6 +67,13 @@ function paintSongLevel(r) {
     btn.onclick = markRestKnown;
     el.append(' ', btn);
   }
+}
+// 難度要等字典，晚一點才算好：先留好一行的位置，不然歌詞會突然往下移，點到別的字
+function holdSongLevel() {
+  paintSongLevel(null);
+  if (!song.id || !song.lines.length) return;
+  const el = $('#songLevel'), b = document.createElement('button'); b.className = 'link'; b.textContent = '難度';
+  el.replaceChildren(b); el.classList.add('wait'); el.hidden = false;
 }
 let levelTimer = 0, levelFor = '';
 function songLevelSoon() {
@@ -172,8 +180,8 @@ async function levelLibrary() {
 const levelAgain = () => { if (panelOpen('plist')) setTimeout(levelLibrary, 50); };
 
 export function initDifficulty() {
-  App.on('linesChange', () => { paintSongLevel(null); songLevelSoon(); });
-  App.on('videoChange', () => { paintSongLevel(null); songLevelSoon(); });
+  App.on('linesChange', () => { holdSongLevel(); songLevelSoon(); });
+  App.on('videoChange', () => { holdSongLevel(); songLevelSoon(); });
   App.on('tabChange', (n) => { if (n === 'view' && levelFor !== song.id) songLevelSoon(); });
   App.on('tabChange', (n) => { if (n === 'plist') { if (!JLPT) needJlpt(); setTimeout(levelLibrary, 50); } });
   App.on('tokenizerReady', levelAgain);

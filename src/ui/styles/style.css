@@ -831,7 +831,7 @@ body[data-subfx="mark"] #nowLine .roline { color: var(--label-2); }
 body.ro-no-sub #nowLine .roline, body.ro-no-list #lyrics .roline { display: none; }
 
 #songLevel { font-size: 12.5px; color: var(--label-2); margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
-#songLevel[hidden] { display: none; }
+#songLevel[hidden] { display: none; } #songLevel.wait { visibility: hidden; }
 #songLevel .lvbadge { font-size: 11.5px; }
 #songLevel .lvbadge:not(.jlbadge) { color: var(--label-2); font-weight: 600; }
 #songLevel button.link { font-size: 12.5px; padding: 0 4px; min-height: 0; }
