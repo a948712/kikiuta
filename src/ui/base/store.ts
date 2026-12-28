@@ -187,6 +187,8 @@ const parsedCache = new Map();
 // 有其中一項就是以前用過
 const USED: SavedKey[] = ['library', 'vocab', 'stats', 'trans', 'dLevel', 'layout', 'theme', 'hintShown', 'mHint', 'studySub'];
 export const store = {
+  /** 有資料寫入或刪除（同步用，看要不要送出去） */
+  onChange: null as ((k: string) => void) | null,
   get<K extends SavedKey>(k: K, d: Saved[K]): Saved[K] {
     try {
       const raw = store.raw(k);
@@ -239,7 +241,7 @@ export const store = {
   },
   write(k: string, raw: string | undefined): boolean {
     if (!dataOk) {
-      try { localStorage.setItem(k, raw); return true; } catch {
+      try { localStorage.setItem(k, raw); store.onChange?.(k); return true; } catch {
         showToast('儲存空間已滿，部分資料沒存到。請先「備份到檔案」，再刪除舊歌曲。');
         return false;
       }
@@ -251,18 +253,18 @@ export const store = {
     DATA.set(k, raw);
     if (dataBroken) return false;
     pendingDel.delete(k); pendingSet[k] = raw; edits.delete(k);
-    schedule(0);
+    schedule(0); store.onChange?.(k);
     return true;
   },
   remove(k: string): boolean {
-    if (!dataOk) { try { localStorage.removeItem(k); } catch {} return true; }
+    if (!dataOk) { try { localStorage.removeItem(k); store.onChange?.(k); } catch {} return true; }
     if (frozen) return true;
     if (laterKeys) laterNow(k);
     if (!DATA.has(k) && !(k in pendingSet)) return true;
     DATA.delete(k);
     if (dataBroken) return false;
     delete pendingSet[k]; pendingDel.add(k); edits.delete(k);
-    schedule(0);
+    schedule(0); store.onChange?.(k);
     return true;
   },
   keys(): string[] {

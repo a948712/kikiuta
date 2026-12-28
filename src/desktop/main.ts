@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { proxyLrclib, proxyJisho, proxyZh, webSearch, webPage } from './web.ts';
+import { syncProxy } from './sync.ts';
 import { createAiService } from './ai.ts';
 import { createYtService } from './yt-auth.ts';
 import { createDataStore } from './datastore.ts';
@@ -153,7 +154,7 @@ if (!firstInstance) {
         if (km) return serveFile(path.join(KUROMOJI, km[1]), res);
 
         const isApi = urlPath === '/jisho' || urlPath === '/zh' || urlPath === '/version' ||
-          urlPath === '/web/search' || urlPath === '/web/page' ||
+          urlPath === '/sync' || urlPath === '/web/search' || urlPath === '/web/page' ||
           /^\/lrclib\/(search|get)$/.test(urlPath) ||
           /^\/yt\/(search|account|login|loginmsg|logout|playlist|captions|music\/(info|find))$/.test(urlPath) ||
           urlPath.startsWith('/ai/') || urlPath.startsWith('/data/');
@@ -168,6 +169,7 @@ if (!firstInstance) {
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           return res.end(JSON.stringify({ version: app.getVersion() }));
         }
+        if (urlPath === '/sync') return syncProxy(req, res);
         if (urlPath === '/web/search') return webSearch(new URLSearchParams(req.url.split('?')[1] || ''), res);
         if (urlPath === '/web/page') return webPage(new URLSearchParams(req.url.split('?')[1] || ''), res);
         if (urlPath.startsWith('/ai/')) return aiSvc.aiRoute(urlPath, req, res);

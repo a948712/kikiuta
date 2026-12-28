@@ -56,6 +56,8 @@ import { initStatsRecord } from './stats/record.ts';
 import { initStatsTotals } from './stats/totals.ts';
 import { initTranslation } from './translate/control.ts';
 import { initTransSources } from './translate/sources.ts';
+import { initSync } from './sync/engine.ts';
+import { initSyncPanel } from './sync/panel.ts';
 import { initAnki } from './vocab/anki.ts';
 import { initDueBadge } from './vocab/badge.ts';
 import { initFamiliarity } from './vocab/familiarity.ts';
@@ -145,4 +147,8 @@ export function start(mobile?: () => void) {
   // 版面：劇院要在卡拉 OK 前面（換版面時要先把元件放回原位）
   initTheaterLayout();
   initKaraokeLayout();
+
+  // 同步：全部接好之後，才能把別台的修改放進來
+  initSyncPanel();
+  initSync();
 }

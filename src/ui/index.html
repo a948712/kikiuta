@@ -365,6 +365,28 @@
       </details>
       </section>
 
+      <section class="card" id="syncCard">
+      <h3>電腦和手機同步</h3>
+      <div id="syOff">
+        <div class="setrow">
+          <button id="syNew" class="primary">建立同步</button>
+          <input id="syCode" type="text" placeholder="貼上同步連結" aria-label="同步連結" autocomplete="off" spellcheck="false">
+          <button id="syJoin">連接</button>
+        </div>
+        <p class="muted hint" id="syHow"></p>
+      </div>
+      <div id="syOn" hidden>
+        <div class="setrow">
+          <button id="syNow">立即同步</button>
+          <button id="syCopy">複製同步連結</button>
+          <button id="syStop" class="danger">停止同步</button>
+          <span id="syState" class="muted" role="status"></span>
+        </div>
+        <p class="muted hint">同步連結等於鑰匙，拿到的人看得到你的資料，不要給別人。</p>
+      </div>
+      <details class="more"><summary>同步哪些東西？安全嗎？</summary><p class="muted">歌曲、單字本、學習紀錄、聽寫成績、歌單、翻譯和改過的讀音會同步。外觀、練習設定、AI 金鑰和費用每台分開。資料先在你的裝置加密才送出，雲端看不到內容。</p></details>
+      </section>
+
       <section class="card">
       <h3>匯出與備份</h3>
       <div class="setrow">

@@ -87,6 +87,8 @@ export interface Events {
   dataReady: void;
   /** 資料讀不到，改成唯讀 */
   dataBroken: void;
+  /** 同步帶來了別台的修改：改了哪些 key。自己把設定讀進變數的，要重新讀 */
+  dataSynced: string[];
   /** 要關程式了：還沒存的趕快存 */
   beforeClose: void;
 }

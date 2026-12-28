@@ -31,6 +31,7 @@ const validKey = (k) => typeof k === 'string' && k.length > 0 && k.length <= MAX
 const DAILY = /^\d{4}-\d{2}-\d{2}$/;        // 每天的自動備份（另一種是還原前另存的 日期-before-restore-時間）
 // 壞掉時要告訴使用者的資料；其他（快取、設定）自動處理就好
 const KEY_NAMES = new Map([['library', '歌曲清單'], ['vocab', '單字本'], ['stats', '學習紀錄'], ['playlists', '歌單'], ['wordStatus', '單字熟悉度']]);
+const SYNC_KEYS = ['syncState', 'syncBase'];
 const LATER = ['zh:', 'zhai:', 'zhsrc:', 'zhlrc:', 'dict:'];
 const LATER_HEX = LATER.map(p => Buffer.from(p).toString('hex'));
 const isLaterKey = (k) => LATER.some(p => k.startsWith(p));
@@ -345,6 +346,8 @@ function createDataStore({ getUserDataDir, now = () => new Date(), onChange = nu
         withRetrySync(() => fs.renameSync(tmp, to));
       }
       load();
+      // 同步進行到哪裡要用現在的，不能跟著回到那天：不然還原回來的內容會被當成「比較舊」，又被別台的蓋掉
+      for (const k of SYNC_KEYS) if (mem.has(k)) snap.set(k, mem.get(k)); else snap.delete(k);
       const del = [...mem.keys()].filter(k => !snap.has(k) && !rd.damaged.includes(path.basename(fileOf(k))));   // 備份裡壞掉的快取、設定：留著目前的
       const r = await apply({ set: Object.fromEntries(snap), del });
       broken = [];

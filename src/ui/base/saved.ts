@@ -71,6 +71,11 @@ export interface Saved {
   lastAnki: { at: number; n: number } | null; lastBackup: number;
   /** 手機版：在這之前不要再提醒備份 */
   bkLater: number;
+  // ---- 電腦和手機同步（ui/sync）：不放進備份檔 ----
+  /** seq＝拿到雲端第幾號，at＝上次成功的時間 */
+  syncState: { host: string; code: string; seq: number; at: number } | null;
+  /** base＝上次同步時每一筆的樣子；pend＝送出去、還不知道有沒有收到的 */
+  syncBase: { base: Record<string, string>; pend?: { tag: string; sent: Record<string, string | null> } };
 }
 /** AI 的一次回答，和回答的模型 */
 export interface AiAnswer { model?: string; [answer: string]: any }

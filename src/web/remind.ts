@@ -14,7 +14,7 @@ async function keep() {
 }
 function check() {
   if ($('#bkRemind')) return;
-  const due = backupDue({ library: store.peek('library', {}), vocab: store.peek('vocab', {}), last: store.get('lastBackup', 0), later: store.get('bkLater', 0) }, Date.now());
+  const due = backupDue({ library: store.peek('library', {}), vocab: store.peek('vocab', {}), last: Math.max(store.get('lastBackup', 0), store.get('syncState', null)?.at || 0), later: store.get('bkLater', 0) }, Date.now());
   if (due) show(due);
 }
 function show({ songs, words, days }: { songs: number; words: number; days: number | null }) {
