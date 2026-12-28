@@ -78,7 +78,7 @@ const mark = (name: string, v: string) => (v.length <= 48 || depth(keyOf(name)) 
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const NOT_COUNTS = new Set(['last', 'lines']);
-/** 次數、秒數：兩台各自多的加在一起；沒有上次的紀錄可以比（剛配對）就取大的，不要把同一份算兩次 */
+/** 次數、秒數：兩台各自多的加在一起。b 是 null（剛配對，可能兩台本來就是同一份）就取大的，不要算兩次 */
 function addUp(l: Obj, r: Obj, b: Obj | null): Obj {
   const out: Obj = num(r.last) > num(l.last) ? { ...l, ...r } : { ...r, ...l };
   for (const f of new Set([...Object.keys(l), ...Object.keys(r)])) {
@@ -92,12 +92,13 @@ function mergeList(l: string[], r: string[], b: string[]): string[] {
   const L = new Set(l), R = new Set(r), B = new Set(b);
   return [...l.filter((x) => R.has(x) || !B.has(x)), ...r.filter((x) => !L.has(x) && !B.has(x))];
 }
-/** 兩邊都改過同一筆。null＝刪掉了：一邊刪、一邊改，留改過的 */
-export function mergeOne(name: string, l: string | null, r: string | null, base: string | undefined): string | null {
+/** 兩邊都改過同一筆。null＝刪掉了：一邊刪、一邊改，留改過的。
+ *  first：這台第一次同步。之後才出現的新紀錄（例如今天的），兩台都是從 0 開始記的，要相加 */
+export function mergeOne(name: string, l: string | null, r: string | null, base: string | undefined, first: boolean): string | null {
   if (l === r) return l;
   if (l === null || r === null) return l ?? r;
   const p = name.split(SEP), key = p[0], L = JSON.parse(l), R = JSON.parse(r), B = base && base[0] !== '#' ? JSON.parse(base) : null;
-  if (key === 'stats' && isObj(L) && isObj(R)) return JSON.stringify(addUp(L, R, isObj(B) ? B : null));
+  if (key === 'stats' && isObj(L) && isObj(R)) return JSON.stringify(addUp(L, R, isObj(B) ? B : first ? null : {}));
   if (key === 'playlists' && Array.isArray(L) && Array.isArray(R)) return JSON.stringify(mergeList(L, R, Array.isArray(B) ? B : []));
   if (key === 'dictBest') return num(R) > num(L) ? r : l;
   if (key === 'vocab' || key === 'library') return mergeVal(key, { x: L }, { x: R }).x === R ? r : l;
@@ -113,12 +114,12 @@ export interface Plan {
   base: Base;
 }
 /** remote：這次從雲端拿到的（有變的才有）。沒動到的不會出現在 apply、push 裡 */
-export function plan(local: Records, base: Base, remote: Map<string, string | null>): Plan {
+export function plan(local: Records, base: Base, remote: Map<string, string | null>, first: boolean): Plan {
   const apply = new Map<string, string | null>(), push = new Map<string, string | null>(), next: Base = { ...base };
   for (const [name, r] of remote) {
     const l = local.get(name) ?? null, b = base[name];
     const lSame = l === null ? b === undefined : mark(name, l) === b, rSame = r === null ? b === undefined : mark(name, r) === b;
-    const v = lSame ? r : rSame ? l : mergeOne(name, l, r, b);
+    const v = lSame ? r : rSame ? l : mergeOne(name, l, r, b, first);
     if (v !== l) apply.set(name, v);
     if (v !== r) push.set(name, v);
     if (r === null) delete next[name]; else next[name] = mark(name, r);

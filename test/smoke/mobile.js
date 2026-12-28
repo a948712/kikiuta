@@ -169,7 +169,9 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       await c3.route(/^https:/, r => r.fulfill({ status: 404, body: '' }));
       q.on('pageerror', e => { bad++; console.log('✗', dev, '第二台 頁面錯誤', e.message); });
       const on = (pg, fn, x) => pg.evaluate(`(async()=>{const m=__test.app;return (${fn})(m,${JSON.stringify(x)})})()`);
-      const sync = async (pg) => { must(await on(pg, 'm=>m.syncNow()'), await pg.textContent('#syState')); };
+      // 結果和畫面上的字一起讀：分兩次讀的話，中間可能又自動同步了一次
+      const run = (pg) => on(pg, "async m=>({ok:await m.syncNow(),text:document.querySelector('#syState').textContent})");
+      const sync = async (pg) => { const r = await run(pg); must(r.ok, r.text); };
       const ask = async (pg, i) => { await pg.locator('.askBtns button').nth(i).click({ timeout: 5000 }); };
       // 第一台建立
       await app("m=>{m.store.set('vocab',{夜:{w:'夜',due:0,upd:5},夢:{w:'夢',due:0,upd:5}});m.store.set('wordStatus',{夜:'known'})}");
@@ -205,7 +207,7 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       must(await app("m=>m.store.get('zh:aaaaaaaaaaa',{})['夢'].length") === 300000 && !await on(q, "m=>(m.store.get('zh:aaaaaaaaaaa',{})['夢']||'').length>1000"), '翻譯被刪掉了');
       // 停止並刪除雲端：另一台會說明，資料都還在
       await p.evaluate(() => document.querySelector('#syncCard').scrollIntoView()); await tap('#syStop'); await p.locator('.askBtns button').nth(1).tap(); await p.waitForSelector('#syOff:not([hidden])', { timeout: 5000 });
-      must(!await on(q, 'm=>m.syncNow()') && /找不到/.test(await q.textContent('#syState')), await q.textContent('#syState')); must(await words(p) === '声,夜' && await words(q) === '声,夜', '資料不見了');
+      const gone = await run(q); must(!gone.ok && /找不到/.test(gone.text), gone.text); must(await words(p) === '声,夜' && await words(q) === '声,夜', '資料不見了');
       await c3.close();
     });
     await step('無障礙：每一頁的按鈕都有名字、字看得清楚（深淺色）', async () => {

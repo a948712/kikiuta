@@ -94,9 +94,11 @@ async function rounds(sl: Sealer, host: string, code: string) {
     let base = store.get('syncBase', { base: {} }).base;
     if (pend && landed) Merge.settle(base, pend.sent);
     const local = readLocal();
-    if (Merge.looksLost(local, base)) { save(0, { base: {} }); continue; }   // 這台的資料不見了：從雲端整份拿回來，不要跟著刪
+    if (Merge.looksLost(local, base)) {   // 這台的資料不見了：當成第一次同步，從雲端整份拿回來，不要跟著刪
+      store.set('syncState', { ...same()!, at: 0 }); save(0, { base: {} }); continue;
+    }
     for (const [name, v] of remote) if (!Merge.valid(name, v, Date.now())) remote.delete(name);
-    const p = Merge.plan(local, base, remote);
+    const p = Merge.plan(local, base, remote, !st.at);
     const left = applyLocal(p.apply), was = base;
     base = p.base;
     // 放不下的當成沒拿過：不然下次會以為是這台刪掉、改回舊的，把別台的也蓋掉
@@ -188,7 +190,8 @@ export function initSync() {
     if (syncOn() && !running) later(Math.max(QUIET, GAP - (Date.now() - lastRun)));
   };
   // 電腦版的翻譯、成績是畫面出來之後才讀的，等讀好再比
-  if (laterKeys) App.on('dataReady', auto); else setTimeout(auto, 1500);
+  const first = () => { if (!lastRun) auto(); };   // 已經同步過（剛按了連接）就不用
+  if (laterKeys) App.on('dataReady', first); else setTimeout(first, 1500);
   window.addEventListener('online', auto);
   document.addEventListener('visibilitychange', () => {
     if (!syncOn()) return;

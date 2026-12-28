@@ -48,6 +48,12 @@ test('雲端：沒建立過的碼說找不到；只給後面的；別台先送�
   await ask(env, { op: 'delete' });
   assert.equal((await ask(env, { op: 'pull', since: 0 })).status, 404);
 });
+test('雲端：兩台同時送，只有一台成功，另一台要先拿新的', async () => {
+  const env = fakeEnv(); await ask(env, { op: 'create' });
+  const r = await Promise.all(['tag-aaaaa', 'tag-bbbbb'].map((tag, i) => ask(env, { op: 'push', base: 0, tag, rows: [row(i)] })));
+  assert.deepEqual(r.map(x => x.status).sort(), [200, 409]);
+  assert.equal((await ask(env, { op: 'pull', since: 0 })).rows.length, 1);
+});
 test('雲端：很多筆分頁給，不會漏也不會重複；太大、沒開啟、太頻繁都有說明', async () => {
   const env = fakeEnv(); await ask(env, { op: 'create' });
   let seq = 0;
@@ -102,11 +108,11 @@ test('電腦轉送：內容和狀態碼原樣傳回；對方不是同步網址�
 // ---- 合併 ----
 const recs = (o) => { const m = new Map(); for (const [k, v] of Object.entries(o)) if (M.synced(k)) M.split(k, JSON.stringify(v), m); return m; };
 /** 三份：上次的、這台的、雲端的 → 合併後的樣子 */
-function three(b, l, r) {
+function three(b, l, r, first = !Object.keys(b).length) {
   const B = recs(b), L = recs(l), R = recs(r), base = {}, remote = new Map();
   M.settle(base, M.marks([...B]));
   for (const n of new Set([...B.keys(), ...R.keys()])) if (B.get(n) !== R.get(n)) remote.set(n, R.get(n) ?? null);
-  const p = M.plan(L, base, remote), out = { ...l };
+  const p = M.plan(L, base, remote, first), out = { ...l };
   for (const [k, v] of M.join((k) => (k in l ? JSON.stringify(l[k]) : null), p.apply)) { if (v === null) delete out[k]; else out[k] = JSON.parse(v); }
   // 送上去之後雲端要跟這台一樣
   const cloud = new Map(R); for (const [n, v] of p.push) { if (v === null) cloud.delete(n); else cloud.set(n, v); }
@@ -118,6 +124,8 @@ const day = (x) => ({ stats: { days: { '2026-12-28': x }, songs: {} } });
 test('合併：次數相加，剛配對時取大的不重複算', () => {
   assert.deepEqual(three(day({ listen: 100, words: 1 }), day({ listen: 130, words: 1 }), day({ listen: 150, words: 2 })).stats.days['2026-12-28'], { listen: 180, words: 2 });
   assert.deepEqual(three({}, day({ listen: 130 }), day({ listen: 150 })).stats.days['2026-12-28'], { listen: 150 });
+  // 已經在同步了，今天的紀錄兩台都是新的：相加
+  assert.deepEqual(three({}, day({ listen: 130, words: 1 }), day({ listen: 150 }), false).stats.days['2026-12-28'], { listen: 280, words: 1 });
   const s = (x) => ({ stats: { days: {}, songs: { a: x } } });
   assert.deepEqual(three(s({ listen: 10, plays: 1, last: 1, lines: 30 }), s({ listen: 15, plays: 2, last: 5, lines: 30, title: '舊' }), s({ listen: 12, plays: 2, last: 9, lines: 30, title: '新' })).stats.songs.a,
     { listen: 17, plays: 3, last: 9, lines: 30, title: '新' });

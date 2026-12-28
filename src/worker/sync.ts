@@ -48,8 +48,11 @@ export class SyncRoom {
     if (seq === undefined) return json({ error: '找不到這組同步碼' }, 404);
     if (b.op === 'delete') { await this.store.deleteAll(); this.ready = false; return json({ ok: true }); }
     await this.touch();
-    if (b.op === 'pull') return this.pull(Number(b.since) || 0, String(b.tag || ''), seq);
-    if (b.op === 'push') return this.push(b, seq);
+    // 上面等的時候可能有別台送進來：編號要重新讀，從這裡到寫完不能再有 await
+    const at = this.get('seq');
+    if (at === undefined) return json({ error: '找不到這組同步碼' }, 404);
+    if (b.op === 'pull') return this.pull(Number(b.since) || 0, String(b.tag || ''), at);
+    if (b.op === 'push') return this.push(b, at);
     return json({ error: '請求格式錯誤' }, 400);
   }
 
