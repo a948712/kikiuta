@@ -14,7 +14,7 @@ const SEP = '\x1f';
  *  其他能備份的（BK_KEYS）都會同步，新增的 key 不用改這裡 */
 const LOCAL = new Set(['theme', 'layout', 'look', 'big', 'subPos', 'subPosB', 'subXY', 'speed', 'sing', 'furi', 'romaji', 'roWhere', 'progOn',
   'jlpt', 'jlptOn', 'jlptSub', 'famOn', 'famSub', 'famAuto', 'trans', 'titleAi', 'dictZh', 'dictAi', 'aiAlignAuto', 'studySub', 'plAuto', 'plShuffle', 'loopOne', 'autoPause',
-  'dLevel', 'dInput', 'dMode', 'dAuto', 'lastAnki', 'lastBackup', 'songLevel', 'aiDict', 'aiGram', 'aiExplain', 'aiSpend']);
+  'dLevel', 'dInput', 'dMode', 'dAuto', 'vMode', 'vMax', 'vSpeak', 'recWith', 'remindOn', 'remindAt', 'lastAnki', 'lastBackup', 'songLevel', 'aiDict', 'aiGram', 'aiExplain', 'aiSpend']);
 /** zhlrc 是歌詞附的翻譯，可以再找，手機空間有限所以不帶 */
 export const synced = (k: string) => bkAllowed(k) && !LOCAL.has(k) && !k.startsWith('zhlrc:');
 /** 裡面再拆幾層 */

@@ -143,7 +143,8 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
     });
     await step('太久沒備份會提醒：過幾天再說、立即備份', async () => {
       const old = () => app("m=>{const l=m.store.get('library',{});for(const x of Object.values(l))x.upd=Date.now()-9*864e5;m.store.set('library',l);m.store.remove('lastBackup')}");
-      await wait(2500); must(!await p.$('#bkRemind'), '今天才存的就提醒了');
+      await app("m=>{const l=m.store.get('library',{});for(const x of Object.values(l))x.upd=Date.now();m.store.set('library',l);m.store.remove('vocab')}");
+      await p.reload(); await wait(4500); must(!await p.$('#bkRemind'), '今天才存的就提醒了');
       await old(); await p.reload(); await p.waitForSelector('#bkRemind', { timeout: 8000 });
       must(/還沒備份過。\d 首歌/.test(await p.textContent('#bkRemind p')), await p.textContent('#bkRemind p'));
       const box = await p.evaluate(() => { const b = (q) => document.querySelector(q).getBoundingClientRect(); return { bar: b('#bkRemind').bottom, video: b('#playerWrap').top, tabs: b('#tabs').bottom, h: innerHeight, w: document.documentElement.scrollWidth - innerWidth }; });
