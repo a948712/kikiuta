@@ -155,11 +155,16 @@
       <div id="home" hidden>
         <div id="homeGoal" class="goal"></div>
         <div id="homeDue" hidden><b id="homeDueN"></b><button id="homeReview" class="primary">開始複習</button></div>
+        <div id="homeRec" hidden>
+          <h3>推薦給你</h3>
+          <p class="muted hint">照你會的單字挑的，生字不會太多。</p>
+          <ol id="homeRecSongs" class="homesongs"></ol>
+        </div>
         <h3>選一首歌開始</h3>
         <p id="homeLead" class="muted"></p>
         <span id="homeLevels" class="seg" role="group" aria-label="程度"></span>
         <p class="muted hint">看歌詞裡簡單的字占多少來分，N5 最好懂。</p>
-        <ol id="homeSongs"></ol>
+        <ol id="homeSongs" class="homesongs"></ol>
       </div>
       <div id="emptyMsg" class="blank">
         <svg class="ic" aria-hidden="true"><use href="#i-lyrics"/></svg>
@@ -445,6 +450,7 @@
       </div>
       </section>
 
+      <p class="muted hint">漢字資料來自 <a href="https://www.edrdg.org/wiki/index.php/KANJIDIC_Project" target="_blank" rel="noopener">KANJIDIC</a>（EDRDG，<a href="https://www.edrdg.org/edrdg/licence.html" target="_blank" rel="noopener">CC BY-SA 4.0</a>）。</p>
       <p id="appVer" class="muted hint" hidden></p>
     </div>
 
@@ -460,7 +466,7 @@
 
     <div id="rec" class="panel" role="tabpanel">
       <button class="back tolyr" data-goto="view"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg><span class="lb">回歌詞</span></button>
-      <p class="muted">聽原唱，錄自己唱的，再放在一起比較。錄音只暫時放在這裡，換歌或關掉程式就會刪除。</p>
+      <p class="muted">聽原唱，錄自己唱的，再放在一起比較。錄音只暫時放在這裡，換歌或關掉程式就會刪除；按「哪裡沒唱清楚」才會傳給 AI 聽。</p>
       <div id="recBody" hidden>
         <div class="dhead">
           <span class="seg dnav" role="group" aria-label="換行">
@@ -475,8 +481,10 @@
           <button id="recBtn" class="primary" title="空白鍵"></button>
           <button id="recMine" title="P"><svg class="ic" aria-hidden="true"><use href="#i-ear"/></svg><span class="lb">聽自己的</span></button>
           <button id="recBoth" title="先放原唱，再放自己的">對照</button>
+          <button id="recCheck" title="用 Gemini 聽錄音，標出沒聽清楚的字（試用）"><svg class="ic" aria-hidden="true"><use href="#i-ai"/></svg><span class="lb">哪裡沒唱清楚</span></button>
         </div>
         <p id="recState" class="muted" aria-live="polite"></p>
+        <div id="recHeard" aria-live="polite" hidden></div>
       </div>
       <p id="recEmpty" class="muted">先選一首有歌詞的歌。</p>
     </div>
@@ -597,6 +605,11 @@
           <button id="vAnki" title="有搜尋字時，只匯出搜尋到的"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="lb">匯出到 Anki</span></button>
         </div>
         <p class="muted"><b>點歌詞的漢字</b>，或在字上按右鍵查字典，就能加入單字。讀音或意思不對，按 <svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg> 修改。</p>
+        <div id="vSongRow" hidden>
+          <label class="sw"><input type="checkbox" id="vSong"> 只看這首歌</label>
+          <span id="vSongText" class="muted"></span>
+          <i id="vSongBar" aria-hidden="true" hidden></i>
+        </div>
         <div id="vOpts" class="dopts">
           <label class="fld"><span>複習方式</span><select id="vMode">
             <option value="word">看字想意思</option>
@@ -691,6 +704,7 @@
   <div id="dpFix" hidden></div>
   <div id="dpAi" hidden></div>
   <div id="dpBody"></div>
+  <div id="dpKanji" hidden></div>
   <div id="dpFam" class="row famrow" role="group" aria-label="這個字我…">
     <span class="muted">這個字我：</span>
     <span class="seg">

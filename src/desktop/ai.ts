@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { PROVIDERS, isProvider, type Provider } from '../ai/models.ts';
 import { forgetGemini } from '../ai/gemini.ts';
-import { describeAi, keyOf, limitOf, runAi, type AiConfig, type AiJob } from '../ai/service.ts';
+import { bodyLimit, describeAi, keyOf, limitOf, runAi, type AiConfig, type AiJob } from '../ai/service.ts';
 import { claudeSdk } from './claude-sdk.ts';
 import { sendJson } from './web.ts';
 import { withRetrySync } from './retry.ts';
@@ -155,7 +155,7 @@ export function createAiService({ getUserDataDir, safeStorage }: { getUserDataDi
   async function aiRoute(p: string, req: IncomingMessage, res: ServerResponse) {
     if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
     let body;
-    try { body = await readBody(req); } catch { return sendJson(res, 400, { error: '請求格式錯誤' }); }
+    try { body = await readBody(req, bodyLimit(p)); } catch { return sendJson(res, 400, { error: '請求格式錯誤' }); }
     const limit = limitOf(p);
     if (!limit && p !== '/ai/config') { res.writeHead(404); return res.end(); }
     // 前端取消（換歌、關掉翻譯、按取消）時連線會被關掉：對 AI 的請求也停止，不再花錢；另外加一個整體時間上限

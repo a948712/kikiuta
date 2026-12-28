@@ -1,4 +1,5 @@
-// 錄音跟唱：聽原唱、錄自己唱的，再放在一起比較。錄音只放在記憶體，不存檔也不上傳
+// 錄音跟唱：聽原唱、錄自己唱的，再放在一起比較。錄音只放在記憶體，不存檔；
+// 只有自己按「哪裡沒唱清楚」時，才會把那一句傳給 Gemini 辨識（singcheck.ts）
 import { App } from '../base/bus.ts';
 import { $, panelOpen, setIcon, showToast } from '../base/dom.ts';
 import { blurSoon } from '../base/format.ts';
@@ -11,11 +12,14 @@ import { now, pause } from '../player/youtube.ts';
 import * as LRC from '../../core/lrc.ts';
 import { song } from '../song.ts';
 import { isPlaying, logDay } from '../stats/record.ts';
+import { checkTake, type Heard, maySend, paintHeard } from './singcheck.ts';
 import { hush } from '../vocab/speak.ts';
 
 const QUIET = 0.02;   // 音量最大都不到這個：當成沒有錄到聲音
 let line = -1;
-const takes = new Map<number, string>();   // 第幾行 → 錄音（blob 網址）
+interface Take { url: string; blob: Blob; heard?: Heard }
+const takes = new Map<number, Take>();   // 第幾行 → 錄音
+let checking: AbortController | null = null;
 interface Rec { mr: MediaRecorder; stream: MediaStream; ctx: AudioContext | null; timer: number; loud: number; at: number }
 let rec: Rec | null = null, asking = false;
 let mine: HTMLAudioElement | null = null, playSeq = 0;
@@ -33,6 +37,8 @@ function paint() {
   $('#recPrev').disabled = k <= 0; $('#recNext').disabled = k >= list.length - 1;
   paintText($('#recLine'), song.lines[line]!.text);
   const take = takes.has(line), on = !!rec;
+  $('#recCheck').disabled = on || !take || !!checking;
+  paintHeard($('#recHeard'), takes.get(line)?.heard);
   setIcon($('#recBtn'), on ? 'stop' : 'mic', on ? '停止' : take ? '重錄' : '開始錄音');
   $('#recBtn').classList.toggle('going', on);
   $('#recSong').hidden = !timed; $('#recBoth').hidden = !timed;
@@ -41,7 +47,7 @@ function paint() {
 }
 function goLine(i: number) {
   if (i === line) return;
-  stopRec(false); quiet(); line = i; state(''); paint();
+  stopRec(false); stopCheck(); quiet(); line = i; state(''); paint();
 }
 function step(d: number) {
   const list = singable(), k = list.indexOf(line) + d;
@@ -54,8 +60,8 @@ function open() {
   state(''); paint();
 }
 function clear() {
-  stopRec(false); quiet();
-  for (const u of takes.values()) URL.revokeObjectURL(u);
+  stopRec(false); stopCheck(); quiet();
+  for (const t of takes.values()) URL.revokeObjectURL(t.url);
   takes.clear(); line = -1;
   if (panelOpen('rec')) open();
 }
@@ -67,7 +73,7 @@ const WHY: Record<string, string> = {
 };
 async function startRec() {
   if (rec || asking || line < 0) return;
-  quiet();
+  stopCheck(); quiet();
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { state('這個瀏覽器不能錄音。'); return; }
   asking = true;
   const forLine = line;
@@ -103,8 +109,8 @@ function stopRec(save: boolean) {
 }
 function finish(r: Rec, i: number, blob: Blob) {
   if (r.ctx && r.loud < QUIET) { state('沒有錄到聲音，請檢查麥克風有沒有靜音。'); return; }
-  const old = takes.get(i); if (old) URL.revokeObjectURL(old);
-  takes.set(i, URL.createObjectURL(blob));
+  const old = takes.get(i); if (old) URL.revokeObjectURL(old.url);
+  takes.set(i, { url: URL.createObjectURL(blob), blob });
   logDay('sings');
   if (song.id) App.emit('practice', song.id);
   if (i === line) { state(span() ? '錄好了。按「對照」先聽原唱，再聽自己的。' : '錄好了。'); paint(); }
@@ -134,7 +140,7 @@ function playSong(then?: () => void) {
   quiet(); playRange(s.t, s.end, then);
 }
 async function playMine() {
-  const url = takes.get(line); if (!url) return;
+  const url = takes.get(line)?.url; if (!url) return;
   quiet();
   mine ??= new Audio();
   mine.src = url; mine.onended = () => state('');
@@ -145,16 +151,34 @@ function compare() {
   const seq = playSeq;
   state('正在放原唱，接著是你的錄音。');
 }
+// ---- 哪裡沒唱清楚 ----
+function stopCheck() { checking?.abort(); checking = null; }
+async function check() {
+  const take = takes.get(line), text = song.lines[line]?.text;
+  if (!take || !text || checking || rec) return;
+  quiet();
+  const me = checking = new AbortController(); paint();
+  try {
+    const why = await maySend();
+    if (checking !== me) return;
+    if (why) { state(why); return; }
+    state('AI 正在聽你的錄音…');
+    const heard = await checkTake(take.blob, text, me.signal);
+    if (checking !== me) return;
+    take.heard = heard; state('');
+  } catch (err) { if (checking === me) state((err as Error).message); } finally { if (checking === me) { checking = null; paint(); } }
+}
 const toggle = () => { if (rec) stopRec(true); else startRec(); };
 
 export function initRecord() {
   App.on('tabChange', (n) => { if (n === 'rec') open(); else if (rec || (mine && !mine.paused)) { stopRec(false); mine?.pause(); } });
+  App.on('tabChange', (n) => { if (n !== 'rec' && checking) { stopCheck(); state(''); } });
   App.on('linesChange', clear);
   App.on('videoChange', clear);
   App.on('textStyle', () => { if (panelOpen('rec') && line >= 0 && song.lines[line]) paintText($('#recLine'), song.lines[line]!.text); });
   $('#recWith').checked = store.peek('recWith', false);
   $('#recWith').onchange = (e) => { store.set('recWith', e.target.checked); if (e.target.checked) showToast('請戴耳機，不然會把原唱也錄進去。'); };
-  for (const [id, fn] of [['#recPrev', () => step(-1)], ['#recNext', () => step(1)], ['#recSong', () => { state(''); playSong(); }], ['#recBtn', toggle], ['#recMine', playMine], ['#recBoth', compare]] as const) $(id).onclick = (e) => { blurSoon(e); fn(); };
+  for (const [id, fn] of [['#recPrev', () => step(-1)], ['#recNext', () => step(1)], ['#recSong', () => { state(''); playSong(); }], ['#recBtn', toggle], ['#recMine', playMine], ['#recBoth', compare], ['#recCheck', check]] as const) $(id).onclick = (e) => { blurSoon(e); fn(); };
   document.addEventListener('keydown', (e) => {
     if (!panelOpen('rec') || line < 0 || keyTaken(e) || e.ctrlKey || e.altKey || e.metaKey) return;
     const fn = { ' ': toggle, ArrowLeft: () => step(-1), ArrowRight: () => step(1), r: playSong, p: playMine }[e.key.length > 1 ? e.key : e.key.toLowerCase()];

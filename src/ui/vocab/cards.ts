@@ -2,6 +2,7 @@
 import * as Furigana from '../../core/furigana.ts';
 import { pickToday } from '../../core/practice.ts';
 import * as SRS from '../../core/srs.ts';
+import type { SongCard } from '../base/saved.ts';
 import { store } from '../base/store.ts';
 
 const DAY = 864e5;
@@ -41,9 +42,11 @@ export function vocabKeyFor(voc, base, reading) {
   if (!old || !reading || !old.r || Furigana.toHira(old.r) === Furigana.toHira(reading)) return base;
   return `${base}【${Furigana.toHira(reading)}】`;
 }
-export function dueCards() {
+/** only：只要其中一些卡（例如只看這首歌的） */
+type Only = ((c: SongCard) => boolean) | undefined;
+export function dueCards(only?: Only) {
   const t = Date.now();
-  return Object.values(store.peek('vocab', {})).filter(c => c.due <= t).sort((a, b) => a.due - b.due);
+  return Object.values(store.peek('vocab', {})).filter(c => c.due <= t && (!only || only(c))).sort((a, b) => a.due - b.due);
 }
 // ---- 每日上限 ----
 let more = { day: 0, n: 0 };   // 今天的份做完了，自己又多要幾張（只管今天）
@@ -51,9 +54,14 @@ const extra = () => (more.day === SRS.dayStart(Date.now(), 0) ? more.n : 0);
 /** 每天最多複習幾張，0 是不限。以前就在用的人維持不限 */
 export const dayMax = () => store.peek('vMax', store.isNew() ? 30 : 0);
 /** 今天要複習的卡；rest：到期了、但超過每日上限的有幾張 */
-export function todayCards() {
+export function todayCards(only?: Only) {
   const max = dayMax();
-  return pickToday(dueCards(), Object.values(store.peek('vocab', {})), max ? max + extra() : 0, SRS.dayStart(Date.now(), 0));
+  return pickToday(dueCards(only), Object.values(store.peek('vocab', {})), max ? max + extra() : 0, SRS.dayStart(Date.now(), 0));
+}
+/** 還沒到期的，快到期的先 */
+export function earlyCards(only: Only, max: number) {
+  const t = Date.now();
+  return Object.values(store.peek('vocab', {})).filter(c => c.due > t && (!only || only(c))).sort((a, b) => a.due - b.due).slice(0, max);
 }
 export function askMore(n: number) { more = { day: SRS.dayStart(Date.now(), 0), n: extra() + n }; }
 // 依回答排下次複習：邏輯在 core/srs.ts（純函式，有單元測試）

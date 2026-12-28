@@ -72,6 +72,8 @@ export interface Saved {
   goal: string; remindOn: boolean; remindAt: string;
   /** 跟唱錄音時同時放原唱 */
   recWith: boolean;
+  /** 同意過把跟唱的錄音傳給 Gemini 辨識 */
+  singSend: boolean;
   // ---- 記得做過什麼 ----
   newUser: boolean; studySub: string; hintShown: boolean; mHint: boolean;
   lastAnki: { at: number; n: number } | null; lastBackup: number;

@@ -1,3 +1,4 @@
+import { baseOf, countable } from '../../core/words.ts';
 import { JLPT } from './jlpt-data.ts';
 import type { Familiarity } from '../base/saved.ts';
 import { App } from '../base/bus.ts';
@@ -14,18 +15,7 @@ let famOn = store.get('famOn', false);
 let famSub = store.get('famSub', false);
 let famAuto = store.oneOf('famAuto', ['5', 'off', '4', '3']);
 const KNOWN_IVL = 21;
-const SKIP_POS = new Set(['助詞', '助動詞', '記号', '接頭詞', 'フィラー', 'その他', '感動詞']);
-const SKIP_DETAIL = new Set(['非自立', '接尾', '数', '代名詞', '固有名詞']);
 const JP = /[ぁ-ゖァ-ヺ一-鿿々]/;
-const isKana = (s) => /^[ぁ-ゖァ-ヺー]+$/.test(s);
-export const baseOf = (t) => (t.basic_form && t.basic_form !== '*' ? t.basic_form : t.surface_form);
-// 要算進熟悉度／難度的詞（跟 JLPT 顏色一樣跳過助詞、助動詞、一個假名等）
-export function countable(t) {
-  if (SKIP_POS.has(t.pos) || SKIP_DETAIL.has(t.pos_detail_1)) return false;
-  const b = baseOf(t);
-  if (!JP.test(b)) return false;
-  return !(b.length < 2 && isKana(b));
-}
 export const jlptOf = (t) => (JLPT ? jlptOfToken(t) : 0);
 // 單字本、自己標的狀態有變才重算（比對存檔的原始字串）
 let memo = null;

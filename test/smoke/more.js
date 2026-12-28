@@ -35,6 +35,10 @@ const rec = (id, trackName, artistName, ls, duration = 200) => ({ id, trackName,
 const zhAll = (r) => r.fulfill({ json: [query(r).get('q').split('\n').map((x, i, a) => ['中：' + x + (i < a.length - 1 ? '\n' : ''), x])] });
 const LS = ['君の声が聞こえる', '走り出す明日へ', '夢を見ていた', 'あの日の空は青くて', '涙がこぼれた', '手を伸ばして', 'もう一度だけ', 'さよならは言わない'];
 const must = (ok, msg) => { if (!ok) throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg)); };
+/** 這個畫面的無障礙檢查，深淺色都看 */
+async function looks(p, where) {
+  for (const colorScheme of ['light', 'dark']) { await p.emulateMedia({ colorScheme, reducedMotion: 'reduce' }); await p.waitForTimeout(150); const bad = await a11y.scan(p, `${where} ${colorScheme}`); must(!bad.length, bad.join('；')); }
+}
 const LONG = LS.map((x, i) => `[00:${String(i * 4 + 1).padStart(2, '0')}.00]${x}`).join('\n');   // 整首都有時間的歌詞
 const AI_CFG = { provider: 'claude', models: { claude: ['m'], gemini: [], deepseek: [] }, prices: {}, auto: { claude: 'm' }, claude: { has: true, model: 'auto' }, gemini: {}, deepseek: {} };
 const query = (r) => new URL(r.request().url()).searchParams;
@@ -95,8 +99,8 @@ const steps = {
   async '錄音跟唱：錄音、聽自己的、和原唱對照、換行各自保留、換歌就刪掉'(b0, errs) {
     const b = await require('playwright').chromium.launch(MIC);
     const { p, json } = await open(b, errs, { library: JSON.stringify({ ppppppppppp: song(LONG), qqqqqqqqqqq: song(LONG) }) });
-    // 播放時間會走的假播放器；記下網頁放了哪些聲音
-    await p.evaluate(() => { const y = window.__yt; setInterval(() => { if (y.st === 1) y.t += 0.4; }, 50); const s = y.seekTo; y.seekTo = function (t) { s.call(this, t); this._set(1); };
+    // 播放時間會走的假播放器（4 倍速：再快的話，跳轉後 0.7 秒內就超過這一行，會被當成自己跳走）；記下網頁放了哪些聲音
+    await p.evaluate(() => { const y = window.__yt; setInterval(() => { if (y.st === 1) y.t += 0.2; }, 50); const s = y.seekTo; y.seekTo = function (t) { s.call(this, t); this._set(1); };
       window.__mine = 0; const play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { window.__mine++; return play.call(this); }; });
     await p.evaluate(() => { __test.app.openSaved('ppppppppppp'); __test.app.showTab('rec'); }); await p.waitForTimeout(300);
     must(/第 1 \/ 8 行/.test(await p.textContent('#recNo')) && await p.isDisabled('#recMine'), await p.textContent('#recNo'));
@@ -113,6 +117,63 @@ const steps = {
     await p.evaluate(() => { __test.app.openSaved('qqqqqqqqqqq'); __test.app.showTab('rec'); }); await p.keyboard.press('ArrowRight'); must(await p.isDisabled('#recMine'), '換歌後還留著上一首的錄音');
     await p.evaluate(() => __test.app.flushStats()); await p.waitForTimeout(200); must(Object.values(json('stats').days)[0].sings === 2, json('stats').days);
     await b.close();
+  },
+
+  async '唱清楚：第一次先問、標出沒聽到的詞、不打分數；重錄就清掉；沒有金鑰會說'(b0, errs) {
+    const b = await require('playwright').chromium.launch(MIC), sent = []; let kana = 'きみのがきこえる';
+    const cfg = { ...AI_CFG, provider: 'gemini', models: { ...AI_CFG.models, gemini: ['g'] }, gemini: { has: true, model: 'auto' } }; let now = AI_CFG;
+    const { p, json } = await open(b, errs, { library: JSON.stringify({ ppppppppppp: song(LONG) }) }, {
+      '**/ai/config*': (r) => r.fulfill({ json: now }),
+      '**/ai/hear': (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: kana === null ? { error: '用量到上限了' } : { kana, model: 'g', usage: { inTok: 1, outTok: 1, usd: 0, free: true } } }); },
+    });
+    await p.evaluate(() => { __test.app.openSaved('ppppppppppp'); __test.app.showTab('rec'); }); await p.waitForFunction(() => __test.app.tkReady, null, { timeout: 15000 });
+    must(await p.isDisabled('#recCheck'), '還沒錄音就能按');
+    const take = async () => { await p.click('#recBtn'); await p.waitForTimeout(900); await p.click('#recBtn'); await p.waitForFunction(() => /錄好了/.test(document.querySelector('#recState').textContent)); };
+    await take(); await p.click('#recCheck'); await p.waitForFunction(() => /填 Gemini 金鑰/.test(document.querySelector('#recState').textContent));
+    now = cfg; await p.reload(); await p.waitForTimeout(500);
+    await p.evaluate(() => { __test.app.openSaved('ppppppppppp'); __test.app.showTab('rec'); }); await p.waitForFunction(() => __test.app.tkReady, null, { timeout: 15000 }); await take();
+    await p.click('#recCheck'); await p.waitForSelector('.askBox'); must(/Gemini/.test(await p.textContent('.askMsg')), '沒有先說會傳給誰');
+    await p.keyboard.press('Escape'); await p.waitForTimeout(200); must(!sent.length && await p.isEnabled('#recCheck'), '按取消還是傳了');
+    await p.click('#recCheck'); await p.click('.askBtns .primary'); await p.waitForSelector('#recHeard mark');
+    must(await p.textContent('#recHeard mark') === '声' && /きみのがきこえる/.test(await p.textContent('#recHeard')) && !/分|%/.test(await p.textContent('#recHeard')), await p.textContent('#recHeard'));
+    must(Buffer.from(sent[0].audio, 'base64').toString('latin1', 0, 4) === 'RIFF' && sent[0].audio.length > 20000 && Object.keys(sent[0]).join() === 'audio', Object.keys(sent[0]));
+    must(json('singSend') === true, '沒有記住同意過'); await looks(p, '唱清楚');
+    kana = 'きみのこえがきこえる'; await take(); must(!await p.isVisible('#recHeard'), '重錄後還留著上次的結果');
+    await p.click('#recCheck'); await p.waitForSelector('#recHeard b'); must(/每個字都聽得出來/.test(await p.textContent('#recHeard')), await p.textContent('#recHeard'));
+    kana = ''; await p.click('#recCheck'); await p.waitForFunction(() => /聽不出是這一句/.test(document.querySelector('#recHeard').textContent));
+    kana = null; await p.click('#recCheck'); await p.waitForFunction(() => /用量到上限/.test(document.querySelector('#recState').textContent)); must(await p.isEnabled('#recCheck'), '失敗後不能再試');
+    await b.close();
+  },
+
+  async '只看這首歌：比例、只複習這首的字、還沒到期的提前複習不改時間'(b, errs) {
+    const later = Date.now() + 9 * 864e5, voc = { 夢: word('夢', 'ゆめ', '夢想'), 涙: word('涙', 'なみだ', '眼淚', { due: later, ivl: 30 }), 犬: word('犬', 'いぬ', '狗') };
+    const { c, p, json } = await open(b, errs, { vocab: JSON.stringify(voc), library: JSON.stringify({ ppppppppppp: song(LONG) }), famAuto: '"off"' });
+    await p.evaluate(() => __test.app.showTab('vocab')); must(!await p.isVisible('#vSongRow'), '沒選歌也出現');
+    await p.evaluate(() => { __test.app.openSaved('ppppppppppp'); __test.app.showTab('vocab'); }); await p.waitForFunction(() => /已會 \d+%（1 個）、學習中 1 個/.test(document.querySelector('#vSongText').textContent), null, { timeout: 15000 });
+    must(/共 3 個，2 個該複習/.test(await p.textContent('#vDue')), await p.textContent('#vDue'));
+    await p.check('#vSong'); must(/這首歌 2 個，1 個該複習/.test(await p.textContent('#vDue')) && !/犬/.test(await p.textContent('#vList')), await p.textContent('#vDue')); await looks(p, '只看這首歌');
+    await p.click('#vReview'); must(await p.textContent('#vWord') === '夢' && await p.textContent('#vLeft') === '還有 1 張', await p.textContent('#vWord'));
+    await p.keyboard.press(' '); await p.keyboard.press('3'); await p.waitForTimeout(300);
+    must(/提前複習 2 個/.test(await p.textContent('#vReview')), await p.textContent('#vReview'));
+    await p.click('#vReview'); await p.keyboard.press(' '); must(await p.textContent('#vI3') === '不變', await p.textContent('#vI3'));
+    await p.keyboard.press('3'); await p.keyboard.press(' '); await p.keyboard.press('3'); await p.waitForTimeout(300);
+    must(json('vocab')['涙'].due === later && json('vocab')['涙'].ivl === 30, json('vocab')['涙']);
+    await p.uncheck('#vSong'); must(/共 3 個，1 個該複習/.test(await p.textContent('#vDue')), await p.textContent('#vDue')); await c.close();
+  },
+
+  async '漢字拆解：意思、讀音、等級、單字本裡同一個字的詞'(b, errs) {
+    const { c, p } = await open(b, errs, { vocab: JSON.stringify({ 新聞: word('新聞', 'しんぶん', '報紙') }), library: JSON.stringify({ ppppppppppp: song(LONG) }) }, { '**/jisho?*': (r) => r.fulfill({ json: { data: [] } }), '**/zh?*': zhAll });
+    await p.evaluate(() => { __test.app.openSaved('ppppppppppp'); __test.app.showTab('vocab'); }); await p.click('#vList li .vm'); await p.waitForSelector('#dpKanji:not([hidden])');
+    await p.waitForFunction(() => /中：/.test(document.querySelector('#dpKanji').textContent)); const t = await p.textContent('#dpKanji');
+    must(/新/.test(t) && /聞/.test(t) && /ブン/.test(t) && /N5/.test(t), t); await looks(p, '漢字拆解'); await c.close();
+  },
+
+  async '推薦給你：照會的單字挑、存過的不推薦、歌單也有；第一次用的人不顯示'(b, errs) {
+    const n = await open(b, errs, {}); await n.p.waitForTimeout(500); must(!await n.p.isVisible('#homeRec'), '什麼都還沒有就推薦'); await n.c.close();
+    const { c, p } = await open(b, errs, { vocab: JSON.stringify({ 夢: word('夢', 'ゆめ', '夢想') }) });
+    await p.waitForSelector('#homeRec:not([hidden])', { timeout: 15000 }); must(await p.locator('#homeRecSongs li').count() === 5 && /生字 \d+ 個/.test(await p.textContent('#homeRecSongs')), await p.textContent('#homeRec')); await looks(p, '推薦給你');
+    await p.evaluate(() => __test.app.showTab('plist')); await p.selectOption('#plSel', '****'); must(await p.locator('#plList li').count() === 20 && /已懂 \d+%/.test(await p.textContent('#plList')) && await p.isDisabled('#plDel'), await p.textContent('#plList')); await looks(p, '推薦歌單');
+    await p.evaluate(() => __test.app.showTab('view')); await p.click('#homeRecSongs button'); await p.waitForTimeout(300); must(/^[\w-]{11}$/.test(await p.evaluate(() => __test.app.videoId)), '點推薦的歌沒有播放'); await c.close();
   },
 
   async '每日目標：進度、達成一次只說一次；時間到了提醒；還沒選歌時的範例歌和該複習的字'(b, errs) {

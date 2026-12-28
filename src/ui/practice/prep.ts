@@ -1,5 +1,6 @@
 // 聽歌前先學這首的生字：把不會的字依「唱幾次」排好，看意思、聽發音，一次加進單字本
 import { rankWords, type SongWord } from '../../core/practice.ts';
+import { baseOf, countable } from '../../core/words.ts';
 import { App, type Word } from '../base/bus.ts';
 import { $, el, panelOpen, pressable, setIcon, showToast } from '../base/dom.ts';
 import { store } from '../base/store.ts';
@@ -11,10 +12,11 @@ import { readingFor } from '../dictionary/sense.ts';
 import { tkReady, tokenizeMany } from '../lyrics/tokenizer.ts';
 import { showTab } from '../shell/tabs.ts';
 import { hasLyrics, song } from '../song.ts';
-import { baseOf, countable, famData, jlptOf, markWord, tokStatus } from '../vocab/familiarity.ts';
+import { famData, jlptOf, markWord, tokStatus } from '../vocab/familiarity.ts';
 import { ensureJlpt } from '../vocab/jlpt.ts';
 import { startReview } from '../vocab/review.ts';
 import { locateWord } from '../vocab/cards.ts';
+import { setSongOnly } from '../vocab/songwords.ts';
 import { sayButton } from '../vocab/speak.ts';
 
 const MAX = 20;
@@ -113,5 +115,5 @@ export function initPrep() {
   App.on('linesChange', again);
   App.on('tokenizerReady', again);
   $('#prepAll').onclick = () => add1(words.filter((w) => !w.state));
-  $('#prepReview').onclick = () => { showTab('vocab'); startReview(); };
+  $('#prepReview').onclick = () => { showTab('vocab'); setSongOnly(true); startReview(); };
 }

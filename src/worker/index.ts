@@ -5,7 +5,7 @@
 // AI 金鑰存在使用者自己手機的瀏覽器裡，每次請求時一起送來，用完就丟。
 import { claudeFetch } from '../ai/claude-fetch.ts';
 import { PROVIDERS, isProvider } from '../ai/models.ts';
-import { describeAi, runAi, type AiConfig } from '../ai/service.ts';
+import { bodyLimit, describeAi, runAi, type AiConfig } from '../ai/service.ts';
 import { googleTtsUrl, googleZhUrl } from '../shared/dictionary.ts';
 import { isApi } from './routes.ts';
 import { SECURITY } from './security.ts';
@@ -14,7 +14,6 @@ const UA = 'kikiuta/1.0 (personal web app)';
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[?::1\]?$|169\.254\.|\[?f[cd]|\[?fe80)/i;
 const MAX_RAW = 2 * 1024 * 1024;
-const MAX_BODY = 512 * 1024;
 // /raw 只抓一般網頁（搜尋結果、翻譯文章）；圖片、壓縮檔、JSON 之類的都不轉送
 const RAW_TYPES = /^\s*(text\/html|text\/plain|application\/xhtml\+xml)\s*(;|$)/i;
 function withSecurity(res: Response) {
@@ -46,9 +45,10 @@ export default {
       if (p === '/ytcc') return await ytcc(url.searchParams.get('url') || '');
       if (req.method !== 'POST') return new Response('', { status: 405 });
       // content-length 可以亂填（或根本沒有），以實際讀到的大小為準
-      if (+(req.headers.get('content-length') || 0) > MAX_BODY) return json({ error: '請求太大' }, 400);
+      const max = bodyLimit(p);
+      if (+(req.headers.get('content-length') || 0) > max) return json({ error: '請求太大' }, 400);
       const buf = await req.arrayBuffer();
-      if (buf.byteLength > MAX_BODY) return json({ error: '請求太大' }, 400);
+      if (buf.byteLength > max) return json({ error: '請求太大' }, 400);
       let body: any;
       try { body = JSON.parse(new TextDecoder().decode(buf)); } catch { return json({ error: '請求格式錯誤' }, 400); }
       if (p === '/ytm') return await ytm(body || {});

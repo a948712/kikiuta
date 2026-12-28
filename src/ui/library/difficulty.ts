@@ -2,6 +2,7 @@
 // 依 JLPT 等級：表裡有等級的詞，涵蓋 90% 要到哪一級（N5 最簡單）；另外算生字（不會）數和已懂比例
 import type { SongLevel } from '../base/saved.ts';
 import * as LRC from '../../core/lrc.ts';
+import { baseOf, countable } from '../../core/words.ts';
 import { JLPT } from '../vocab/jlpt-data.ts';
 import { App } from '../base/bus.ts';
 import { confirmAsk } from '../base/dialog.ts';
@@ -10,12 +11,12 @@ import { store } from '../base/store.ts';
 import { song } from '../song.ts';
 import { showTab } from '../shell/tabs.ts';
 import { tkReady, tokenizeAsync, tokenizeMany } from '../lyrics/tokenizer.ts';
-import { baseOf, countable, famData, jlptOf, needJlpt, refreshFam, statusOf, tokStatus } from '../vocab/familiarity.ts';
+import { famData, jlptOf, needJlpt, refreshFam, statusOf, tokStatus } from '../vocab/familiarity.ts';
 
 const LV_COVER = 0.9;
 function analyzeTokens(tokLines) { return levelOf(wordsIn(tokLines)); }
 // 一首歌裡要算的詞：原形 → 等級（跟熟悉度無關，歌詞沒變就不用重算）
-function wordsIn(tokLines) {
+export function wordsIn(tokLines): Map<string, number> {
   const seen = new Map();
   for (const toks of tokLines) {
     for (const t of toks || []) {

@@ -520,6 +520,12 @@ body.sing-hide #lyrics li:hover .zh { filter: none; }
 .dptag { font-size: 11px; font-weight: 600; background: var(--green-soft); color: var(--green-text); border-radius: 999px; padding: 1px 7px; margin-left: 6px; }
 .dpent ol { margin: 4px 0 0; padding-left: 22px; line-height: 1.55; }
 .dppos { font-size: 11px; color: var(--label-2); background: var(--fill-2); border-radius: 4px; padding: 1px 5px; margin-right: 6px; }
+/* 漢字拆解 */
+#dpKanji { border-top: 0.5px solid var(--separator); padding: 8px 0; } #dpKanji[hidden] { display: none; }
+#dpKanji ul { list-style: none; margin: 0; padding: 0; }
+#dpKanji li { display: flex; gap: 12px; padding: 4px 0; } #dpKanji li > b { font-family: var(--font-ja); font-size: 28px; line-height: 1.2; font-weight: 500; }
+#dpKanji li > div { min-width: 0; line-height: 1.6; } .kjread { font-family: var(--font-ja); font-size: 13px; overflow-wrap: anywhere; }
+.kjfam { font-size: 12.5px; color: var(--label-2); } .kjfam .link { font-family: var(--font-ja); }
 #dpNote { width: 100%; margin-top: 8px; }
 #dictPop .row { margin: 10px 0 0; }
 #lyrics li .txt, #nowLine { cursor: context-menu; }
@@ -610,6 +616,10 @@ body.sub-overlay #nowLine { cursor: move; }
 body.zh-no-sub #nowLine .zhline, body.zh-no-list #lyrics li .zh { display: none; }
 
 /* ---------- 單字本 ---------- */
+#vSongRow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 8px 0 0; } #vSongRow[hidden], #vSongBar[hidden] { display: none; }
+#vSongText { margin: 0; } #vocab.reviewing #vSongRow { display: none; }
+/* 綠色是已會，黃色是學習中 */
+#vSongBar { flex: 1 0 100%; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--green) var(--k, 0%), var(--yellow) var(--k, 0%) var(--l, 0%), var(--fill) var(--l, 0%)); }
 .vhead { align-items: center; }
 .vhead #vFilter { margin-left: auto; width: 120px; }
 .vh { display: flex; align-items: baseline; gap: 10px; }
@@ -949,11 +959,13 @@ button.say:hover { background: var(--fill-2); }
 #home h3 { margin: 4px 0; font-size: 16px; }
 #homeDue { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 16px; }
 #homeLevels { margin: 8px 0 2px; } #homeLevels > button { min-width: 48px; min-height: 32px; }
-#homeSongs, #prepList { list-style: none; margin: 8px 0; padding: 0; border-radius: var(--r-lg); overflow: hidden; flex-shrink: 0; background: var(--bg-cell); box-shadow: 0 0 0 0.5px var(--separator); }
-#homeSongs:empty, #prepList:empty { box-shadow: none; }
-#homeSongs li + li, #prepList li + li { border-top: 0.5px solid var(--separator); }
+.homesongs, #prepList { list-style: none; margin: 8px 0; padding: 0; border-radius: var(--r-lg); overflow: hidden; flex-shrink: 0; background: var(--bg-cell); box-shadow: 0 0 0 0.5px var(--separator); }
+.homesongs:empty, #prepList:empty { box-shadow: none; }
+.homesongs li + li, #prepList li + li { border-top: 0.5px solid var(--separator); }
 .homesong { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; width: 100%; min-height: 44px; padding: 8px 14px; background: none; box-shadow: none; border-radius: 0; text-align: left; white-space: normal; }
 .homesong:hover { background: var(--fill-2); } .homesong:focus-visible { outline-offset: -2px; }
+#homeRec { margin-bottom: 20px; } #homeRec[hidden] { display: none; }
+.homesong .recn { white-space: nowrap; }
 .homesong b { font-size: 15px; font-weight: 600; } .homesong .muted { margin: 0; font-size: 13px; }
 
 /* ---------- 預習生字 ---------- */
@@ -968,6 +980,10 @@ button.say:hover { background: var(--fill-2); }
 #recBody .row { justify-content: center; }
 #recBody .row > button { min-height: 40px; } #recBtn { min-width: 116px; } #recBtn.going { background: var(--red-fill); color: #fff; }
 #recState { text-align: center; min-height: 1.6em; }
+#recHeard { max-width: 520px; margin: 4px auto 0; padding: 12px 16px; border-radius: var(--r-lg); background: var(--bg-cell); box-shadow: 0 0 0 0.5px var(--separator); }
+#recHeard[hidden] { display: none; } #recHeard p { margin: 6px 0 0; }
+.sungline { font-family: var(--font-ja); font-size: 22px; line-height: 1.8; margin-top: 4px; }
+.sungline mark { background: var(--red-soft); color: var(--red-text); text-decoration: underline wavy; text-underline-offset: 5px; border-radius: 4px; }
 #recMeter { height: 6px; max-width: 320px; margin: 0 auto 14px; border-radius: 3px; background: var(--fill); overflow: hidden; }
 #recMeter i { display: block; height: 100%; background: var(--green); transform-origin: left; transform: scaleX(var(--v, 0)); }
 #recBody[hidden], #recSong[hidden], #recBoth[hidden], #recWithRow[hidden] { display: none; }

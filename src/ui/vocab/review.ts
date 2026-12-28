@@ -13,12 +13,13 @@ import { setInfo } from '../player/info.ts';
 import { playRange } from '../player/repeat.ts';
 import { loadVideo, pause } from '../player/youtube.ts';
 import { isPlaying, logDay } from '../stats/record.ts';
-import { askMore, cardKey, dayMax, dueLoad, ivlText, locateWord, putCard, schedule, todayCards } from './cards.ts';
+import { askMore, cardKey, dayMax, dueLoad, earlyCards, ivlText, locateWord, putCard, schedule, todayCards } from './cards.ts';
 import { MORE } from './list.ts';
+import { songOnly } from './songwords.ts';
 import { hush, sayButton, speak, speakOrTell } from './speak.ts';
 
-/** 複習中。queue：還沒考的卡（鍵）；cur：現在這張；back：翻開答案了；listen：這張是聽音選義；wrong：選錯了或不知道 */
-interface Review { queue: string[]; done: number; cur: string; back: boolean; listen: boolean; wrong: boolean; mute: boolean }
+/** 複習中。queue：還沒考的卡（鍵）；cur：現在這張；back：翻開答案了；listen：這張是聽音選義；wrong：選錯了或不知道；early：提前複習（還沒到期，記得的不改下次複習的時間） */
+interface Review { queue: string[]; done: number; cur: string; back: boolean; listen: boolean; wrong: boolean; mute: boolean; early: boolean }
 export let review: Review | null = null;
 export function endReview(msg = '') {
   review = null; $('#vCard').hidden = true; $('#vList').hidden = false; $('#vOpts').hidden = false;
@@ -27,12 +28,15 @@ export function endReview(msg = '') {
   App.emit('vocabChange');
   if (msg) $('#vDue').textContent = msg;
 }
-/** 開始複習今天的份；做完了就再多要幾張 */
+/** 開始複習今天的份；做完了就再多要幾張。只看這首歌、但都還沒到期：可以提前複習 */
 export function startReview() {
-  let today = todayCards();
-  if (!today.list.length && today.rest) { askMore(Math.min(MORE, today.rest)); today = todayCards(); }
+  const only = songOnly();
+  let today = todayCards(only);
+  if (!today.list.length && today.rest) { askMore(Math.min(MORE, today.rest)); today = todayCards(only); }
+  const early = !today.list.length && !!only;
+  if (early) today = { list: earlyCards(only, MORE), rest: 0 };
   if (!today.list.length) return;
-  review = { queue: today.list.map(cardKey), done: 0, cur: '', back: false, listen: false, wrong: false, mute: false };
+  review = { queue: today.list.map(cardKey), done: 0, cur: '', back: false, listen: false, wrong: false, mute: false, early };
   $('#vCard').hidden = false; $('#vList').hidden = true; $('#vOpts').hidden = true;
   $('#vocab').classList.add('reviewing');   // 手機畫面小：只留題目
   nextCard();
@@ -68,7 +72,7 @@ function nextCard() {
   if (c.m) { const n = document.createElement('div'); n.textContent = c.m; $('#vMean').appendChild(n); }
   if (c.title) { const n = document.createElement('div'); n.className = 'muted'; n.textContent = `出自：${c.title}`; $('#vMean').appendChild(n); }
   const load = dueLoad(c);
-  for (let g = 1; g <= 4; g++) $('#vI' + g).textContent = ivlText(schedule(c, g, load));
+  for (let g = 1; g <= 4; g++) $('#vI' + g).textContent = review.early && g > 1 ? '不變' : ivlText(schedule(c, g, load));
   $('#vBack').hidden = true; $('#vGrade').hidden = true; $('#vShow').hidden = false;
   $('#vAgain').hidden = !opts; $('#vPick').hidden = !opts;
   setIcon($('#vAgain'), 'sound', '再聽一次 (R)');
@@ -114,7 +118,8 @@ export function grade(g) {
   const c = curCard();
   review.queue.shift();
   if (c) {
-    putCard(c, { ...schedule(c, g), rev: Date.now() });
+    // 提前複習時還記得：太早了，不能當成間隔又拉長一次
+    if (!review.early || g === 1) putCard(c, { ...schedule(c, g), rev: Date.now() });
     if (g === 1) review.queue.push(cardKey(c));      // 忘記的這一輪最後再考一次
     logDay('reviews');
   }

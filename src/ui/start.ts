@@ -9,6 +9,7 @@ import { initDictation } from './dictation/dictation.ts';
 import { initAiExplain } from './dictation/explain.ts';
 import { initAiDict } from './dictionary/ai.ts';
 import { initGrammar } from './dictionary/grammar.ts';
+import { initKanji } from './dictionary/kanji.ts';
 import { initLookup } from './dictionary/lookup.ts';
 import { initDictClicks } from './dictionary/clicks.ts';
 import { initDictFix } from './dictionary/fix.ts';
@@ -65,6 +66,7 @@ import { initDueBadge } from './vocab/badge.ts';
 import { initFamiliarity } from './vocab/familiarity.ts';
 import { initJlpt } from './vocab/jlpt.ts';
 import { initVocabList } from './vocab/list.ts';
+import { initSongWords } from './vocab/songwords.ts';
 import { initReview } from './vocab/review.ts';
 import { initSpeak } from './vocab/speak.ts';
 
@@ -111,6 +113,7 @@ export function start(mobile?: () => void) {
   initDictFix();
   initDictClicks();
   initDueBadge();
+  initSongWords();
   initVocabList();
   initReview();
   initSpeak();
@@ -121,6 +124,7 @@ export function start(mobile?: () => void) {
   // 中文翻譯和 AI
   initTranslation();
   initLookup();
+  initKanji();
   initAiSettings();
   initAiCost();
   initAiConfig();
