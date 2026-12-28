@@ -585,6 +585,29 @@ const steps = {
     await c.close();
   },
 
+  async '文法解說：沒有 AI 金鑰看得到基本說明；AI 沒成功也看得到，說明原因、可以重試'(b, errs) {
+    const line = '君を待っているのに、もう会えないかもしれない', saved = { ppppppppppp: song(`[00:01.00]${line}\n[00:09.00]次の行`) };
+    const zh = { 'zh:ppppppppppp': JSON.stringify({ [line]: '明明在等你' }) };
+    const show = async (p) => {
+      await p.evaluate(() => (__test.app).openSaved('ppppppppppp')); await p.waitForSelector('#lyrics li ruby', { timeout: 15000 });
+      const bb = await (await p.$('#lyrics li ruby')).boundingBox();
+      await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height - 4, { button: 'right' }); await p.click('#dpGram');
+      await p.waitForSelector('#gpBody .gppts', { timeout: 6000 });
+      return { text: await p.textContent('#gpBody'), retry: await p.isVisible('#gpRetry'), box: await (await p.$('#gramPop')).boundingBox() };
+    };
+    const { c, p } = await open(b, errs, { library: JSON.stringify(saved), ...zh });
+    const r = await show(p);
+    for (const x of ['拆解', '〜ている', '〜のに', '〜かもしれない', '明明在等你', '会え', 'AI 金鑰']) must(r.text.includes(x), { 少了: x, 內容: r.text });
+    must(!r.retry && r.box.y >= 0, r);
+    if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/grammar.png` });
+    const bad = await a11y.scan(p, '文法'); must(!bad.length, bad);
+    await c.close();
+    const w = await open(b, errs, { library: JSON.stringify(saved) }, { '**/ai/config': x => x.fulfill({ json: AI_CFG }), '**/ai/grammar': x => x.fulfill({ json: { error: '額度用完了' } }) });
+    const q = await show(w.p);
+    must(q.text.includes('額度用完了') && q.text.includes('〜のに') && q.retry, q);
+    await w.c.close();
+  },
+
   async '右鍵、點漢字查字典：等斷詞的時候歌詞重畫了，例句和視窗位置還是點的那一行'(b, errs) {
     const { c, p } = await open(b, errs, { library: JSON.stringify({ ppppppppppp: song(LS.map((x, i) => `[00:${String(i * 4 + 1).padStart(2, '0')}.00]${x}`).join('\n')) }) });
     for (const how of ['right', 'ruby']) {
