@@ -2,7 +2,7 @@
 // more.js（三種版面、深淺色）和 mobile.js 都用這份
 const fs = require('fs');
 const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-const TABS = ['view', 'find', 'settings', 'edit', 'sync', 'aialign', 'dict', 'vocab', 'stats', 'plist'];
+const TABS = ['view', 'find', 'settings', 'edit', 'sync', 'aialign', 'prep', 'rec', 'dict', 'vocab', 'stats', 'plist'];
 async function scan(p, where) {
   if (!await p.evaluate(() => !!window.axe)) await p.evaluate(AXE);
   const bad = await p.evaluate(async () => {

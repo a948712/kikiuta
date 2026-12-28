@@ -6,7 +6,7 @@
 import { claudeFetch } from '../ai/claude-fetch.ts';
 import { PROVIDERS, isProvider } from '../ai/models.ts';
 import { describeAi, runAi, type AiConfig } from '../ai/service.ts';
-import { googleZhUrl } from '../shared/dictionary.ts';
+import { googleTtsUrl, googleZhUrl } from '../shared/dictionary.ts';
 import { isApi } from './routes.ts';
 import { SECURITY } from './security.ts';
 
@@ -41,6 +41,7 @@ export default {
       if (p.startsWith('/lrclib/')) return await pass(`https://lrclib.net/api/${p.slice(8)}${url.search}`, { 'User-Agent': UA });
       if (p === '/jisho') return await pass(`https://jisho.org/api/v1/search/words${url.search}`, { 'User-Agent': UA });
       if (p === '/zh') return await pass(googleZhUrl(url.searchParams.get('q'), url.searchParams.get('sl')), { 'User-Agent': 'Mozilla/5.0' });
+      if (p === '/tts') return await tts(url.searchParams.get('q'));
       if (p === '/raw') return await raw(url.searchParams.get('url') || '', url.searchParams.get('yt') === '1');
       if (p === '/ytcc') return await ytcc(url.searchParams.get('url') || '');
       if (req.method !== 'POST') return new Response('', { status: 405 });
@@ -89,6 +90,16 @@ function slowJson(run: (signal: AbortSignal) => Promise<object>, reqSignal?: Abo
 async function pass(target: string, headers: Record<string, string>) {
   const r = await fetch(target, { headers, signal: AbortSignal.timeout(15000) });
   return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+}
+
+// 唸單字的聲音（MP3）；不是聲音（被限流時會回網頁）就當成失敗
+async function tts(q: string | null) {
+  const r = await fetch(googleTtsUrl(q), { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) });
+  if (!r.ok || !/^audio\//.test(r.headers.get('content-type') || '')) {
+    if (r.body) r.body.cancel().catch(() => {});
+    return json({ error: 'HTTP ' + r.status }, 502);
+  }
+  return new Response(r.body, { headers: { 'Content-Type': 'audio/mpeg', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' } });
 }
 
 // /raw 可以連的網址：只限一般網域名稱的 http(s)，預設埠；不接受 IP、內部網域、帳號密碼

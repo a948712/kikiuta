@@ -1,9 +1,10 @@
 // 歌單與學習進度
-// 'playlists' = { lists: { 名稱: [影片ID] }, cur: 名稱、'*'（全部已儲存的歌曲）或 '**'（最近聽過，沒儲存的也有） }
+// 'playlists' = { lists: { 名稱: [影片ID] }, cur: 名稱、'*'（全部已儲存的歌曲）或 '**'（最近聽過，沒儲存的也有）、'***'（範例歌） }
 // 'progress'  = { 影片ID: 'new' | 'learning' | 'done' }（自己標的；沒標就依聽寫紀錄自動判斷）
 // 'plMeta'    = { 影片ID: { title, artist } }：從 YouTube Music／YouTube 播放清單匯入、還沒存歌詞的歌的名字
 import type { Progress } from '../base/saved.ts';
 import type { EndAnswer } from '../player/youtube.ts';
+import { SAMPLES } from '../../core/samples.ts';
 import { App } from '../base/bus.ts';
 import { askDialog } from '../base/dialog.ts';
 import { $, panelOpen, pressable, setIcon, showToast } from '../base/dom.ts';
@@ -23,15 +24,18 @@ import { dictTotals } from '../stats/totals.ts';
 const PROGRESS_NAME = { new: '新歌', learning: '練習中', done: '學過' };
 let plIds = [];   // 清單上現在的歌，照順序
 const plData = () => {
-  const { lists = {}, cur = '*' } = store.get('playlists', {});
-  return { lists, cur: cur === '*' || cur === RECENT || lists[cur] ? cur : '*' };
+  const { lists = {}, cur = nothingYet() ? SAMPLE : '*' } = store.get('playlists', {});
+  return { lists, cur: !isReal(cur) || lists[cur] ? cur : '*' };
 };
-const RECENT = '**', isReal = (cur: string) => cur !== '*' && cur !== RECENT;
+const RECENT = '**', SAMPLE = '***', isReal = (cur: string) => !['*', RECENT, SAMPLE].includes(cur);
+const sampleOf = new Map(SAMPLES.map((s) => [s.id, s]));
 /** 最近聽過的歌，新的在前面（聽不到 10 秒的不算） */
 function recentIds() {
   return Object.entries(stats.songs).filter(([, s]) => s.last && s.listen >= 10).sort((a, b) => b[1].last - a[1].last).slice(0, 30).map(([id]) => id);
 }
-const idsOf = (d, lib) => (d.cur === '*' ? libIds(lib) : d.cur === RECENT ? recentIds() : d.lists[d.cur]);
+/** 第一次用，什麼歌都還沒有：先打開範例歌 */
+const nothingYet = () => SAMPLES.length > 0 && !Object.keys(store.peek('library', {})).length && !recentIds().length;
+const idsOf = (d, lib) => (d.cur === '*' ? libIds(lib) : d.cur === RECENT ? recentIds() : d.cur === SAMPLE ? SAMPLES.map((s) => s.id) : d.lists[d.cur]);
 function progressOf(id) {
   const p = store.peek('progress', {})[id];
   if (p) return p;
@@ -47,7 +51,7 @@ function songScore(id, dt) {
 }
 const metaName = (m) => (m ? `${m.title}${m.artist ? ' / ' + m.artist : ''}` : '');
 // 播得了的歌：存過歌詞的，從播放清單匯入的，或最近聽過的（後兩種播到時會自動找歌詞）
-const plCanPlay = (id, lib, meta) => !!(lib[id] || meta[id] || stats.songs[id]);
+const plCanPlay = (id, lib, meta) => !!(lib[id] || meta[id] || stats.songs[id] || sampleOf.has(id));
 // 把播放清單（find/search.ts 的 showPlaylist）整個建成一個歌單；同名的歌單就把沒有的歌加到後面
 export function plImport(title, items) {
   items = (items || []).filter(v => v && /^[\w-]{11}$/.test(v.id));
@@ -82,6 +86,7 @@ export function renderPlist() {
   const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
   add('*', `（全部已儲存的歌曲 ${Object.keys(lib).length} 首）`);
   add(RECENT, '（最近聽過）');
+  if (SAMPLES.length) add(SAMPLE, '（範例歌 N5～N1）');
   for (const [name, ids] of Object.entries(d.lists)) add(name, `${name}（${ids.length} 首）`);
   sel.value = d.cur;
   const real = isReal(d.cur);
@@ -94,12 +99,12 @@ export function renderPlist() {
     const s = lib[id], pg = progressOf(id), sc = songScore(id, dt);
     cnt[pg]++;
     const r = dt[id]; if (r) { ok += r.ok; all += r.ok + r.retry + r.shown; }
-    const m = !s && (meta[id] || (stats.songs[id] && { title: stats.songs[id].title || id, artist: '' })), listen = (stats.songs[id] || {}).listen || 0;
-    const name = s ? libName(s, id) : m ? `${metaName(m)}（還沒存歌詞）` : `${id}（已從歌曲清單刪除）`;
+    const ex = sampleOf.get(id), m = !s && (ex || meta[id] || (stats.songs[id] && { title: stats.songs[id].title || id, artist: '' })), listen = (stats.songs[id] || {}).listen || 0;
+    const name = s ? libName(s, id) : ex ? metaName(ex) : m ? `${metaName(m)}（還沒存歌詞）` : `${id}（已從歌曲清單刪除）`;
     const text = [
       sc.n ? `聽寫 ${sc.n}${sc.total ? '/' + sc.total : ''} 行・一次對 ${sc.rate}%` : '還沒聽寫',
       listen ? `聽了 ${listen >= 3600 ? (listen / 3600).toFixed(1) + ' 小時' : Math.round(listen / 60) + ' 分'}` : '',
-      songLevelText(id),
+      songLevelText(id) || (ex ? `適合 N${ex.lv}` : ''),
     ].filter(Boolean).join('　');
     const p = sc.n && sc.total ? Math.min(100, sc.n / sc.total * 100) + '%' : '', kind = s ? 1 : m ? 2 : 0;
     return { key: id, sig: [real, pg, kind, name, text, p].join('\0'), make: () => plRow({ id, pg, kind, name, text, p, real }),

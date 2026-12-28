@@ -917,3 +917,59 @@ body.prog-on[data-subfx="mark"] :is(#nowLine, #lyrics li.current) .kana::after {
 
 /* 設定裡「字幕樣式」旁邊的示範 */
 .fxdemo { background: var(--stage); color: var(--subColor, var(--label)); font-family: var(--sub-font); font-weight: var(--sub-weight, 600); font-size: 22px; line-height: 1.9; padding: 4px 14px 4px; border-radius: var(--r-md); white-space: nowrap; }
+
+/* ---------- 唸單字的小喇叭 ---------- */
+button.say { min-height: 26px; padding: 0 7px; background: none; box-shadow: none; color: var(--tint-text); border-radius: 50%; align-self: center; }
+button.say:hover { background: var(--fill-2); }
+.vh .say { margin-right: -8px; } .vread { display: flex; align-items: center; justify-content: center; gap: 4px; }
+
+/* ---------- 單字複習：選項、聽音選意思 ---------- */
+#vOpts { align-items: end; margin: 10px 0; }
+#vOpts[hidden], #vWord[hidden], #vLine[hidden], #vAgain[hidden], #vPlay[hidden] { display: none; }
+#vOpts .sw { font-size: 13px; min-height: 30px; }
+#vAgain { margin: 14px auto; }
+#vPick { text-align: left; }
+#vPick .choice { font-family: var(--font-ui); font-size: 16px; }
+#vPick .choice:disabled { opacity: 1; }
+.choices .choice.good { box-shadow: inset 0 0 0 2px var(--green); color: var(--green-text); background: var(--green-soft); opacity: 1; }
+
+/* ---------- 每日目標 ---------- */
+.goal { background: var(--bg-cell); border-radius: var(--r-lg); padding: 12px 14px; margin: 0 0 14px; box-shadow: 0 0 0 0.5px var(--separator); font-size: 13px; }
+.goal[hidden], #homeDue[hidden] { display: none; }
+.goalhead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; } .goalhead b { font-size: 14px; } .goalhead .muted { margin: 0; }
+.goal.met .goalhead b { color: var(--green-text); }
+.goalrow { display: grid; grid-template-columns: 5em minmax(40px, 1fr) 7.5em; align-items: center; gap: 10px; min-height: 24px; }
+.goalrow i { height: 6px; border-radius: 3px; background: linear-gradient(var(--tint), var(--tint)) 0 / var(--p, 0%) 100% no-repeat var(--fill); }
+.goalrow.met i { background-image: linear-gradient(var(--green), var(--green)); }
+.goalnum { text-align: right; font-variant-numeric: tabular-nums; color: var(--label-2); }
+
+/* ---------- 還沒選歌的畫面：範例歌 ---------- */
+#home { padding: 4px 2px 16px; }
+#home:not([hidden]) ~ #emptyMsg { display: none !important; }
+#home h3 { margin: 4px 0; font-size: 16px; }
+#homeDue { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 16px; }
+#homeLevels { margin: 8px 0 2px; } #homeLevels > button { min-width: 48px; min-height: 32px; }
+#homeSongs, #prepList { list-style: none; margin: 8px 0; padding: 0; border-radius: var(--r-lg); overflow: hidden; flex-shrink: 0; background: var(--bg-cell); box-shadow: 0 0 0 0.5px var(--separator); }
+#homeSongs:empty, #prepList:empty { box-shadow: none; }
+#homeSongs li + li, #prepList li + li { border-top: 0.5px solid var(--separator); }
+.homesong { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; width: 100%; min-height: 44px; padding: 8px 14px; background: none; box-shadow: none; border-radius: 0; text-align: left; white-space: normal; }
+.homesong:hover { background: var(--fill-2); } .homesong:focus-visible { outline-offset: -2px; }
+.homesong b { font-size: 15px; font-weight: 600; } .homesong .muted { margin: 0; font-size: 13px; }
+
+/* ---------- 預習生字 ---------- */
+#prepList li { padding: 10px 14px; overflow-wrap: anywhere; }
+#prepList li.done .vh b { color: var(--label-2); }
+#prepList .vh b { cursor: pointer; } #prepList .row { margin: 8px 0 0; }
+#prepList .vl mark { background: none; color: var(--tint-text); font-weight: 600; }
+#prepAll[hidden], #prepReview[hidden] { display: none; }
+
+/* ---------- 錄音跟唱 ---------- */
+#recLine { font-family: var(--font-ja); font-size: 28px; line-height: 1.9; text-align: center; margin: 18px 0 10px; min-height: 2em; overflow-wrap: anywhere; }
+#recBody .row { justify-content: center; }
+#recBody .row > button { min-height: 40px; } #recBtn { min-width: 116px; } #recBtn.going { background: var(--red-fill); color: #fff; }
+#recState { text-align: center; min-height: 1.6em; }
+#recMeter { height: 6px; max-width: 320px; margin: 0 auto 14px; border-radius: 3px; background: var(--fill); overflow: hidden; }
+#recMeter i { display: block; height: 100%; background: var(--green); transform-origin: left; transform: scaleX(var(--v, 0)); }
+#recBody[hidden], #recSong[hidden], #recBoth[hidden], #recWithRow[hidden] { display: none; }
+@media (max-width: 560px) { #vOpts { grid-template-columns: repeat(2, minmax(0, 1fr)); } #vOpts .sw { grid-column: 1 / -1; } #vPick { grid-template-columns: 1fr; } }
+input[type="time"] { font: inherit; color: var(--label); background: var(--bg-cell); border: 0; border-radius: var(--r-sm); box-shadow: var(--btn-shadow), inset 0 0 0 0.5px var(--separator); padding: 4px 8px; min-height: 30px; }

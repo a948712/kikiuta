@@ -14,7 +14,7 @@ const BK_KEYS = new Set([
   'speed', 'sing', 'furi', 'look', 'big', 'subPos', 'subXY', 'trans', 'dictZh', 'dictAi', 'jlptOn', 'jlptSub', 'jlpt',
   'studySub', 'plAuto', 'plShuffle', 'theme', 'layout', 'subPosB', 'plMeta', 'titleAi',
   'dLevel', 'dInput', 'dMode', 'dAuto', 'dictBest', 'wordStatus', 'songLevel', 'famOn', 'famSub', 'famAuto', 'romaji', 'roWhere', 'autoPause', 'loopOne', 'progOn',
-  'aiAlignAuto',
+  'aiAlignAuto', 'goal', 'remindOn', 'remindAt', 'vMode', 'vMax', 'vSpeak', 'recWith',
 ]);
 const BK_PREFIX = ['zh:', 'zhsrc:', 'zhlrc:', 'zhai:', 'furiFix:', 'dict:'];
 const bkAllowed = (k: unknown): k is string => typeof k === 'string' && (BK_KEYS.has(k) || BK_PREFIX.some(p => k.startsWith(p) && k.length > p.length && k.length < 80));

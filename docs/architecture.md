@@ -42,7 +42,7 @@ flowchart TD
 
 ## 畫面怎麼組起來（`src/ui`）
 
-依功能分資料夾：`player` 播放器、`lyrics` 歌詞、`find` 找歌和找歌詞、`translate` 中文翻譯、`dictionary` 查字典、`vocab` 單字本、`dictation` 聽寫、`library` 歌曲清單和歌單、`stats` 紀錄、`layouts` 三種版面、`settings`、`shell`（分頁、全螢幕、快捷鍵），共用的小工具在 `base`。
+依功能分資料夾：`player` 播放器、`lyrics` 歌詞、`find` 找歌和找歌詞、`translate` 中文翻譯、`dictionary` 查字典、`vocab` 單字本、`dictation` 聽寫、`library` 歌曲清單和歌單、`practice` 預習生字、錄音跟唱、每日目標、`stats` 紀錄、`layouts` 三種版面、`settings`、`shell`（分頁、全螢幕、快捷鍵），共用的小工具在 `base`。
 
 **每個檔案只有宣告，動作都在 `init…()` 裡。** 找元件、掛事件、讀設定都等到 `start.ts` 呼叫才做，所以檔案之間互相 import 不用管先後，順序只寫在 `start.ts` 一個地方。
 

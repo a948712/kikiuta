@@ -1,5 +1,6 @@
 // 單字本的卡片：找卡、排下次複習（間隔重複）
 import * as Furigana from '../../core/furigana.ts';
+import { pickToday } from '../../core/practice.ts';
 import * as SRS from '../../core/srs.ts';
 import { store } from '../base/store.ts';
 
@@ -44,6 +45,17 @@ export function dueCards() {
   const t = Date.now();
   return Object.values(store.peek('vocab', {})).filter(c => c.due <= t).sort((a, b) => a.due - b.due);
 }
+// ---- 每日上限 ----
+let more = { day: 0, n: 0 };   // 今天的份做完了，自己又多要幾張（只管今天）
+const extra = () => (more.day === SRS.dayStart(Date.now(), 0) ? more.n : 0);
+/** 每天最多複習幾張，0 是不限。以前就在用的人維持不限 */
+export const dayMax = () => store.peek('vMax', store.isNew() ? 30 : 0);
+/** 今天要複習的卡；rest：到期了、但超過每日上限的有幾張 */
+export function todayCards() {
+  const max = dayMax();
+  return pickToday(dueCards(), Object.values(store.peek('vocab', {})), max ? max + extra() : 0, SRS.dayStart(Date.now(), 0));
+}
+export function askMore(n: number) { more = { day: SRS.dayStart(Date.now(), 0), n: extra() + n }; }
 // 依回答排下次複習：邏輯在 core/srs.ts（純函式，有單元測試）
 export function schedule(c, g, load = dueLoad(c)) { return SRS.schedule(c, g, Date.now(), load); }
 // 幾天後的那天已經排了幾張別的卡：同一天加的單字才會分散到不同天複習，不會每次都擠在同一天

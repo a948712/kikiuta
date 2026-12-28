@@ -9,14 +9,14 @@ export interface SavedSong {
   info?: { track?: string; artist?: string; album?: string; lyricDur?: number };
 }
 /** 單字卡，加上從哪首歌、哪一句加入的 */
-export interface SongCard extends Card { pos?: string; line?: string; vid?: string; t?: number | null; end?: number | null; title?: string }
+export interface SongCard extends Card { pos?: string; line?: string; vid?: string; t?: number | null; end?: number | null; title?: string; /** 上次複習的時間（算每日上限） */ rev?: number }
 export type Familiarity = 'known' | 'learning' | 'unknown';
 export type Progress = 'new' | 'learning' | 'done';
 /** 聽寫一行的結果：一次就對、重試後對、看了答案 */
 export type DictResult = 'ok' | 'retry' | 'shown';
 /** 一首歌的難度；sig 是算的時候的歌詞和熟悉度，變了才重算 */
 export interface SongLevel { lv: number; total: number; unk: number; learning: number; known: number; at?: number; sig?: string }
-export interface DayStats { listen?: number; dictLines?: number; dictOk?: number; tries?: number; reviews?: number; lookups?: number; words?: number }
+export interface DayStats { listen?: number; dictLines?: number; dictOk?: number; tries?: number; reviews?: number; lookups?: number; words?: number; /** 錄了幾句 */ sings?: number; /** 達成每日目標（1） */ goal?: number }
 export interface SongStats { title?: string; listen?: number; plays?: number; lines?: number; tries?: number; last?: number }
 /** 中文翻譯是哪裡來的；sig＝那時候的歌詞，user＝使用者自己選的 */
 export interface TransSource {
@@ -66,6 +66,12 @@ export interface Saved {
   trans: boolean; titleAi: boolean; dictZh: boolean; dictAi: boolean; aiAlignAuto: boolean;
   dMode: string; dLevel: string; dInput: string; dAuto: boolean;
   speed: number; loopOne: boolean; autoPause: boolean; plAuto: boolean; plShuffle: boolean;
+  /** 單字複習：'word' 看字、'listen' 聽音選義、'mix' 混合；每天最多幾張（0＝不限）；翻開答案時唸出單字 */
+  vMode: string; vMax: number; vSpeak: boolean;
+  /** 每日目標：'off'／'easy'／'normal'／'hard'；每天提醒的時間 'hh:mm' */
+  goal: string; remindOn: boolean; remindAt: string;
+  /** 跟唱錄音時同時放原唱 */
+  recWith: boolean;
   // ---- 記得做過什麼 ----
   newUser: boolean; studySub: string; hintShown: boolean; mHint: boolean;
   lastAnki: { at: number; n: number } | null; lastBackup: number;

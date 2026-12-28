@@ -41,6 +41,7 @@
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
   <symbol id="i-trans" viewBox="0 0 24 24"><path d="M3.5 6h10M8.5 3.5V6M11.5 6c-.7 3.5-3.5 6.5-7.5 8M5.5 9c1 2.200 3 4 5.5 5M12.5 20.5l4-10 4 10M14 17h5"/></symbol>
   <symbol id="i-music" viewBox="0 0 24 24"><circle cx="7" cy="17.5" r="2.5"/><circle cx="17" cy="15.5" r="2.5"/><path d="M9.5 17.5V6.5l10-2v11"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5l5 4v-13l-5 4H4ZM16 9.500a3.600 3.600 0 0 1 0 5M18.500 7a7.200 7.200 0 0 1 0 10"/></symbol>
   <symbol id="i-ear" viewBox="0 0 24 24"><path d="M7 9a5 5 0 0 1 10 0c0 4-4 4.500-4 8a3 3 0 0 1-5.500 1.500M10 9.500a2 2 0 0 1 4 0c0 1.500-1.500 2-2 3"/></symbol>
   <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 5v14L8 12zM6 5v14"/></symbol>
   <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5v14l10-7zM18 5v14"/></symbol>
@@ -151,6 +152,15 @@
       <p id="songLevel" hidden></p>
       <ol id="lyrics" role="group" aria-label="歌詞"></ol>
       <button id="backToNow" hidden><svg class="ic" aria-hidden="true"><use href="#i-godown"/></svg><span class="lb">回到目前唱到的這行</span></button>
+      <div id="home" hidden>
+        <div id="homeGoal" class="goal"></div>
+        <div id="homeDue" hidden><b id="homeDueN"></b><button id="homeReview" class="primary">開始複習</button></div>
+        <h3>選一首歌開始</h3>
+        <p id="homeLead" class="muted"></p>
+        <span id="homeLevels" class="seg" role="group" aria-label="程度"></span>
+        <p class="muted hint">看歌詞裡簡單的字占多少來分，N5 最好懂。</p>
+        <ol id="homeSongs"></ol>
+      </div>
       <div id="emptyMsg" class="blank">
         <svg class="ic" aria-hidden="true"><use href="#i-lyrics"/></svg>
         <b id="emptyTitle"></b>
@@ -366,6 +376,31 @@
       </section>
 
       <section class="card">
+      <h3>每日目標和提醒</h3>
+      <div class="setrow">
+        <span class="lbl">每日目標</span>
+        <select id="goal" aria-label="每日目標">
+          <option value="off">不設定</option>
+          <option value="easy">輕鬆：聽歌 5 分鐘、聽寫 3 行、複習 5 個字</option>
+          <option value="normal">普通：聽歌 15 分鐘、聽寫 8 行、複習 15 個字</option>
+          <option value="hard">加強：聽歌 30 分鐘、聽寫 20 行、複習 30 個字</option>
+        </select>
+        <span class="muted hint">進度在「紀錄」看得到。</span>
+      </div>
+      <div class="setrow">
+        <label class="sw"><input type="checkbox" id="remindOn"> 還沒達成時提醒我</label>
+        <input type="time" id="remindAt" aria-label="提醒的時間">
+        <span class="muted hint">程式開著時才會提醒。</span>
+      </div>
+      <div class="setrow">
+        <span class="lbl">沒開程式也要提醒</span>
+        <button id="remindCal">加到 Google 日曆</button>
+        <button id="remindIcs" title="kikiuta.ics">下載行事曆檔</button>
+        <span class="muted hint">每天同一個時間提醒。iPhone、Outlook 用行事曆檔，下載後打開就能加入。</span>
+      </div>
+      </section>
+
+      <section class="card">
       <h3>匯出與備份</h3>
       <div class="setrow">
         <button id="setAnki"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="lb">單字本匯出到 Anki</span></button>
@@ -411,6 +446,39 @@
       </section>
 
       <p id="appVer" class="muted hint" hidden></p>
+    </div>
+
+    <div id="prep" class="panel" role="tabpanel">
+      <button class="back tolyr" data-goto="view"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg><span class="lb">回歌詞</span></button>
+      <p id="prepState" class="muted" aria-live="polite"></p>
+      <div class="row">
+        <button id="prepAll" class="primary" hidden></button>
+        <button id="prepReview" hidden>開始複習</button>
+      </div>
+      <ol id="prepList"></ol>
+    </div>
+
+    <div id="rec" class="panel" role="tabpanel">
+      <button class="back tolyr" data-goto="view"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg><span class="lb">回歌詞</span></button>
+      <p class="muted">聽原唱，錄自己唱的，再放在一起比較。錄音只暫時放在這裡，換歌或關掉程式就會刪除。</p>
+      <div id="recBody" hidden>
+        <div class="dhead">
+          <span class="seg dnav" role="group" aria-label="換行">
+            <button id="recPrev" class="io" title="上一行（←）" aria-label="上一行"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button><b id="recNo"></b><button id="recNext" class="io" title="下一行（→）" aria-label="下一行"><svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button>
+          </span>
+          <label id="recWithRow"><input type="checkbox" id="recWith"> 錄音時放原唱（請戴耳機）</label>
+        </div>
+        <div id="recLine" lang="ja"></div>
+        <div id="recMeter" aria-hidden="true"><i></i></div>
+        <div class="row">
+          <button id="recSong" title="R"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span class="lb">聽原唱</span></button>
+          <button id="recBtn" class="primary" title="空白鍵"></button>
+          <button id="recMine" title="P"><svg class="ic" aria-hidden="true"><use href="#i-ear"/></svg><span class="lb">聽自己的</span></button>
+          <button id="recBoth" title="先放原唱，再放自己的">對照</button>
+        </div>
+        <p id="recState" class="muted" aria-live="polite"></p>
+      </div>
+      <p id="recEmpty" class="muted">先選一首有歌詞的歌。</p>
     </div>
 
     <div id="edit" class="panel" role="tabpanel">
@@ -529,12 +597,25 @@
           <button id="vAnki" title="有搜尋字時，只匯出搜尋到的"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="lb">匯出到 Anki</span></button>
         </div>
         <p class="muted"><b>點歌詞的漢字</b>，或在字上按右鍵查字典，就能加入單字。讀音或意思不對，按 <svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg> 修改。</p>
+        <div id="vOpts" class="dopts">
+          <label class="fld"><span>複習方式</span><select id="vMode">
+            <option value="word">看字想意思</option>
+            <option value="listen">聽音選意思</option>
+            <option value="mix">兩種混合</option>
+          </select></label>
+          <label class="fld"><span>每天最多</span><select id="vMax" title="到期的字太多時，先複習最早到期的">
+            <option value="0">不限</option><option value="10">10 個</option><option value="20">20 個</option><option value="30">30 個</option><option value="50">50 個</option><option value="100">100 個</option>
+          </select></label>
+          <label class="sw"><input type="checkbox" id="vSpeak"> 看答案時唸出單字</label>
+        </div>
         <div id="vCard" hidden>
           <div class="vcount muted" id="vLeft"></div>
           <div class="vword" id="vWord"></div>
+          <button id="vAgain" class="primary" hidden></button>
           <div class="vline" id="vLine"></div>
+          <div id="vPick" class="choices" role="group" aria-label="聽到的字是什麼意思" hidden></div>
           <div id="vBack" hidden>
-            <div class="vread" id="vRead"></div>
+            <div class="vread"><span id="vRead"></span><button id="vSay"></button></div>
             <div class="vmean" id="vMean"></div>
           </div>
           <div class="row" id="vShowRow">
@@ -579,6 +660,7 @@
       </div>
 
       <div id="stats" class="subpanel" role="tabpanel">
+        <div id="sGoal" class="goal"></div>
         <div id="sToday" class="scards"></div>
         <h3>最近 14 天聽歌時間</h3>
         <div id="sChart"></div>
@@ -604,7 +686,7 @@
 </div>
 
 <div id="dictPop" role="dialog" aria-label="字典" hidden>
-  <div class="dphead"><b id="dpWord"></b><span id="dpRead"></span><button id="dpClose" title="關閉 (Esc)" aria-label="關閉字典"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="dphead"><b id="dpWord"></b><span id="dpRead"></span><button id="dpSay"></button><button id="dpClose" title="關閉 (Esc)" aria-label="關閉字典"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div id="dpMorph" class="muted"></div>
   <div id="dpFix" hidden></div>
   <div id="dpAi" hidden></div>

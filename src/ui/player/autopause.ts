@@ -40,7 +40,7 @@ export function initAutoPause() {
     if (apOn) showToast('每唱完一行自動暫停：空白鍵繼續、R 重聽。');
   };
   App.on('tick', () => {
-    if (!apOn || !song.id || !hasTimes() || panelOpen('dict') || song.tapping || (ab && ab.b !== null)) { apLast = -2; return; }
+    if (!apOn || !song.id || !hasTimes() || panelOpen('dict') || panelOpen('rec') || song.tapping || (ab && ab.b !== null)) { apLast = -2; return; }
     const playing = isPlaying();
     if (!playing) return;
     if (apWait !== null) { apWait = null; paintAp(); }   // 使用者自己按了播放

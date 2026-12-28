@@ -10,7 +10,7 @@ export function showTab(name) {
   const sub = STUDY_SUBS.includes(name);
   if (sub) store.set('studySub', name);
   const panelName = sub ? 'study' : name;
-  const tabName = ['edit', 'sync', 'aialign'].includes(name) ? 'settings' : panelName;
+  const tabName = ['edit', 'sync', 'aialign'].includes(name) ? 'settings' : ['prep', 'rec'].includes(name) ? 'view' : panelName;
   const at = sub ? $('#study').scrollTop : 0;
   if (name !== App.currentTab) trimLists();
   $$('.tab').forEach(t => { t.classList.toggle('active', t.dataset.tab === tabName); t.setAttribute('aria-selected', String(t.dataset.tab === tabName)); });

@@ -16,6 +16,7 @@ global.fetch = async (input, init = {}) => {
   }
   if (u.pathname === '/youtubei/v1/player') return J(mock.player ? { playabilityStatus: { status: 'OK' }, captions: { playerCaptionsTracklistRenderer: { captionTracks: [{ baseUrl: 'https://www.youtube.com/api/timedtext?v=x&lang=ja', languageCode: 'ja', name: { simpleText: '日本語' } }] } } } : {});
   if (u.pathname === '/api/timedtext') return J({ events: ['広い宇宙の数ある一つ', '青い地球の広い世界で', '小さな恋の思いは届く', '小さな島のあなたのもとへ', 'あなたと出会い時は流れる', '思いを込めた手紙もふえる'].map((t, i) => ({ tStartMs: 7000 + i * 5000, dDurationMs: 4500, segs: [{ utf8: t }] })) });
+  if (u.pathname === '/translate_tts') return new Response(require('./beep'), { headers: { 'Content-Type': 'audio/wav' } });
   if (u.hostname === 'jisho.org') return J({ data: [{ slug: '夜', is_common: true, jlpt: ['jlpt-n5'], japanese: [{ word: '夜', reading: 'よる' }], senses: [{ english_definitions: ['evening', 'night'], parts_of_speech: ['Noun'] }] }] });
   if (u.hostname === 'generativelanguage.googleapis.com') {
     if (!body) return J({ models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'].map(n => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) });

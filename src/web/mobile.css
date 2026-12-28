@@ -188,3 +188,6 @@ html.m .msheet .grp { flex-wrap:wrap; } html.m .msheet .glbl { flex:0 0 100%; wh
 @media (display-mode: standalone), (display-mode: fullscreen) {
   html.m, html.m body, html.m body.m-fs #playerWrap { height:100vh; }
 }
+
+/* 複習單字：畫面小，只留題目 */
+html.m #vocab.reviewing > :not(#vCard) { display:none; }

@@ -1,6 +1,7 @@
 import * as LRC from '../../core/lrc.ts';
+import { meaningChoices } from '../../core/practice.ts';
 import { App } from '../base/bus.ts';
-import { $, $$, setIcon, showToast } from '../base/dom.ts';
+import { $, $$, el, setIcon, showToast } from '../base/dom.ts';
 import { blurSoon } from '../base/format.ts';
 import { keyTaken } from '../base/keys.ts';
 import { store } from '../base/store.ts';
@@ -10,26 +11,49 @@ import { setOffset } from '../lyrics/offset.ts';
 import { setLines } from '../lyrics/view.ts';
 import { setInfo } from '../player/info.ts';
 import { playRange } from '../player/repeat.ts';
-import { loadVideo } from '../player/youtube.ts';
-import { logDay } from '../stats/record.ts';
-import { cardKey, dueCards, dueLoad, ivlText, locateWord, putCard, schedule } from './cards.ts';
+import { loadVideo, pause } from '../player/youtube.ts';
+import { isPlaying, logDay } from '../stats/record.ts';
+import { askMore, cardKey, dayMax, dueLoad, ivlText, locateWord, putCard, schedule, todayCards } from './cards.ts';
+import { MORE } from './list.ts';
+import { hush, sayButton, speak, speakOrTell } from './speak.ts';
 
-export let review = null;    // { queue:[word], cur, back }
+/** 複習中。queue：還沒考的卡（鍵）；cur：現在這張；back：翻開答案了；listen：這張是聽音選義；wrong：選錯了或不知道 */
+interface Review { queue: string[]; done: number; cur: string; back: boolean; listen: boolean; wrong: boolean; mute: boolean }
+export let review: Review | null = null;
 export function endReview(msg = '') {
-  review = null; $('#vCard').hidden = true; $('#vList').hidden = false;
+  review = null; $('#vCard').hidden = true; $('#vList').hidden = false; $('#vOpts').hidden = false;
+  $('#vocab').classList.remove('reviewing');
+  hush();
   App.emit('vocabChange');
   if (msg) $('#vDue').textContent = msg;
+}
+/** 開始複習今天的份；做完了就再多要幾張 */
+export function startReview() {
+  let today = todayCards();
+  if (!today.list.length && today.rest) { askMore(Math.min(MORE, today.rest)); today = todayCards(); }
+  if (!today.list.length) return;
+  review = { queue: today.list.map(cardKey), done: 0, cur: '', back: false, listen: false, wrong: false, mute: false };
+  $('#vCard').hidden = false; $('#vList').hidden = true; $('#vOpts').hidden = true;
+  $('#vocab').classList.add('reviewing');   // 手機畫面小：只留題目
+  nextCard();
+}
+const curCard = () => (review ? store.peek('vocab', {})[review.cur] : undefined);
+const mode = () => store.peek('vMode', store.isNew() ? 'mix' : 'word');
+// 聽音選義：先聽再選意思，選之前看不到字。混合時，第一次學的字先用看的
+function choicesFor(c) {
+  if (review.mute || mode() === 'word' || (mode() === 'mix' && (!c.reps || Math.random() < 0.5))) return null;
+  return meaningChoices(c, Object.values(store.peek('vocab', {})));
 }
 function nextCard() {
   if (!review) return;
   const voc = store.peek('vocab', {});
   while (review.queue.length && !voc[review.queue[0]]) review.queue.shift();
   if (!review.queue.length) return endReview(`複習完了！這次複習 ${review.done} 張。`);
-  const c = voc[review.queue[0]];
-  review.cur = cardKey(c); review.back = false;
+  const c = voc[review.queue[0]], opts = choicesFor(c);
+  Object.assign(review, { cur: cardKey(c), back: false, listen: !!opts, wrong: false });
   $('#vLeft').textContent = `還有 ${review.queue.length} 張`;
-  $('#vWord').textContent = c.w;
-  const ln = $('#vLine'); ln.innerHTML = '';
+  $('#vWord').textContent = c.w; $('#vWord').hidden = !!opts;
+  const ln = $('#vLine'); ln.innerHTML = ''; ln.hidden = !!opts;
   if (c.line) {
     const hit = locateWord(c.line, c.w);
     if (hit) {
@@ -46,23 +70,56 @@ function nextCard() {
   const load = dueLoad(c);
   for (let g = 1; g <= 4; g++) $('#vI' + g).textContent = ivlText(schedule(c, g, load));
   $('#vBack').hidden = true; $('#vGrade').hidden = true; $('#vShow').hidden = false;
-  $('#vPlay').hidden = !(c.line && c.vid && c.t !== null && c.t !== undefined);
+  $('#vAgain').hidden = !opts; $('#vPick').hidden = !opts;
+  setIcon($('#vAgain'), 'sound', '再聽一次 (R)');
+  $('#vPick').replaceChildren(...(opts || []).map((o, i) => choice(o, i)));
+  $('#vPlay').hidden = !!opts || !canPlay(c);
+  if (opts) { if (isPlaying()) pause(); hear(); }
 }
-export function showBack() {
+const canPlay = (c) => !!(c.line && c.vid && c.t !== null && c.t !== undefined);
+function choice(o: { text: string; ok: boolean }, i: number) {
+  const b = el('button', 'choice'); b.type = 'button';
+  b.append(el('kbd', '', String(i + 1)), el('span', '', o.text));
+  b.dataset.ok = o.ok ? '1' : '';
+  b.onclick = (e) => { if (e.detail) b.blur(); pickMeaning(i); };
+  return b;
+}
+function pickMeaning(i: number) {
+  if (!review || review.back || !review.listen) return;
+  const b = $('#vPick').children[i]; if (!b) return;
+  b.classList.add(b.dataset.ok ? 'good' : 'bad');
+  showBack(!b.dataset.ok);
+}
+// 聽音選義的題目。唸不出來就沒辦法考：這次複習都改成看字
+async function hear() {
+  const me = review, cur = review.cur, c = curCard();
+  if (!c || await speak(c) || review !== me) return;
+  review.mute = true;
+  showToast('現在唸不出單字，這次先改成看字想意思。');
+  if (review.cur === cur && !review.back) nextCard();
+}
+export function showBack(wrong = false) {
   if (!review || review.back) return;
-  review.back = true;
+  review.back = true; review.wrong = wrong;
+  const c = curCard();
+  for (const b of $('#vPick').children) { b.disabled = true; if (b.dataset.ok) b.classList.add('good'); }
+  $('#vWord').hidden = $('#vLine').hidden = false; $('#vAgain').hidden = true;
   $('#vBack').hidden = false; $('#vGrade').hidden = false; $('#vShow').hidden = true;
+  $('#vPlay').hidden = !c || !canPlay(c);
+  // 聽音選義剛剛已經唸過了；歌正在播就不要一起出聲
+  if (c && !review.listen && store.peek('vSpeak', true) && !isPlaying()) speak(c);
 }
 export function grade(g) {
   if (!review || !review.back) return;
-  const c = store.peek('vocab', {})[review.cur];
+  const c = curCard();
   review.queue.shift();
   if (c) {
-    putCard(c, schedule(c, g));
+    putCard(c, { ...schedule(c, g), rev: Date.now() });
     if (g === 1) review.queue.push(cardKey(c));      // 忘記的這一輪最後再考一次
     logDay('reviews');
   }
   review.done++;
+  hush();
   nextCard();
 }
 
@@ -79,16 +136,15 @@ function playExample() {
 export function initReview() {
   App.on('videoLength', playExample);
   App.on('videoChange', () => { if (playWhenReady) { playWhenReady = null; playLabel('聽例句'); } });
-  $('#vReview').onclick = (e) => {
-    blurSoon(e);
-    const q = dueCards().map(cardKey);
-    if (!q.length) return;
-    review = { queue: q, done: 0 };
-    $('#vCard').hidden = false; $('#vList').hidden = true;
-    nextCard();
-  };
+  $('#vReview').onclick = (e) => { blurSoon(e); startReview(); };
+  $('#vMode').value = mode(); $('#vMax').value = String(dayMax()); $('#vSpeak').checked = store.peek('vSpeak', true);
+  $('#vMode').onchange = (e) => store.set('vMode', e.target.value);
+  $('#vMax').onchange = (e) => { store.set('vMax', +e.target.value); App.emit('vocabChange'); };
+  $('#vSpeak').onchange = (e) => store.set('vSpeak', e.target.checked);
+  $('#vAgain').onclick = (e) => { blurSoon(e); hear(); };
+  sayButton($('#vSay'), () => curCard() || null);
   $('#vQuit').onclick = () => endReview();
-  $('#vShow').onclick = (e) => { blurSoon(e); showBack(); };
+  $('#vShow').onclick = (e) => { blurSoon(e); showBack(review?.listen); };   // 聽了不知道是什麼意思：跟選錯一樣
   $$('#vGrade [data-grade]').forEach(b => b.onclick = (e) => { blurSoon(e); grade(+b.dataset.grade); });
   $('#vPlay').onclick = async (e) => {
     blurSoon(e);
@@ -110,8 +166,9 @@ export function initReview() {
   document.addEventListener('keydown', (e) => {
     if (!review || !$('#vocab').classList.contains('active')) return;
     if (keyTaken(e)) return;
-    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!review.back) showBack(); else grade(3); }
-    else if (/^[1-4]$/.test(e.key)) { e.preventDefault(); if (!review.back) showBack(); else grade(+e.key); }
-    else if (e.key === 'p' || e.key === 'P') { e.preventDefault(); $('#vPlay').click(); }
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!review.back) showBack(review.listen); else grade(review.wrong ? 1 : 3); }
+    else if (/^[1-4]$/.test(e.key)) { e.preventDefault(); if (review.back) grade(+e.key); else if (review.listen) pickMeaning(+e.key - 1); else showBack(); }
+    else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); if (!review.listen || review.back) speakOrTell(curCard()); else hear(); }
+    else if (e.key === 'p' || e.key === 'P') { e.preventDefault(); if (!$('#vPlay').hidden) $('#vPlay').click(); }
   });
 }

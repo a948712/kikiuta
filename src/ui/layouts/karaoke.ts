@@ -29,6 +29,8 @@ const MODE_MAP = {
   edit: 'wide',
   sync: 'wide',
   aialign: 'wide',
+  prep: 'player',
+  rec: 'player',
 };
 function syncDarkMedia() {
   const src = $('#darkCss');
@@ -48,7 +50,7 @@ function syncActiveState() {
   const panel = getActivePanel();
   root.dataset.v2Panel = panel;
   root.dataset.v2Mode = MODE_MAP[panel] || 'player';
-  const navKey = ['edit', 'sync', 'aialign'].includes(panel) ? 'settings' : panel;
+  const navKey = ['edit', 'sync', 'aialign'].includes(panel) ? 'settings' : ['prep', 'rec'].includes(panel) ? 'view' : panel;
   $$('#v2Rail .v2-rail-btn[data-v2-go]').forEach((btn) => {
     const on = btn.dataset.v2Go === navKey;
     btn.classList.toggle('active', on);

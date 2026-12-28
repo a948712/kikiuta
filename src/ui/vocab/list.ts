@@ -5,8 +5,11 @@ import { fillList } from '../base/longlist.ts';
 import { store } from '../base/store.ts';
 import { hira } from '../dictionary/lookup.ts';
 import { openDict } from '../dictionary/popup.ts';
-import { cardKey, cardMatches, dueText, vocabAll, vocabKeyFor } from './cards.ts';
+import { cardKey, cardMatches, dueText, todayCards, vocabAll, vocabKeyFor } from './cards.ts';
+import { sayButton } from './speak.ts';
 
+/** 今天的份做完之後，一次再多複習幾個 */
+export const MORE = 20;
 // 單字本的卡片，新加的在前面；資料沒變就用上次排好的（只讀不改）
 let vocMemo = { raw: null, all: [], hay: new Map() };
 export function vocabSorted() {
@@ -25,9 +28,11 @@ export function renderVocab() {
   const all = vocabSorted();
   const q = $('#vFilter').value.trim();
   const list = q ? vocabSearch(all, q) : all;
-  const now = Date.now(), due = all.reduce((n, c) => n + (c.due <= now), 0);
-  $('#vDue').textContent = all.length ? `共 ${all.length} 個，${due ? `${due} 個該複習` : '目前沒有要複習的'}` : '';
-  $('#vReview').disabled = !due;
+  const { list: due, rest } = todayCards();
+  $('#vDue').textContent = !all.length ? '' : `共 ${all.length} 個，` + (due.length ? `${due.length} 個該複習${rest ? `，另外 ${rest} 個明天再說` : ''}`
+    : rest ? `今天的份複習完了，還有 ${rest} 個` : '目前沒有要複習的');
+  $('#vReview').disabled = !due.length && !rest;
+  $('#vReview').textContent = due.length || !rest ? '開始複習' : `再複習 ${Math.min(rest, MORE)} 個`;
   $('#vEmpty').style.display = all.length ? 'none' : '';
   fillList($('#vList'), list.map(c => ({
     key: cardKey(c), sig: [c.w, c.r, c.m, c.note, c.line, c.title].join('\0'), make: () => vocabRow(c),
@@ -54,7 +59,7 @@ function vocabRow(c) {
   const edit = document.createElement('button'); edit.className = 'vpen'; setIcon(edit, 'pencil'); edit.title = '改讀音、意思、筆記';
   edit.setAttribute('aria-label', `修改 ${c.w}`);
   edit.onclick = (e) => { e.stopPropagation(); editCard(li, cardKey(c)); };
-  head.append(b, r, due2, edit, del);
+  head.append(b, r, due2, sayButton(el('button'), () => c, c.w), edit, del);
   li.appendChild(head);
   const m = document.createElement('div'); m.className = 'vm';
   m.textContent = [c.note, c.m].filter(Boolean).join('　｜　');

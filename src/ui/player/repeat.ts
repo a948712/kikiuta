@@ -15,7 +15,9 @@ let playStop = null;    // 單字卡「聽例句」：播到這個時間就暫�
 // 從 t 開始播，播到 end 就停
 let playStopAt = 0;     // 跳轉的時間：剛跳轉時播放器回報的可能還是舊時間，先不要判斷要不要停
 let playStart = 0;
-export function playRange(t, end) { seek(t); playStart = t; playStop = end; playStopAt = performance.now(); }
+let playDone: (() => void) | undefined;
+/** done：播到 end 停下來之後要做的事（中途跳走、換歌就不會叫） */
+export function playRange(t, end, done?: () => void) { seek(t); playStart = t; playStop = end; playStopAt = performance.now(); playDone = done; }
 function abShow() {
   $('#abState').textContent = !ab ? '' : ab.b === null ? `A ${fmtT(ab.a)}，到終點按 B` : `${fmtT(ab.a)} ↔ ${fmtT(ab.b)} 重複中`;
   $('#abA').classList.toggle('on', !!ab);
@@ -46,9 +48,9 @@ function repeatTick() {
     const t = now();
     // 使用者自己跳到別的地方（點歌詞、AB 重複、聽寫）：不再管這個停止點，免得之後莫名其妙暫停
     if (t > playStop + 1.5 || t < playStart - 1) playStop = null;
-    else if (t >= playStop) { playStop = null; pause(); }
+    else if (t >= playStop) { playStop = null; pause(); playDone?.(); }
   }
-  if (!ab || ab.b === null || panelOpen('dict') || song.tapping) return;
+  if (!ab || ab.b === null || panelOpen('dict') || panelOpen('rec') || song.tapping) return;
   if (performance.now() - abSeekAt < 600) return;   // 剛跳轉時播放器回報的時間可能還是舊的
   if (now() >= ab.b) { abSeekAt = performance.now(); seek(ab.a); }
 }

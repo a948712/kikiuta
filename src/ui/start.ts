@@ -22,6 +22,7 @@ import { initKaraokeLayout } from './layouts/karaoke.ts';
 import { initLayoutSwitch } from './layouts/switch.ts';
 import { initTheaterLayout } from './layouts/theater.ts';
 import { initDifficulty } from './library/difficulty.ts';
+import { initHome } from './library/home.ts';
 import { initLibrary } from './library/library.ts';
 import { initPlaylists } from './library/playlists.ts';
 import { initAiAlign } from './lyrics/aialign.ts';
@@ -51,6 +52,9 @@ import { initVersion } from './settings/version.ts';
 import { initFullscreen } from './shell/fullscreen.ts';
 import { initShortcuts } from './shell/shortcuts.ts';
 import { initTabs } from './shell/tabs.ts';
+import { initGoal } from './practice/goal.ts';
+import { initPrep } from './practice/prep.ts';
+import { initRecord } from './practice/record.ts';
 import { initStatsPage } from './stats/page.ts';
 import { initStatsRecord } from './stats/record.ts';
 import { initStatsTotals } from './stats/totals.ts';
@@ -62,6 +66,7 @@ import { initFamiliarity } from './vocab/familiarity.ts';
 import { initJlpt } from './vocab/jlpt.ts';
 import { initVocabList } from './vocab/list.ts';
 import { initReview } from './vocab/review.ts';
+import { initSpeak } from './vocab/speak.ts';
 
 /** mobile：手機網頁版自己的操作介面（src/web/mobile.ts） */
 export function start(mobile?: () => void) {
@@ -108,6 +113,7 @@ export function start(mobile?: () => void) {
   initDueBadge();
   initVocabList();
   initReview();
+  initSpeak();
   initStatsRecord();
   initStatsTotals();
   initStatsPage();
@@ -130,6 +136,10 @@ export function start(mobile?: () => void) {
   initLineAdjust();
   initPlaylists();
   initBackup();
+  initHome();
+  initGoal();
+  initPrep();
+  initRecord();
   initVersion();
 
   mobile?.();   // 手機版自己的按鈕、全螢幕

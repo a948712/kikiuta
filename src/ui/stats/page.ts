@@ -5,18 +5,11 @@ import { dayKey } from '../base/format.ts';
 import { fillList } from '../base/longlist.ts';
 import { store } from '../base/store.ts';
 import { progressName } from '../library/playlists.ts';
-import { clearStats, flushStats, stats } from './record.ts';
+import { clearStats, flushStats, stats, streak } from './record.ts';
 import { dictTotals } from './totals.ts';
 import { vocabSorted } from '../vocab/list.ts';
 
 const mins = (sec) => sec >= 3600 ? `${(sec / 3600).toFixed(1)} 小時` : `${Math.round(sec / 60)} 分`;
-function streak() {
-  const active = (k) => { const d = stats.days[k]; return d && Object.values(d).some(v => v > 0); };
-  const d = new Date(); let n = 0;
-  if (!active(dayKey(d))) d.setDate(d.getDate() - 1);
-  while (active(dayKey(d))) { n++; d.setDate(d.getDate() - 1); }
-  return n;
-}
 function renderStats() {
   flushStats();
   const t = stats.days[dayKey()] || {};
@@ -24,6 +17,7 @@ function renderStats() {
     ['今天聽歌', mins(t.listen || 0)],
     ['今天聽寫', `${t.dictLines || 0} 行`],
     ['今天複習單字', `${t.reviews || 0} 張`],
+    ...(t.sings ? [['今天錄音', `${t.sings} 句`]] : []),
     ['連續學習', `${streak()} 天`],
     ['單字本', `${vocabSorted().length} 個`],
   ];

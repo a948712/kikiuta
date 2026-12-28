@@ -38,6 +38,7 @@ import * as vocabCards from './vocab/cards.ts';
 import * as vocabJlpt from './vocab/jlpt.ts';
 import * as vocabList from './vocab/list.ts';
 import * as vocabReview from './vocab/review.ts';
+import * as vocabSpeak from './vocab/speak.ts';
 
 if (__TEST__) {
   const modules: Record<string, unknown>[] = [
@@ -45,7 +46,7 @@ if (__TEST__) {
     aiConfig, aiCost, baseBus, baseDialog, baseStore, dictationDictation, dictationScores, dictionaryLookup, dictionaryPick, dictionaryPopup,
     findState, libraryLibrary, libraryPick, lyricsClean, lyricsOffset, lyricsProgress, lyricsReadings, lyricsTapsync, lyricsTokenizer,
     lyricsView, playerInfo, playerRepeat, playerYoutube, shellTabs, song, statsRecord, translateAi, translateApply,
-    translateControl, translateDisplay, translateSources, translateState, vocabBadge, vocabCards, vocabJlpt, vocabList, vocabReview,
+    translateControl, translateDisplay, translateSources, translateState, vocabBadge, vocabCards, vocabJlpt, vocabList, vocabReview, vocabSpeak,
   ];
   const app = new Proxy({}, { get: (_, name) => modules.find((m) => name in m)?.[name as string] });
   Object.assign(globalThis, { App: baseBus.App, __test: { app, study: app, LRC } });

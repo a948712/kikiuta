@@ -8,6 +8,7 @@ import { confirmAsk } from '../base/dialog.ts';
 import { $, panelOpen } from '../base/dom.ts';
 import { store } from '../base/store.ts';
 import { song } from '../song.ts';
+import { showTab } from '../shell/tabs.ts';
 import { tkReady, tokenizeAsync, tokenizeMany } from '../lyrics/tokenizer.ts';
 import { baseOf, countable, famData, jlptOf, needJlpt, refreshFam, statusOf, tokStatus } from '../vocab/familiarity.ts';
 
@@ -51,8 +52,14 @@ function paintSongLevel(r) {
   b.textContent = r.lv ? `難度約 N${r.lv}` : '難度：等級資料不足';
   b.title = `有等級的詞，九成在 ${lvName(r)} 以下（N5 最簡單）`;
   const t = document.createElement('span');
-  t.textContent = `生字 ${r.unk} 個・學習中 ${r.learning} 個・已懂 ${pct(r)}%（共 ${r.total} 個詞）`;
+  t.textContent = `生字 ${r.unk} 個・學習中 ${r.learning} 個・已懂 ${pct(r)}%`; t.title = `共 ${r.total} 個詞`;
   el.append(b, ' ', t);
+  for (const [tab, text, title] of [['prep', '預習生字', '先學這首歌不會的字，再開始聽'], ['rec', '錄音跟唱', '錄自己唱的，跟原唱比較']] as const) {
+    if (tab === 'prep' && !r.unk) continue;
+    const go = document.createElement('button'); go.className = 'link'; go.textContent = text; go.title = title;
+    go.onclick = () => showTab(tab);
+    el.append(' ', go);
+  }
   if (r.unk) {
     const btn = document.createElement('button'); btn.className = 'link'; btn.textContent = '其他字都標為已會';
     btn.title = '「不會」的字全部標成已會，學習中的不變';

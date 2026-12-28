@@ -43,7 +43,14 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       for (const t of ['view', 'find', 'study', 'settings']) { await tap(`.tab[data-tab=${t}]`); await wait(150); must(!await over(t), await over(t)); }
       await tap('.tab[data-tab=study]');
       for (const t of ['vocab', 'stats', 'plist', 'dict']) { await tap(`.subtab[data-tab=${t}]`); await wait(150); must(!await over(t), await over(t)); }
-      for (const t of ['edit', 'sync', 'aialign']) { await app('(m,t)=>m.showTab(t)', t); await wait(150); must(!await over(t), await over(t)); }
+      for (const t of ['prep', 'rec', 'edit', 'sync', 'aialign']) { await app('(m,t)=>m.showTab(t)', t); await wait(150); must(!await over(t), await over(t)); }
+    });
+    await step('聽音選意思：聲音從小幫手來，選項點得到、只留題目', async () => {
+      await app(`m=>{m.store.set('vMode','listen');m.store.set('vocab',{夢:{w:'夢',r:'ゆめ',m:'夢想',added:1,due:1,ivl:1,ease:2.5,reps:1}});m.showTab('vocab')}`);
+      await tap('#vReview'); await wait(400);
+      must(await p.isVisible('#vAgain') && !await p.isVisible('#vFilter') && !await p.isVisible('#vWord'), '題目不對');
+      await tap('#vPick button[data-ok="1"]'); must(await p.isVisible('#vWord') && await p.isVisible('#vGrade'), '沒有翻開答案');
+      await tap('#vQuit'); must(await p.isVisible('#vFilter'), '結束後沒有回到單字本');
     });
     await step('聽寫方塊點得到', async () => {
       await tap('.tab[data-tab=study]'); await tap('.subtab[data-tab=dict]'); await wait(400);

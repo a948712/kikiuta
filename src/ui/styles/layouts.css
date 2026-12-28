@@ -157,7 +157,7 @@ html[data-layout] #kkSide > #dictPop {
 #kkSide #dpAdd { font-weight: 700; }
 
 /* 找歌詞、編輯、打拍、AI 對時：放在歌詞的位置 */
-html[data-layout] :is(#find, #edit, #sync, #aialign).panel { padding: 0 14px 20px; }
+html[data-layout] :is(#find, #edit, #sync, #aialign, #prep, #rec).panel { padding: 0 14px 20px; }
 html[data-layout] #find h3.trh { border-top-width: 1px; }
 
 /* ---------- 正在播放、今天要複習 ---------- */

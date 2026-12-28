@@ -23,6 +23,7 @@ http.createServer((req, res) => {
   if (u === '/version') return sendJson(res, 200, { version: require(path.join(ROOT, 'package.json')).version });
   if (u === '/jisho') return sendJson(res, 200, { data: [{ slug: '夢', japanese: [{ word: '夢', reading: 'ゆめ' }], senses: [{ english_definitions: ['dream'], parts_of_speech: ['Noun'] }] }] });
   if (u === '/zh') return sendJson(res, 200, [[['中文翻譯', '']]]);
+  if (u === '/tts') { res.writeHead(200, { 'Content-Type': 'audio/wav' }); return res.end(require('./beep')); }
   if (u.startsWith('/web/')) return sendJson(res, 200, { results: [] });
   const km = u.match(/^\/kuromoji\/(build\/kuromoji\.js|dict\/[a-z_]+\.dat\.gz)$/);
   const file = km ? path.join(KM, km[1]) : path.join(SRC, u === '/' ? 'index.html' : u);
