@@ -15,20 +15,35 @@ const BK_APP = 'jp-lyrics-player';   // 舊名，保留讓以前的備份檔還�
 // 哪些資料可以還原、格式檢查、合併規則：在 backupmerge.js（純函式，有單元測試）
 const { isObj, bkAllowed, restoreValue } = BackupMerge;
 
+/** 把備份檔交給使用者。false＝使用者自己取消 */
+async function handOver(name: string, text: string): Promise<boolean> {
+  // iPhone（網頁版）：下載的檔案不好找，改開分享選單，可以選「儲存到檔案」
+  if (__WEB__ && /iPhone|iPad|iPod/.test(navigator.userAgent) && navigator.canShare) {
+    const files = [new File([text], name, { type: 'application/json' })];
+    if (navigator.canShare({ files })) {
+      try { await navigator.share({ files }); return true; } catch (err) { if ((err as Error).name === 'AbortError') return false; }
+    }
+  }
+  download(name, text, 'application/json');
+  return true;
+}
+/** 備份到檔案。有交出去才算備份過 */
+export async function saveBackup(): Promise<boolean> {
+  flushStats();
+  const data = {};
+  // 只匯出還原時認得的資料（網頁版的 AI 金鑰 webAiCfg 等設定不會寫進備份檔）
+  for (const k of store.keys()) { if (!bkAllowed(k)) continue; const v = store.raw(k); if (v != null) data[k] = v; }
+  const lib = store.peek('library', {}), voc = vocabAll();
+  const d = new Date(), at = d.getTime();
+  const out = { app: BK_APP, ver: 1, at: d.toISOString(), songs: Object.keys(lib).length, words: Object.keys(voc).length, data };
+  if (!await handOver(`jp-lyrics-backup-${stamp(d)}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}.json`, JSON.stringify(out))) return false;
+  store.set('lastBackup', at);
+  $('#bkState').textContent = `已備份：${out.songs} 首歌、${out.words} 個單字。`;
+  return true;
+}
+
 export function initBackup() {
-  $('#bkSave').onclick = (e) => {
-    e.target.blur();
-    flushStats();
-    const data = {};
-    // 只匯出還原時認得的資料（網頁版的 AI 金鑰 webAiCfg 等設定不會寫進備份檔）
-    for (const k of store.keys()) { if (!bkAllowed(k)) continue; const v = store.raw(k); if (v != null) data[k] = v; }
-    const lib = store.peek('library', {}), voc = vocabAll();
-    const out = { app: BK_APP, ver: 1, at: new Date().toISOString(), songs: Object.keys(lib).length, words: Object.keys(voc).length, data };
-    const d = new Date();
-    download(`jp-lyrics-backup-${stamp(d)}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}.json`, JSON.stringify(out), 'application/json');
-    store.set('lastBackup', Date.now());
-    $('#bkState').textContent = `已備份：${out.songs} 首歌、${out.words} 個單字。`;
-  };
+  $('#bkSave').onclick = (e) => { e.target.blur(); void saveBackup(); };
   $('#bkLoad').onclick = (e) => {
     e.target.blur();
     // 唯讀（有資料檔讀不到）時什麼都寫不進去，不要讓人以為會在背景重試

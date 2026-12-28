@@ -69,6 +69,8 @@ export interface Saved {
   // ---- 記得做過什麼 ----
   newUser: boolean; studySub: string; hintShown: boolean; mHint: boolean;
   lastAnki: { at: number; n: number } | null; lastBackup: number;
+  /** 手機版：在這之前不要再提醒備份 */
+  bkLater: number;
 }
 /** AI 的一次回答，和回答的模型 */
 export interface AiAnswer { model?: string; [answer: string]: any }

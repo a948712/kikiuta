@@ -41,6 +41,12 @@ html.m .sthumb { width:112px; }
 html.m #sList li { gap:8px; padding:6px 4px; }
 html.m .sinfo b { font-size:.95em; }
 
+/* ---- 提醒備份（remind.ts） ---- */
+html.m #bkRemind { flex:none; padding:10px 14px; background:var(--panel); border-bottom:1px solid var(--line); font-size:14px; line-height:1.5; }
+html.m #bkRemind p { margin:0 0 8px; }
+html.m #bkRemind .row { margin:0; }
+html.m body.m-fs #bkRemind { display:none; }
+
 /* ---- 中間：影片＋字幕＋按鈕列 ---- */
 html.m main { flex:1; min-height:0; height:auto; flex-direction:column; }
 html.m #left { flex:none; padding:0; gap:0; overflow:visible; }

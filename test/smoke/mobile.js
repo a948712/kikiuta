@@ -141,6 +141,28 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       await Promise.all([p.waitForNavigation(), tap('.askBtns button')]); await wait(1200);
       const lib = await app("m=>m.store.get('library',{})"); must(lib.kkkkkkkkkkk && lib.aaaaaaaaaaa, '沒有還原 ' + Object.keys(lib));
     });
+    await step('太久沒備份會提醒：過幾天再說、立即備份', async () => {
+      const old = () => app("m=>{const l=m.store.get('library',{});for(const x of Object.values(l))x.upd=Date.now()-9*864e5;m.store.set('library',l);m.store.remove('lastBackup')}");
+      await wait(2500); must(!await p.$('#bkRemind'), '今天才存的就提醒了');
+      await old(); await p.reload(); await p.waitForSelector('#bkRemind', { timeout: 8000 });
+      must(/還沒備份過。\d 首歌/.test(await p.textContent('#bkRemind p')), await p.textContent('#bkRemind p'));
+      const box = await p.evaluate(() => { const b = (q) => document.querySelector(q).getBoundingClientRect(); return { bar: b('#bkRemind').bottom, video: b('#playerWrap').top, tabs: b('#tabs').bottom, h: innerHeight, w: document.documentElement.scrollWidth - innerWidth }; });
+      must(box.bar <= box.video + 1 && Math.abs(box.tabs - box.h) <= 1 && box.w <= 0, JSON.stringify(box));
+      if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/remind-${dev.replace(/ /g, '')}.png` });
+      await app("m=>m.openSaved('aaaaaaaaaaa')"); await wait(500);
+      const bad = await a11y.scan(p, '提醒'); must(!bad.length, bad.join('；'));
+      await tap('#bkRemind button:last-child'); must(!await p.$('#bkRemind'), '沒有關掉');
+      await p.reload(); await wait(4500); must(!await p.$('#bkRemind'), '說過幾天還是提醒');
+      await app("m=>m.store.remove('bkLater')"); await p.reload(); await p.waitForSelector('#bkRemind', { timeout: 8000 });
+      // iPhone 開分享選單：取消不算備份
+      const ios = /iPhone/.test(dev);
+      await p.evaluate(() => { window.shared = []; navigator.canShare = () => true; navigator.share = async (x) => { window.shared.push(x.files[0].name); if (window.shared.length === 1) throw new DOMException('no', 'AbortError'); }; });
+      if (ios) { await tap('#bkRemind .primary'); await wait(200); must(await p.$('#bkRemind') && !await app("m=>m.store.get('lastBackup',0)"), '取消了還算備份過'); }
+      const dl = ios ? null : p.waitForEvent('download', { timeout: 5000 });
+      await tap('#bkRemind .primary'); if (dl) must(/^jp-lyrics-backup-/.test((await dl).suggestedFilename()), '檔名'); await wait(200);
+      must(!await p.$('#bkRemind') && await app("m=>m.store.get('lastBackup',0)"), '備份後還在');
+      must(await p.evaluate(() => window.shared.length) === (ios ? 2 : 0), '分享選單');
+    });
     await step('無障礙：每一頁的按鈕都有名字、字看得清楚（深淺色）', async () => {
       const bad = [];
       for (const colorScheme of ['light', 'dark']) { await p.emulateMedia({ colorScheme, reducedMotion: 'reduce' }); await app("m=>m.openSaved('aaaaaaaaaaa')"); await wait(500); bad.push(...await a11y.scanTabs(p, colorScheme)); }
