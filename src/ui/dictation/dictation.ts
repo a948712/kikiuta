@@ -44,7 +44,7 @@ function flushWrong() {
   dict.wrong = null;
 }
 // 難度（每行挖空多少）與作答方式（點方塊／自己打字）
-let dLevel = store.oneOf('dLevel', ['1', '0.5', '0.25', '0.1']);
+let dLevel = store.raw('dLevel') == null && store.isNew() ? '0.25' : store.oneOf('dLevel', ['1', '0.5', '0.25', '0.1']);
 let dInput = store.oneOf('dInput', ['blocks', 'type', 'choice']);
 const D_INPUT_NAME = { blocks: '點方塊', type: '打字', choice: '四選一' };
 const D_LEVEL_NAME = { 1: '整行', 0.5: '挖空一半', 0.25: '挖空 25%', 0.1: '挖空 10%' };

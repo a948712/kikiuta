@@ -63,6 +63,8 @@ export interface Events {
   // ---- 學習 ----
   /** 打開字典視窗：查的字 */
   dictOpen: Word;
+  /** 開始練這首歌（聽寫答完一行、加了單字）：影片 ID */
+  practice: string;
   /** 聽寫換題：第幾行 */
   dictLoad: number;
   /** 單字本改了（加、刪、改、複習完） */

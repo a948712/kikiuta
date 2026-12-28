@@ -67,7 +67,7 @@ export interface Saved {
   dMode: string; dLevel: string; dInput: string; dAuto: boolean;
   speed: number; loopOne: boolean; autoPause: boolean; plAuto: boolean; plShuffle: boolean;
   // ---- 記得做過什麼 ----
-  studySub: string; hintShown: boolean; mHint: boolean;
+  newUser: boolean; studySub: string; hintShown: boolean; mHint: boolean;
   lastAnki: { at: number; n: number } | null; lastBackup: number;
 }
 /** AI 的一次回答，和回答的模型 */

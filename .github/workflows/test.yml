@@ -64,3 +64,25 @@ jobs:
           name: Kikiuta-Setup
           path: release/Kikiuta-Setup-*.exe
           retention-days: 14
+
+  # main 上的測試全部通過，而且 package.json 的版本還沒發布過：把剛剛測過的那個安裝檔放上 Releases。
+  # 要發布新版，改 package.json 的 version（npm version 1.4.0 --no-git-tag-version）就好
+  release:
+    name: 發布安裝檔
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [unit, smoke, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          v=$(node -p "require('./package.json').version")
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$v" --silent 2>/dev/null; then echo "v$v 已經發布過"; exit 0; fi
+          gh run download "$GITHUB_RUN_ID" --name Kikiuta-Setup --dir release
+          gh release create "v$v" "release/Kikiuta-Setup-$v.exe" --target "$GITHUB_SHA" --title "Kikiuta $v" --generate-notes \
+            --notes "下載下面的 Kikiuta-Setup-$v.exe，執行後照畫面安裝。Windows 如果跳出「已保護您的電腦」，按「其他資訊 → 仍要執行」。更新時直接安裝，學習資料不會不見。"

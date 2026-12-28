@@ -40,6 +40,38 @@ const AI_CFG = { provider: 'claude', models: { claude: ['m'], gemini: [], deepse
 const query = (r) => new URL(r.request().url()).searchParams;
 
 const steps = {
+  async '點漢字查字典、從字典改讀音；加單字自動存歌、刪掉後不會又存回來；最近聽過'(b, errs) {
+    const { c, p, json } = await open(b, errs, { stats: JSON.stringify({ days: {}, songs: { rrrrrrrrrrr: { title: '聽過沒存的歌', listen: 60, plays: 1, last: 5 }, sssssssssss: { title: '只點開的歌', listen: 2, plays: 1, last: 9 } } }) }, {
+      '**/lrclib/search*': r => r.fulfill({ json: [rec(1, '夢の歌', '某人', LS)] }),
+    }, meta('夢の歌', '某人'));
+    must(await p.isVisible('#hintRecent'), '沒有「最近聽過的歌」'); await p.click('#hintRecent'); await p.waitForTimeout(200);
+    const recent = await p.textContent('#plList'); must(/聽過沒存的歌/.test(recent) && !/只點開的歌/.test(recent), recent);
+    await p.fill('#url', 'https://youtu.be/ppppppppppp'); await p.click('#loadBtn'); await p.click('[data-tab="view"]'); await p.waitForSelector('#lyrics li:nth-child(3) ruby', { timeout: 15000 });
+    must(!json('library'), '還沒練習就存了');
+    const r = await (await p.$('#lyrics li:nth-child(3) .txt ruby')).boundingBox(), t = await p.evaluate(() => window.__yt.t);
+    await p.mouse.click(r.x + r.width / 2, r.y + r.height - 4); await p.waitForSelector('#dictPop:not([hidden])');
+    must(await p.textContent('#dpWord') === '夢' && !await p.isVisible('#furiEdit') && await p.evaluate(() => window.__yt.t) === t, '點漢字沒有查字典');
+    await p.click('#dpFix button'); await p.fill('#feInput', 'ユメ'); await p.click('#feSave'); await p.waitForTimeout(300);
+    must(await p.isVisible('#dictPop'), '改讀音後字典關掉了');
+    await p.click('#dpAdd'); await p.waitForTimeout(300);
+    must(json('library').ppppppppppp.lrc.includes(LS[2]) && json('vocab')['夢'].vid === 'ppppppppppp', '加單字沒有自動存歌');
+    await p.keyboard.press('Escape'); await p.click('#deleteBtn'); await p.click('.askBtns button'); await p.waitForTimeout(300);
+    must(!json('library').ppppppppppp, '沒有刪掉');
+    await p.mouse.click(r.x + r.width / 2, r.y + r.height - 4); await p.click('#dpAdd'); await p.waitForTimeout(300);
+    must(!json('library').ppppppppppp, '自己刪掉的又存回來');
+    await c.close();
+  },
+
+  async '預設值：新使用者中文翻譯開、聽寫 25%；以前用過的人不變'(b, errs) {
+    const look = async (data) => {
+      const { c, p } = await open(b, errs, data);
+      const now = () => p.evaluate(() => [document.querySelector('#setTrans').checked, document.querySelector('#dLevel').value].join());
+      const first = await now(); await p.reload(); await p.waitForTimeout(500); const again = await now(); await c.close(); return `${first} ${again}`;
+    };
+    const got = [await look({}), await look({ library: '{}' }), await look({ trans: 'false', dLevel: '"0.5"', newUser: 'true' })];
+    must(got.join(' / ') === 'true,0.25 true,0.25 / false,1 false,1 / false,0.5 false,0.5', got);
+  },
+
   async '編輯歌詞：改一個錯字，歌詞附的中文、AI 翻的中文都還在，不會重翻'(b, errs) {
     const zh = Object.fromEntries(LS.map((x, i) => [x, '中文' + i])), sig = (ls) => ls.length + ':' + ls.join('|');
     const src = { type: 'lrclib', label: '附的中文', hit: 8, total: 8, sig: sig(LS) }; let asked = 0;
@@ -553,16 +585,15 @@ const steps = {
     await c.close();
   },
 
-  async '右鍵查字典、改讀音視窗的查字典：等斷詞的時候歌詞重畫了，例句和視窗位置還是點的那一行'(b, errs) {
+  async '右鍵、點漢字查字典：等斷詞的時候歌詞重畫了，例句和視窗位置還是點的那一行'(b, errs) {
     const { c, p } = await open(b, errs, { library: JSON.stringify({ ppppppppppp: song(LS.map((x, i) => `[00:${String(i * 4 + 1).padStart(2, '0')}.00]${x}`).join('\n')) }) });
     for (const how of ['right', 'ruby']) {
       await p.evaluate(async () => (__test.app).openSaved('ppppppppppp')); await p.waitForSelector('#lyrics li:nth-child(3) ruby', { timeout: 15000 });
       const r = await p.evaluate(async (how) => {
         const a = __test.app, s = __test.study;
         const ruby = document.querySelector('#lyrics li:nth-child(3) .txt ruby'), bb = ruby.getBoundingClientRect(), x = bb.x + bb.width / 2, y = bb.bottom - 4;
-        if (how === 'ruby') ruby.click();
         a.tokenCache.clear();   // 還沒斷過詞：要等
-        if (how === 'ruby') document.querySelector('#feLookup').click(); else ruby.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+        if (how === 'ruby') ruby.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y })); else ruby.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
         a.setLines(a.lines.map(l => ({ ...l })));
         for (let i = 0; i < 100 && document.querySelector('#dictPop').hidden; i++) await new Promise(q => setTimeout(q, 20));
         const q = document.querySelector('#dictPop').getBoundingClientRect();
@@ -695,7 +726,7 @@ const steps = {
         const r = await (await p.$('#lyrics li.current ruby')).boundingBox();
         await p.mouse.click(r.x + r.width / 2, r.y + r.height * 0.7);
         await p.waitForFunction(() => document.querySelector('#kkSide #dictPop:not([hidden]) b')?.textContent, null, { timeout: 3000 });
-        must(await p.isVisible('#kkFix button'), at('字典裡沒有改讀音'));
+        must(await p.isVisible('#dpFix button'), at('字典裡沒有改讀音'));
         await p.click('#lyrics li:nth-child(5) .t'); must(await p.evaluate(() => window.__yt.t) === 17, at('點時間沒有跳'));
         await p.click('#kkTool'); must(await p.isVisible('#tapSync .lb'), at('調整歌詞沒打開')); await p.keyboard.press('Escape'); must(!await p.isVisible('#tapSync'), at('Esc 沒關掉'));
         await p.click('#kkNav [data-nav="plist"]'); await p.click('#plList li:has-text("第二首") .plcover'); await p.waitForTimeout(300);

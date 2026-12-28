@@ -5,10 +5,9 @@ import { $, $$, setIcon, showToast } from '../base/dom.ts';
 import { mmss } from '../base/format.ts';
 import { store } from '../base/store.ts';
 import { hasLyrics, song } from '../song.ts';
-import { closeDict, popCtx } from '../dictionary/popup.ts';
+import { closeDict } from '../dictionary/popup.ts';
 import { layout } from './switch.ts';
 import { openSaved } from '../library/library.ts';
-import { openFuriEdit } from '../lyrics/readings.ts';
 import { keepNowHeight } from '../lyrics/subtitle.ts';
 import { info } from '../player/info.ts';
 import { ab } from '../player/repeat.ts';
@@ -90,7 +89,6 @@ function build() {
   // 字典區：沒查字時放說明
   const box = el('section', { id: 'kkSide', class: 'kk', 'aria-label': '字典' },
     el('p', { id: 'kkHint', class: 'muted', text: '點歌詞裡的字，這裡會顯示意思。點時間會跳到那一行。' }));
-  $('#dpMorph').after(el('div', { id: 'kkFix', class: 'kkx', hidden: '' }));
 
   // 正在播放（歌曲頁很大，其他頁很小）、今天要複習的字
   const inf = el('section', { id: 'kkInfo', class: 'kk', 'aria-label': '正在播放' },
@@ -380,31 +378,12 @@ function fitNow(reset = false) {
   keepH = Math.max(keepH, nowBox.offsetHeight);
   nowBox.style.minHeight = keepH + 'px';
 }
-// ---- 改讀音：點歌詞是查字典，所以改讀音的按鈕放在字典裡 ----
-let fixWord = null;
-function paintFix() {
-  const box = $('#kkFix'), li = popCtx && popCtx.i >= 0 ? $('#lyrics').children[popCtx.i] : null;
-  const seen = new Set(), list = [];
-  for (const r of li ? li.querySelectorAll('.txt ruby[data-base]') : []) {
-    const base = r.dataset.base;
-    if (!fixWord.surface.includes(base) || seen.has(base)) continue;
-    seen.add(base); list.push(r);
-  }
-  box.hidden = !list.length;
-  box.replaceChildren(...(list.length ? [el('span', { class: 'muted', text: '改讀音' })] : []), ...list.map((r) => {
-    const b = el('button', { type: 'button', title: `改「${r.dataset.base}」的讀音`, onclick: () => openFuriEdit(r, b) });
-    b.append(el('b', { lang: 'ja', text: r.dataset.base }), ` ${(r.querySelector('rt') || {}).textContent || ''}`);
-    return b;
-  }));
-}
-
 export function initTheaterLayout() {
   new MutationObserver(() => { if (on() && !$('#searchPop').hidden) $('main').scrollTop = 0; }).observe($('#searchPop'), { attributeFilter: ['hidden'] });   // 歌曲頁捲到下面時搜尋：回到上面才看得到結果
   App.on('layoutChange', () => { apply(); if (page() === 'play' && !song.id) showTab('plist'); });
   App.on('tabChange', () => { if (on()) { if (App.currentTab !== 'view') pop = ''; sync(); paint(); } });
   App.on('pickVideo', (searched) => { if (on() && searched && page() !== 'play') showTab('view'); });   // 搜尋到的歌：換到播放頁
-  App.on('dictOpen', (w) => { if (!on()) return; if (App.dictDock) { side = true; pop = ''; sync(); ui.box.scrollTop = 0; } fixWord = w; paintFix(); });
-  App.on('repaint', () => { if (on() && fixWord && !$('#dictPop').hidden) paintFix(); });   // 讀音改好了：按鈕上的字也要換
+  App.on('dictOpen', () => { if (!on()) return; if (App.dictDock) { side = true; pop = ''; sync(); ui.box.scrollTop = 0; } });
   // 選了點行對時、逐行調時間：要看得到整首歌詞
   for (const id of ['#tapSync', '#lineAdj']) {
     $(id).addEventListener('click', () => {

@@ -11,6 +11,7 @@ import { initAiDict } from './dictionary/ai.ts';
 import { initGrammar } from './dictionary/grammar.ts';
 import { initLookup } from './dictionary/lookup.ts';
 import { initDictClicks } from './dictionary/clicks.ts';
+import { initDictFix } from './dictionary/fix.ts';
 import { initDictPopup } from './dictionary/popup.ts';
 import { initAccount } from './find/account.ts';
 import { initAiName } from './find/ainame.ts';
@@ -102,6 +103,7 @@ export function start(mobile?: () => void) {
   initHotkeys();
   initSing();
   initDictPopup();
+  initDictFix();
   initDictClicks();
   initDueBadge();
   initVocabList();

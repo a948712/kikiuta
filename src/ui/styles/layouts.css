@@ -155,10 +155,6 @@ html[data-layout] #kkSide > #dictPop {
 #kkSide .dpent, #kkSide .dpzh { border-top-width: 1px; }
 #kkSide .dpzhrow { font-size: 18px; }
 #kkSide #dpAdd { font-weight: 700; }
-#kkFix { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
-#kkFix[hidden], html[data-layout] #feLookup { display: none; }
-#kkFix .muted { margin: 0; }
-#kkFix button { min-height: 32px; padding: 2px 10px; font-family: var(--font-ja); }
 
 /* 找歌詞、編輯、打拍、AI 對時：放在歌詞的位置 */
 html[data-layout] :is(#find, #edit, #sync, #aialign).panel { padding: 0 14px 20px; }

@@ -373,8 +373,11 @@ body.furi #nowLine { line-height: 1.9; }
   -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%);
   border-radius: var(--r-lg); box-shadow: var(--shadow-pop);
 }
-#furiEdit { position: fixed; z-index: 1000; width: 340px; max-width: calc(100vw - 16px); padding: 14px 16px; font-size: 14px; }
-#furiEdit[hidden] { display: none; }
+#furiEdit { position: fixed; z-index: 1003; width: 340px; max-width: calc(100vw - 16px); padding: 14px 16px; font-size: 14px; }
+#furiEdit[hidden], #dpFix[hidden] { display: none; }
+#dpFix { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+#dpFix .muted { margin: 0; }
+#dpFix button { min-height: 32px; padding: 2px 10px; font-family: var(--font-ja); }
 #furiEdit .fehead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
 #furiEdit .fehead b { font-size: 1.6em; font-family: var(--font-ja); }
 #furiEdit .fehead .muted { margin: 0; }
@@ -404,6 +407,11 @@ details[open] > summary::before { transform: rotate(135deg); }
 .more { font-size: 12.5px; } .more summary { width: fit-content; color: var(--tint-text); cursor: pointer; padding: 2px 0; border-radius: 4px; }
 .more p { font-size: 12.5px; margin: 4px 0 8px; }
 .card > .more { margin: 0 0 8px; }
+/* 設定的進階項目：平常收起來 */
+.adv { border-bottom: 0.5px solid var(--separator); }
+.adv:last-child { border-bottom: 0; }
+.adv > summary { padding: 12px 0; color: var(--label); cursor: pointer; border-radius: 4px; }
+.adv > summary .muted { margin-left: 6px; font-size: 12.5px; }
 /* 滑桿：名稱和數值在上、滑桿在下，兩欄 */
 .setrow.slds { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 24px; padding: 12px 0; }
 .sld { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; min-width: 0; }

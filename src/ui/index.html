@@ -79,6 +79,7 @@
       <b>選一首歌開始</b>
       <span>搜尋歌名、歌手，或貼上 YouTube／YouTube Music 網址</span>
       <button id="hintSearch">搜尋歌曲</button>
+      <button id="hintRecent" hidden>最近聽過的歌</button>
     </div></div>
     <div id="playerNotice" hidden></div>
     <div id="nowLine"></div>
@@ -214,67 +215,22 @@
       </section>
 
       <section class="card">
-      <h3>YouTube 帳號</h3>
-      <div class="setrow">
-        <span id="ytAcct" class="muted">讀取中…</span>
-        <button id="ytLogin" class="primary" hidden>登入 YouTube</button>
-        <button id="ytLogout" hidden>登出</button>
-        <span class="muted hint">用 <b>Premium</b> 帳號登入，播放就沒有廣告。共用電腦用完請登出。</span>
-        <details class="more" id="ytHelp"><summary>怎麼登入？安全嗎？</summary><p class="muted">會開一個獨立的 Chrome 或 Edge 視窗，在 Google 官方頁面登入；程式看不到也不會存你的密碼。登入狀態存在這台電腦。</p></details>
-      </div>
-      </section>
-
-      <section class="card">
-      <h3>中文翻譯</h3>
-      <div class="setrow">
-        <label class="sw"><input type="checkbox" id="setTrans"> 整首歌詞翻成中文</label>
-        <span id="setTransState" class="muted"></span>
-        <span class="muted hint">也可以用影片下方的「中文翻譯」按鈕開關。</span>
-      </div>
-      <div class="setrow">
-        <label class="sw"><input type="checkbox" id="setDictZh"> 查字典時顯示中文意思</label>
-        <span class="muted hint">關掉只顯示英文解釋，會快一點。</span>
-      </div>
-      <div class="setrow">
-        <label class="sw"><input type="checkbox" id="setDictAi"> 查字典時用 AI 依歌詞校對</label>
-        <span class="muted hint">依整句歌詞確認讀音和意思。每次約幾秒，花費很少，要填 AI 金鑰。</span>
-      </div>
-      <div class="setrow">
-        <label class="sw"><input type="checkbox" id="setAiAlign"> 歌詞沒有時間軸時，自動用 AI 對時</label>
-        <span class="muted hint">要填 Gemini 金鑰。一首約 1～3 分鐘，免費額度內不用錢；結果按「套用」才會改。</span>
-      </div>
-      <div class="setrow">
-        <label class="sw"><input type="checkbox" id="setTitleAi"> 找歌詞時用 AI 認出歌名和歌手</label>
-        <span class="muted hint">影片標題很雜時比較找得到。約多等 2～5 秒，花費很少，要填 AI 金鑰。</span>
-      </div>
-
-      <h4>AI 翻譯服務 <span id="aiState" class="muted"></span></h4>
-      <div id="aiProvs" class="provs">
-        <button data-prov="gemini"><b>Gemini</b><small>Google｜有免費額度</small><i></i></button>
-        <button data-prov="deepseek"><b>DeepSeek</b><small>很便宜｜要儲值</small><i></i></button>
-        <button data-prov="claude"><b>Claude</b><small>翻得最好｜要儲值</small><i></i></button>
-      </div>
-      <div class="aibox">
-        <div class="setrow">
-          <span class="lbl">API 金鑰</span>
-          <input type="password" id="aiKey" aria-label="API 金鑰" autocomplete="off" spellcheck="false">
-          <button id="aiKeySave" class="primary">儲存</button>
-          <button id="aiKeyDel" class="danger" title="刪除這個服務的金鑰">刪除</button>
-        </div>
-        <p id="aiHow" class="muted hint"></p>
-        <div class="setrow">
-          <span class="lbl">模型</span>
-          <select id="aiModel" aria-label="AI 模型"></select>
-          <button id="aiTest">測試金鑰</button>
-          <span id="aiTestState" class="muted"></span>
-        </div>
-        <div id="aiCost" class="cost"></div>
-      </div>
-      <p class="muted gnote">沒填金鑰時用 Google 翻譯。金鑰只存在這台電腦。機器翻譯可能不準確，僅供參考。</p>
-      </section>
-
-      <section class="card">
       <h3>字幕顯示</h3>
+      <div class="setrow">
+        <span class="lbl">振假名</span>
+        <select id="furi" aria-label="振假名"><option value="hira">平假名</option><option value="kata">片假名</option><option value="off">不顯示</option></select>
+        <span id="furiState" class="muted"></span>
+      </div>
+      <div class="setrow">
+        <span class="lbl">羅馬拼音</span>
+        <label class="sw"><input type="checkbox" id="roOn"> 顯示羅馬拼音</label>
+        <select id="roWhere" aria-label="羅馬拼音顯示在哪裡" title="羅馬拼音顯示在哪裡">
+          <option value="both">字幕和歌詞串</option>
+          <option value="sub">只在字幕</option>
+          <option value="list">只在歌詞串</option>
+        </select>
+        <span class="muted hint">例如 kimi no namae。讀音是自動判斷的，偶爾會錯；點漢字，按「改讀音」就能改。</span>
+      </div>
       <div class="setrow">
         <span class="lbl">字幕位置</span>
         <select id="subPos" aria-label="字幕位置">
@@ -283,6 +239,7 @@
           <option value="list">只看右邊歌詞串</option>
         </select>
       </div>
+      <details class="adv"><summary>大小、顏色和效果</summary>
       <div class="setrow slds">
         <div class="sld"><span class="lbl">字幕大小</span><b class="val" id="cSubV"></b><input type="range" id="cSub" aria-label="字幕大小" min="0.6" max="2.5" step="0.05"></div>
         <div class="sld"><span class="lbl">歌詞串大小</span><b class="val" id="cListV"></b><input type="range" id="cList" aria-label="歌詞串大小" min="0.7" max="2" step="0.05"></div>
@@ -326,21 +283,8 @@
         <button id="resetLook" title="字幕的樣式、大小、顏色和位置">樣式、大小、顏色和位置</button>
         <span class="muted hint">字幕疊在影片上或全螢幕時，可以用滑鼠拖動。</span>
       </div>
-      <div class="setrow">
-        <span class="lbl">振假名</span>
-        <select id="furi" aria-label="振假名"><option value="hira">平假名</option><option value="kata">片假名</option><option value="off">不顯示</option></select>
-        <span id="furiState" class="muted"></span>
-      </div>
-      <div class="setrow">
-        <span class="lbl">羅馬拼音</span>
-        <label class="sw"><input type="checkbox" id="roOn"> 顯示羅馬拼音</label>
-        <select id="roWhere" aria-label="羅馬拼音顯示在哪裡" title="羅馬拼音顯示在哪裡">
-          <option value="both">字幕和歌詞串</option>
-          <option value="sub">只在字幕</option>
-          <option value="list">只在歌詞串</option>
-        </select>
-        <span class="muted hint">例如 kimi no namae。讀音是自動判斷的，偶爾會錯；點振假名可以改。</span>
-      </div>
+      </details>
+      <details class="adv"><summary>標出生字和 JLPT 等級</summary>
       <div class="setrow">
         <span class="lbl">單字熟悉度</span>
         <label class="sw"><input type="checkbox" id="famOn"> 在歌詞串標示</label>
@@ -353,7 +297,7 @@
         </select>
         <span class="famlegend"><span class="fam-u">不會</span><span class="fam-l">學習中</span></span>
         <button id="famClear" title="單字本不受影響">清除自己標的熟悉度</button>
-        <span class="muted hint">在歌詞上按右鍵查字典，就能標「不會／學習中／已會」。加進單字本的字算「學習中」，複習間隔到 21 天算「已會」。</span>
+        <span class="muted hint">點歌詞的漢字，或在字上按右鍵查字典，就能標「不會／學習中／已會」。加進單字本的字算「學習中」，複習間隔到 21 天算「已會」。</span>
       </div>
       <div class="setrow">
         <span class="lbl">JLPT 等級</span>
@@ -367,6 +311,58 @@
         <span class="jlegend"><span class="jl jl5">N5</span><span class="jl jl4">N4</span><span class="jl jl3">N3</span><span class="jl jl2">N2</span><span class="jl jl1">N1</span></span>
         <span class="muted hint">在單字底下畫顏色線。等級依常用的參考表（JLPT 沒有公布官方單字表），表裡沒有的字不標。</span>
       </div>
+      </details>
+      </section>
+
+      <section class="card">
+      <h3>中文翻譯</h3>
+      <div class="setrow">
+        <label class="sw"><input type="checkbox" id="setTrans"> 整首歌詞翻成中文</label>
+        <span id="setTransState" class="muted"></span>
+        <span class="muted hint">也可以用影片下方的「中文翻譯」按鈕開關。</span>
+      </div>
+      <details class="adv"><summary>AI 翻譯服務 <span id="aiState" class="muted"></span></summary>
+      <div id="aiProvs" class="provs">
+        <button data-prov="gemini"><b>Gemini</b><small>Google｜有免費額度</small><i></i></button>
+        <button data-prov="deepseek"><b>DeepSeek</b><small>很便宜｜要儲值</small><i></i></button>
+        <button data-prov="claude"><b>Claude</b><small>翻得最好｜要儲值</small><i></i></button>
+      </div>
+      <div class="aibox">
+        <div class="setrow">
+          <span class="lbl">API 金鑰</span>
+          <input type="password" id="aiKey" aria-label="API 金鑰" autocomplete="off" spellcheck="false">
+          <button id="aiKeySave" class="primary">儲存</button>
+          <button id="aiKeyDel" class="danger" title="刪除這個服務的金鑰">刪除</button>
+        </div>
+        <p id="aiHow" class="muted hint"></p>
+        <div class="setrow">
+          <span class="lbl">模型</span>
+          <select id="aiModel" aria-label="AI 模型"></select>
+          <button id="aiTest">測試金鑰</button>
+          <span id="aiTestState" class="muted"></span>
+        </div>
+        <div id="aiCost" class="cost"></div>
+      </div>
+      <p class="muted gnote">沒填金鑰時用 Google 翻譯。金鑰只存在這台電腦。機器翻譯可能不準確，僅供參考。</p>
+      </details>
+      <details class="adv"><summary>查字典、找歌詞和對時的選項</summary>
+      <div class="setrow">
+        <label class="sw"><input type="checkbox" id="setDictZh"> 查字典時顯示中文意思</label>
+        <span class="muted hint">關掉只顯示英文解釋，會快一點。</span>
+      </div>
+      <div class="setrow">
+        <label class="sw"><input type="checkbox" id="setDictAi"> 查字典時用 AI 依歌詞校對</label>
+        <span class="muted hint">依整句歌詞確認讀音和意思。每次約幾秒，花費很少，要填 AI 金鑰。</span>
+      </div>
+      <div class="setrow">
+        <label class="sw"><input type="checkbox" id="setAiAlign"> 歌詞沒有時間軸時，自動用 AI 對時</label>
+        <span class="muted hint">要填 Gemini 金鑰。一首約 1～3 分鐘，免費額度內不用錢；結果按「套用」才會改。</span>
+      </div>
+      <div class="setrow">
+        <label class="sw"><input type="checkbox" id="setTitleAi"> 找歌詞時用 AI 認出歌名和歌手</label>
+        <span class="muted hint">影片標題很雜時比較找得到。約多等 2～5 秒，花費很少，要填 AI 金鑰。</span>
+      </div>
+      </details>
       </section>
 
       <section class="card">
@@ -385,6 +381,17 @@
       </div>
       <p class="muted hint">換電腦或重灌前請先備份。備份<b>不含</b> AI 金鑰和 YouTube 登入。</p>
       <details class="more"><summary>備份了什麼？還原會蓋掉嗎？</summary><p class="muted">備份包含歌曲、單字本、學習紀錄和設定。還原時會合併，兩邊都有的保留較新的。程式每天也會自動備份一次，保留最近 7 天。</p></details>
+      </section>
+
+      <section class="card">
+      <h3>YouTube 帳號</h3>
+      <div class="setrow">
+        <span id="ytAcct" class="muted">讀取中…</span>
+        <button id="ytLogin" class="primary" hidden>登入 YouTube</button>
+        <button id="ytLogout" hidden>登出</button>
+        <span class="muted hint">用 <b>Premium</b> 帳號登入，播放就沒有廣告。共用電腦用完請登出。</span>
+        <details class="more" id="ytHelp"><summary>怎麼登入？安全嗎？</summary><p class="muted">會開一個獨立的 Chrome 或 Edge 視窗，在 Google 官方頁面登入；程式看不到也不會存你的密碼。登入狀態存在這台電腦。</p></details>
+      </div>
       </section>
 
       <section class="card">
@@ -521,7 +528,7 @@
           <input id="vFilter" placeholder="搜尋單字本" aria-label="搜尋單字本" spellcheck="false">
           <button id="vAnki" title="有搜尋字時，只匯出搜尋到的"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="lb">匯出到 Anki</span></button>
         </div>
-        <p class="muted">在歌詞上<b>按右鍵</b>查字典，就能加入單字。讀音或意思不對，按 <svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg> 修改。</p>
+        <p class="muted"><b>點歌詞的漢字</b>，或在字上按右鍵查字典，就能加入單字。讀音或意思不對，按 <svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg> 修改。</p>
         <div id="vCard" hidden>
           <div class="vcount muted" id="vLeft"></div>
           <div class="vword" id="vWord"></div>
@@ -593,13 +600,13 @@
     <button id="feSave" class="primary">儲存 (Enter)</button>
     <button id="feReset" title="刪掉修改，回到字典讀音">還原</button>
     <button id="feCancel">取消 (Esc)</button>
-    <button id="feLookup" title="查這個詞的意思">查字典</button>
   </div>
 </div>
 
 <div id="dictPop" role="dialog" aria-label="字典" hidden>
   <div class="dphead"><b id="dpWord"></b><span id="dpRead"></span><button id="dpClose" title="關閉 (Esc)" aria-label="關閉字典"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div id="dpMorph" class="muted"></div>
+  <div id="dpFix" hidden></div>
   <div id="dpAi" hidden></div>
   <div id="dpBody"></div>
   <div id="dpFam" class="row famrow" role="group" aria-label="這個字我…">

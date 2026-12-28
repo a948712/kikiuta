@@ -1,5 +1,5 @@
 // 歌單與學習進度
-// 'playlists' = { lists: { 名稱: [影片ID] }, cur: 名稱或 '*'（全部已儲存的歌曲） }
+// 'playlists' = { lists: { 名稱: [影片ID] }, cur: 名稱、'*'（全部已儲存的歌曲）或 '**'（最近聽過，沒儲存的也有） }
 // 'progress'  = { 影片ID: 'new' | 'learning' | 'done' }（自己標的；沒標就依聽寫紀錄自動判斷）
 // 'plMeta'    = { 影片ID: { title, artist } }：從 YouTube Music／YouTube 播放清單匯入、還沒存歌詞的歌的名字
 import type { Progress } from '../base/saved.ts';
@@ -24,8 +24,14 @@ const PROGRESS_NAME = { new: '新歌', learning: '練習中', done: '學過' };
 let plIds = [];   // 清單上現在的歌，照順序
 const plData = () => {
   const { lists = {}, cur = '*' } = store.get('playlists', {});
-  return { lists, cur: cur === '*' || lists[cur] ? cur : '*' };
+  return { lists, cur: cur === '*' || cur === RECENT || lists[cur] ? cur : '*' };
 };
+const RECENT = '**', isReal = (cur: string) => cur !== '*' && cur !== RECENT;
+/** 最近聽過的歌，新的在前面（聽不到 10 秒的不算） */
+function recentIds() {
+  return Object.entries(stats.songs).filter(([, s]) => s.last && s.listen >= 10).sort((a, b) => b[1].last - a[1].last).slice(0, 30).map(([id]) => id);
+}
+const idsOf = (d, lib) => (d.cur === '*' ? libIds(lib) : d.cur === RECENT ? recentIds() : d.lists[d.cur]);
 function progressOf(id) {
   const p = store.peek('progress', {})[id];
   if (p) return p;
@@ -40,8 +46,8 @@ function songScore(id, dt) {
   return { n: total ? Math.min(n, total) : n, total, rate: n ? Math.round(r.ok / n * 100) : null };
 }
 const metaName = (m) => (m ? `${m.title}${m.artist ? ' / ' + m.artist : ''}` : '');
-// 播得了的歌：存過歌詞的，或從播放清單匯入的（播到時會自動找歌詞）
-const plCanPlay = (id, lib, meta) => !!(lib[id] || meta[id]);
+// 播得了的歌：存過歌詞的，從播放清單匯入的，或最近聽過的（後兩種播到時會自動找歌詞）
+const plCanPlay = (id, lib, meta) => !!(lib[id] || meta[id] || stats.songs[id]);
 // 把播放清單（find/search.ts 的 showPlaylist）整個建成一個歌單；同名的歌單就把沒有的歌加到後面
 export function plImport(title, items) {
   items = (items || []).filter(v => v && /^[\w-]{11}$/.test(v.id));
@@ -75,11 +81,12 @@ export function renderPlist() {
   const sel = $('#plSel'); sel.innerHTML = '';
   const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
   add('*', `（全部已儲存的歌曲 ${Object.keys(lib).length} 首）`);
+  add(RECENT, '（最近聽過）');
   for (const [name, ids] of Object.entries(d.lists)) add(name, `${name}（${ids.length} 首）`);
   sel.value = d.cur;
-  const real = d.cur !== '*';
+  const real = isReal(d.cur);
   $('#plRename').disabled = !real; $('#plDel').disabled = !real;
-  const ids = plIds = real ? d.lists[d.cur] : libIds(lib);
+  const ids = plIds = idsOf(d, lib);
   const dt = dictTotals();
   const ol = $('#plList');
   const cnt = { new: 0, learning: 0, done: 0 }; let ok = 0, all = 0;
@@ -87,7 +94,7 @@ export function renderPlist() {
     const s = lib[id], pg = progressOf(id), sc = songScore(id, dt);
     cnt[pg]++;
     const r = dt[id]; if (r) { ok += r.ok; all += r.ok + r.retry + r.shown; }
-    const m = !s && meta[id], listen = (stats.songs[id] || {}).listen || 0;
+    const m = !s && (meta[id] || (stats.songs[id] && { title: stats.songs[id].title || id, artist: '' })), listen = (stats.songs[id] || {}).listen || 0;
     const name = s ? libName(s, id) : m ? `${metaName(m)}（還沒存歌詞）` : `${id}（已從歌曲清單刪除）`;
     const text = [
       sc.n ? `聽寫 ${sc.n}${sc.total ? '/' + sc.total : ''} 行・一次對 ${sc.rate}%` : '還沒聽寫',
@@ -103,7 +110,8 @@ export function renderPlist() {
     : '';
   $('#plEmpty').textContent = ids.length ? '' : real
     ? '這個歌單還沒有歌。播一首歌，按「加入目前這首」。'
-    : '還沒有儲存的歌。播一首有歌詞的歌，按「儲存」或「加入目前這首」。';
+    : d.cur === RECENT ? '還沒有聽過的歌。播一首歌，就會出現在這裡。'
+    : '還沒有儲存的歌。開始練習的歌會自動存進來，也可以按「儲存」。';
   $('#plAuto').checked = store.get('plAuto', true);
   $('#plShuffle').checked = store.get('plShuffle', false);
   $('#plStop').hidden = !plPlaying;
@@ -267,10 +275,10 @@ export function initPlaylists() {
   $('#plName').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') $('#plNameOk').click(); if (e.key === 'Escape') $('#plNameCancel').click(); };
   $('#plNameOk').onclick = () => {
     const name = $('#plName').value.trim().slice(0, 30);
-    if (!name || name === '*') return;
+    if (!name || !isReal(name)) return;
     const d = plData();
     if (d.lists[name] && !(plNameFor === 'rename' && name === d.cur)) { askDialog('已經有同名的歌單了。', ['知道了']); return; }
-    if (plNameFor === 'rename' && d.cur !== '*') {
+    if (plNameFor === 'rename' && isReal(d.cur)) {
       const ids = d.lists[d.cur]; delete d.lists[d.cur]; d.lists[name] = ids;
     } else d.lists[name] = d.lists[name] || [];
     d.cur = name;
@@ -278,7 +286,7 @@ export function initPlaylists() {
     plSave(d);
   };
   $('#plDel').onclick = async () => {
-    const d = plData(); if (d.cur === '*') return;
+    const d = plData(); if (!isReal(d.cur)) return;
     if ((await askDialog(`刪除歌單「${d.cur}」？（歌曲和學習紀錄會保留）`, ['刪除', '取消'])) !== 0) return;
     delete d.lists[d.cur]; d.cur = '*'; plSave(d);
   };
@@ -288,7 +296,7 @@ export function initPlaylists() {
     if (!hasLyrics()) { showToast('這首還沒有歌詞，先套用歌詞再加入。'); return; }
     if (!store.peek('library', {})[song.id]) $('#saveBtn').click();     // 先存進歌曲清單（有歌詞，會馬上存）
     const d = plData();
-    if (d.cur === '*') {
+    if (!isReal(d.cur)) {
       if (!Object.keys(d.lists).length) d.lists['我的歌單'] = [];
       d.cur = Object.keys(d.lists)[0];
     }
@@ -298,12 +306,15 @@ export function initPlaylists() {
     showToast(`已加入「${d.cur}」。`);
     plSave(d);
   };
+  // 還沒選歌的畫面：直接打開最近聽過的歌
+  $('#hintRecent').hidden = !recentIds().length;
+  $('#hintRecent').onclick = () => { store.set('playlists', { ...plData(), cur: RECENT }); showTab('plist'); };
   $('#plAuto').onchange = (e) => store.set('plAuto', e.target.checked);
   $('#plShuffle').onchange = (e) => store.set('plShuffle', e.target.checked);
   $('#plPlay').onclick = (e) => {
     e.target.blur();
     const d = plData(), lib = store.peek('library', {});
-    const ids = d.cur === '*' ? libIds(lib) : d.lists[d.cur];
+    const ids = idsOf(d, lib);
     plStart(ids || [], 0);
   };
   $('#plStop').onclick = () => { plPlaying = null; if (plWait) plWait.cancel(); renderPlist(); };

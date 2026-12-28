@@ -162,6 +162,7 @@ export function initDictPopup() {
     if (!old) logDay('words');
     setAddBtn();
     App.emit('vocabChange');
+    if (card.vid && card.vid === popCtx.vid) App.emit('practice', card.vid);
   };
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !$('#dictPop').hidden && !hit(e, '#furiEdit')) { closeDict(); e.stopPropagation(); }   // 正在改讀音：先關改讀音的小視窗

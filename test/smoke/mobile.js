@@ -50,8 +50,18 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       const n = await p.$$eval('#dPool button:not([disabled])', l => l.length); must(n, '沒有方塊');
       await tap('#dPool button'); 
     });
+    await step('點影片上字幕的漢字查字典', async () => {
+      await tap('.tab[data-tab=view]'); await p.evaluate(() => { window.__yt.t = 6; window.__yt.playVideo(); }); await p.waitForSelector('#nowLine ruby', { timeout: 4000 }); await p.evaluate(() => window.__yt.pauseVideo());
+      await p.locator('#nowLine ruby').first().tap({ timeout: 4000 }); await wait(700); must(await p.isVisible('#dictPop'), '字典沒開');
+      await tap('#dpFix button'); await tap('#feCancel'); await tap('#dpClose');
+    });
     await step('長按歌詞查字典', async () => {
       await tap('.tab[data-tab=view]'); await wait(200);
+      // 切回歌詞、換行時清單會慢慢捲過去：停下來再按，不然按住的時候字已經移走了
+      await p.evaluate(async () => {
+        const el = document.querySelector('#lyrics li:nth-child(2)');
+        for (let y = null, same = 0, n = 0; same < 5 && n < 40; n++) { const t = el.getBoundingClientRect().y; same = t === y ? same + 1 : 0; y = t; await new Promise(x => setTimeout(x, 100)); }
+      });
       await p.evaluate(async () => {
         const el = document.querySelector('#lyrics li:nth-child(2) ruby'), r = el.getBoundingClientRect();
         const T = (n) => { const t = new Touch({ identifier: 1, target: el, clientX: r.x + 4, clientY: r.y + r.height - 6 }); el.dispatchEvent(new TouchEvent(n, { bubbles: true, cancelable: true, touches: n === 'touchend' ? [] : [t], changedTouches: [t] })); };
@@ -102,7 +112,7 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       const gap = await p.evaluate(async () => { const b = document.body.className; document.body.classList.remove('sub-overlay'); document.body.classList.add('sub-below'); document.querySelector('#mBar').before(document.querySelector('#nowLine')); const g = document.querySelector('#nowLine').getBoundingClientRect().top - document.querySelector('#playerWrap').getBoundingClientRect().bottom; document.querySelector('#playerWrap').append(document.querySelector('#nowLine')); document.body.className = b; return g; });
       must(gap >= 0, '字幕框被影片蓋住 ' + gap);
     });
-    await step('中文翻譯', async () => { await tap('#mZh'); await wait(1200); must(/中文：/.test(await p.textContent('#lyrics')), '沒有中文'); });
+    await step('中文翻譯（新使用者預設開）', async () => { await wait(1200); must(await p.isVisible('#mZh.on') && /中文：/.test(await p.textContent('#lyrics')), '沒有中文'); });
     await step('全螢幕：進入、控制列、離開；橫拿也可以', async () => {
       await tap('#mFsBtn'); await wait(300); must(await p.isVisible('#mfsPlay'), '沒有控制列'); await tap('#mfsNext'); await tap('#mfsExit'); await wait(200);
       const v = p.viewportSize(); await p.setViewportSize({ width: v.height, height: v.width }); await wait(300);

@@ -113,13 +113,14 @@ html.m .msheet[hidden] { display:none; }
 html.m #sync.active #mTapRow { display:flex; flex-wrap:wrap; gap:8px; position:sticky; top:-10px; z-index:2; background:var(--bg); padding:8px 0; }
 .mtapbig { flex-basis:100%; min-height:64px !important; font-size:1.15em; }
 
-/* ---- 字典、文法解說、改讀音：從下面滑出來的面板 ---- */
+/* ---- 字典、文法解說、改讀音：從下面滑出來的面板（改讀音從字典打開，要在字典上面） ---- */
 html.m #dictPop, html.m #gramPop, html.m #furiEdit {
   left:0 !important; right:0 !important; top:auto !important; bottom:0 !important;
   width:auto !important; max-width:none !important; max-height:72dvh;
   border-radius:16px 16px 0 0; border-width:1px 0 0; z-index:6000;
   padding-bottom:calc(14px + env(safe-area-inset-bottom)); box-shadow:0 -10px 30px rgba(0,0,0,.55);
 }
+html.m #furiEdit { z-index:6001; }
 html.m #toast { top:auto; bottom:calc(76px + env(safe-area-inset-bottom)); width:max-content; max-width:92vw; padding:8px 14px; font-size:14px; z-index:7000; }
 html.m body.m-fs #toast { top:calc(64px + env(safe-area-inset-top)); bottom:auto; }   /* 全螢幕時放上面，不要蓋住字幕和按鈕 */
 html.m #playerHint { padding:0 16px; text-align:center; }

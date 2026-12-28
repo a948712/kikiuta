@@ -11,7 +11,7 @@ import { lyricSig, song } from '../song.ts';
 
 /** 整首歌詞中文翻譯的狀態。翻過的存在 'zh:<影片ID>' */
 export const trans = {
-  on: store.get('trans', false),
+  on: store.get('trans', store.isNew()),
   /** 已經替哪一份歌詞選過翻譯來源；改成 null 再 checkTrans() 就會重新選 */
   shownFor: null,
   /** Google 翻譯正在翻哪部影片 */
