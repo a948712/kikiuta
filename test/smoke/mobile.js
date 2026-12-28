@@ -57,15 +57,12 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
     });
     await step('長按歌詞查字典', async () => {
       await tap('.tab[data-tab=view]'); await wait(200);
-      // 切回歌詞、換行時清單會慢慢捲過去：停下來再按，不然按住的時候字已經移走了
-      await p.evaluate(async () => {
-        const el = document.querySelector('#lyrics li:nth-child(2)');
-        for (let y = null, same = 0, n = 0; same < 5 && n < 40; n++) { const t = el.getBoundingClientRect().y; same = t === y ? same + 1 : 0; y = t; await new Promise(x => setTimeout(x, 100)); }
-      });
       await p.evaluate(async () => {
         const el = document.querySelector('#lyrics li:nth-child(2) ruby'), r = el.getBoundingClientRect();
         const T = (n) => { const t = new Touch({ identifier: 1, target: el, clientX: r.x + 4, clientY: r.y + r.height - 6 }); el.dispatchEvent(new TouchEvent(n, { bubbles: true, cancelable: true, touches: n === 'touchend' ? [] : [t], changedTouches: [t] })); };
-        T('touchstart'); await new Promise(x => setTimeout(x, 800)); T('touchend');
+        // 按住的時候清單往下移（像上面多了一行翻譯狀態）：還是要查一開始按的那個字
+        T('touchstart'); await new Promise(x => setTimeout(x, 200)); const li = document.querySelector('#lyrics li'); li.style.marginTop = '90px';
+        await new Promise(x => setTimeout(x, 600)); T('touchend'); li.style.marginTop = '';
       });
       await wait(700); must(await p.isVisible('#dictPop'), '字典沒開'); must(/夜|night/.test(await p.textContent('#dictPop')), '字典沒內容');
       await p.keyboard.press('Escape'); await wait(150); if (await p.isVisible('#dictPop')) await tap('#dictPop .close, #dictPop button[title*="關"]');
