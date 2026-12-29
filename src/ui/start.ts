@@ -38,6 +38,7 @@ import { initSing } from './lyrics/sing.ts';
 import { initSubtitle } from './lyrics/subtitle.ts';
 import { initTapLine } from './lyrics/tapline.ts';
 import { initTapSync } from './lyrics/tapsync.ts';
+import { initTapWords } from './lyrics/tapwords.ts';
 import { initFurigana } from './lyrics/text.ts';
 import { initTokenizer } from './lyrics/tokenizer.ts';
 import { initLyricsView, setLines } from './lyrics/view.ts';
@@ -102,6 +103,7 @@ export function start(mobile?: () => void) {
   initEditor();
   initFinder();
   initTapSync();
+  initTapWords();
   initLibrary();
   setLines([]);   // 還沒有歌詞的畫面
 

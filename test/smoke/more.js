@@ -612,9 +612,10 @@ const steps = {
     for (const colorScheme of ['light', 'dark']) {
       const { c, p, json } = await open(b, errs, { progOn: 'true', trans: 'true', library: JSON.stringify({ ppppppppppp: song(lrc) }) }, {}, { ctx: { colorScheme, viewport: { width: 1366, height: 768 } } });
       const set = (id, v) => p.evaluate(([id, v]) => { const s = document.querySelector(id); s.value = v; s.dispatchEvent(new Event(s.type === 'color' ? 'input' : 'change', { bubbles: true })); }, [id, v]);
+      // 10.4 秒：第三行「夢を見ていた」（9 秒）唱了 1.4 秒，照這首歌的速度「夢を」唱完、正在唱「見」（唱過和正在唱的都有振假名）
       const play = async () => {
         await p.evaluate(() => { const s = document.querySelector('#library'); s.value = 'ppppppppppp'; s.dispatchEvent(new Event('change')); }); await p.waitForSelector('#lyrics ruby', { timeout: 15000, state: 'attached' });
-        await p.evaluate(() => { window.__yt.t = 11; window.__yt._set(1); }); await p.waitForSelector('#nowLine ruby.k-now', { timeout: 5000, state: 'attached' }); await p.waitForSelector('#nowLine .zhline', { timeout: 5000, state: 'attached' });
+        await p.evaluate(() => { window.__yt.t = 10.4; window.__yt._set(1); }); await p.waitForSelector('#nowLine ruby.k-now', { timeout: 5000, state: 'attached' }); await p.waitForSelector('#nowLine .zhline', { timeout: 5000, state: 'attached' });
       };
       await play();
       // 字幕長什麼樣子：文字、振假名、中文、唱過的字、正在唱的字

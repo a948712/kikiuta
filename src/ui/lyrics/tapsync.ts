@@ -11,10 +11,12 @@ import { setOffset } from './offset.ts';
 import { setLines } from './view.ts';
 import { now, onEnd, seek } from '../player/youtube.ts';
 import { showTab } from '../shell/tabs.ts';
+import { isWordMode, renderWords } from './tapwords.ts';
 
 export let syncing = null;      // { lines, next, offset }
 function setSyncing(v) { syncing = v; song.tapping = !!v; }
 function renderSync() {
+  if (isWordMode()) return renderWords();
   const src = syncing ? syncing.lines : song.lines;
   const ol = $('#syncList'); ol.innerHTML = '';
   src.forEach((l, i) => {
@@ -59,6 +61,7 @@ export function initTapSync() {
   // 換歌、或對時到一半換了別份歌詞：這次對時作廢（不然歌詞會停住不跟著播，按「完成」還會換回舊的歌詞）
   for (const ev of ['videoChange', 'linesChange'] as const) App.on(ev, () => { setSyncing(null); if (panelOpen('sync')) renderSync(); });
   App.on('tabChange', (n) => { if (n === 'sync') renderSync(); });
+  $('#syncUnit').addEventListener('change', () => { if (!isWordMode()) renderSync(); });
   onEnd(() => (syncing ? 'stay' : undefined));   // 不要換下一首，不然打好的點會不見
   document.addEventListener('keydown', (e) => {
     if (!syncing || !panelOpen('sync') || keyTaken(e)) return;

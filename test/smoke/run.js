@@ -506,6 +506,42 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     const out = fs.readFileSync(await dl.path(), 'utf8');
     if (!/\.lyricsfile\.yaml$/.test(dl.suggestedFilename()) || !out.includes('words:') || !out.includes('text: "見て"') || !out.includes('title: "テスト"')) throw new Error(dl.suggestedFilename() + '\n' + out);
   });
+  await step('逐字打拍：放慢、每個字按一下、套用後演唱進度照打的時間亮、可以復原', async () => {
+    const off = parseFloat(await p.textContent('#offsetVal')) || 0;
+    const id = (t) => p.evaluate((x) => document.querySelector(x).click(), t);
+    await p.evaluate(() => Promise.resolve(__test.app).then(m => m.showTab('sync')));
+    await p.evaluate(() => { const s = document.querySelector('#syncUnit'); s.value = 'word'; s.dispatchEvent(new Event('change')); });
+    await id('#syncList li[data-i="1"]');   // 從第二行「君の声」開始
+    await id('#wordStart'); await p.waitForTimeout(100);
+    const rate = await p.evaluate(() => window.__yt.rate);
+    if (rate !== 0.75) throw new Error('沒有放慢 ' + rate);
+    const units = await p.$$eval('#syncList li.next .wu', l => l.map(x => x.textContent));
+    if (units.join('|') !== '君|の|声') throw new Error(units.join('|'));
+    for (const t of [6.3, 6.8, 7.2]) {
+      await p.evaluate((x) => { window.__yt.t = x; }, t + off); await p.keyboard.press(' ');
+      if (t === 6.3 && process.env.SMOKE_SHOT_WORDS) await p.screenshot({ path: process.env.SMOKE_SHOT_WORDS });
+    }
+    const done = await p.evaluate(() => document.querySelector('#syncList li[data-i="1"]').classList.contains('done'));
+    if (!done) throw new Error('第二行沒有打好');
+    await id('#wordDone'); await p.waitForTimeout(200);
+    const st = await p.evaluate(() => ({ lrc: document.querySelector('#lrcText').value, rate: window.__yt.rate, undo: !document.querySelector('#wordUndo').hidden }));
+    if (!st.lrc.includes('[00:06.30]<00:06.30>君<00:06.80>の<00:07.20>声') || st.rate !== 1 || !st.undo) throw new Error(JSON.stringify(st));
+    // 唱到 0.7 秒：「君」唱完、正在唱「の」
+    await p.evaluate((t) => { document.querySelector('[data-tab="view"]').click(); window.__yt.t = t; window.__yt.playVideo(); }, 7.0 + off);
+    await p.waitForTimeout(300);
+    const r = await p.evaluate(() => {
+      const nl = document.querySelector('#nowLine');
+      return { done: [...nl.querySelectorAll('.k-done')].map(x => (x.querySelector('.kb') || x).textContent).join(''), now: [...nl.querySelectorAll('.k-now')].map(x => (x.querySelector('.kb') || x).textContent).join('') };
+    });
+    await p.evaluate(() => window.__yt.pauseVideo());
+    if (r.done !== '君' || r.now !== 'の') throw new Error(JSON.stringify(r));
+    await p.evaluate(() => Promise.resolve(__test.app).then(m => m.showTab('sync')));
+    await id('#wordUndo'); await p.waitForTimeout(100);
+    const back = await p.evaluate(() => document.querySelector('#lrcText').value);
+    if (back.includes('<00:06.80>')) throw new Error('沒有復原 ' + back);
+    await p.evaluate(() => { const s = document.querySelector('#syncUnit'); s.value = 'line'; s.dispatchEvent(new Event('change')); });
+    await p.evaluate(() => Promise.resolve(__test.app).then(m => m.showTab('view')));
+  });
   await step('找歌詞結果很多時整頁能捲動、清單不會被壓扁', async () => {
     const many = Array.from({ length: 25 }, (_, i) => ({ id: 100 + i, trackName: 'アイドル ' + i, artistName: 'YOASOBI', duration: 200, syncedLyrics: '[00:01.00]夢を見ていた\n[00:05.00]君の声', plainLyrics: '夢を見ていた' }));
     await p.route('**/lrclib/search*', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(many) }));
@@ -758,6 +794,39 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     if (await p.evaluate(() => /失敗率/.test(document.body.innerHTML))) throw new Error('Gemini 警告還在');
     if (n !== 3) throw new Error('sent without key');
     await p.unroute('**/ai/align');
+  });
+  await step('AI 逐字對時：送切好的字給 Gemini，只用行內節奏對齊原本的行時間、可以復原（假的 Gemini 回應）', async () => {
+    await p.evaluate(() => Promise.resolve(__test.study).then(m => m.aiConfig({ provider: 'gemini', geminiKey: 'AIza-smoke-test' })));
+    let body = null;
+    // AI 整段晚 0.5 秒、每個字隔 0.3 秒；第二個字聽不清楚
+    await p.route('**/ai/words', async (r) => {
+      body = JSON.parse(r.request().postData());
+      const lines = body.lines.map(l => ({ n: l.n, t: l.units.map((_, k) => (k === 1 ? null : Math.round((l.start + 0.5 + k * 0.3) * 100) / 100)) }));
+      await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ lines, hit: lines.length, total: lines.length, provider: 'gemini', model: 'gemini-3.8-flash', usage: { inTok: 12000, outTok: 3000, usd: 0.02, free: true } }) });
+    });
+    const id = (t) => p.evaluate((x) => document.querySelector(x).click(), t);
+    await p.click('[data-tab="view"]');
+    await p.selectOption('#library', 'aaaaaaaaaaa'); await p.waitForTimeout(400);
+    const askBtn = await p.$('.askBtns button'); if (askBtn) { await askBtn.click(); await p.waitForTimeout(300); }
+    await p.evaluate(() => Promise.resolve(__test.app).then(m => m.showTab('sync')));
+    await p.evaluate(() => { const s = document.querySelector('#syncUnit'); s.value = 'word'; s.dispatchEvent(new Event('change')); });
+    const before = await p.evaluate(() => __test.app.lines.map(l => l.time));
+    await id('#wordAi');
+    await p.waitForFunction(() => /已套用/.test(document.querySelector('#wordState').textContent), null, { timeout: 5000 })
+      .catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(await p.evaluate(() => ({ st: document.querySelector('#wordState').textContent, msg: document.querySelector('.askMsg')?.textContent, lines: __test.app.lines.map(l => [l.time, l.text]) }))) + ' body=' + JSON.stringify(body)); });
+    const st = await p.evaluate(() => ({ lines: __test.app.lines.map(l => ({ time: l.time, text: l.text, words: l.words })), undo: !document.querySelector('#wordUndo').hidden, state: document.querySelector('#wordState').textContent }));
+    const sentOne = body.lines.find(l => l.units.length >= 3);
+    if (!sentOne || !sentOne.units.join('') || typeof sentOne.start !== 'number') throw new Error(JSON.stringify(body));
+    const got = st.lines[sentOne.n - 1];
+    if (!st.undo || !got.words || got.time !== before[sentOne.n - 1]) throw new Error(JSON.stringify({ st, sentOne }));
+    const ts = got.words.map(w => w.t);
+    if (ts[0] !== 0 || ts[2] !== 0.6 || !(ts[1] > 0 && ts[1] < 0.6)) throw new Error('行內節奏不對 ' + JSON.stringify(ts));
+    await id('#wordUndo'); await p.waitForTimeout(100);
+    if (await p.evaluate(() => __test.app.lines.some(l => l.words))) throw new Error('沒有復原');
+    await p.evaluate(() => { const s = document.querySelector('#syncUnit'); s.value = 'line'; s.dispatchEvent(new Event('change')); });
+    await p.evaluate(() => Promise.resolve(__test.study).then(m => m.aiConfig({ geminiKey: '' })));
+    await p.unroute('**/ai/words');
+    await p.evaluate(() => Promise.resolve(__test.app).then(m => m.showTab('view')));
   });
   part = 3;
   await step('AI 翻譯途中只改了歌詞時間：翻好的結果照用，不丟掉重翻；歌詞整份換掉時花費還是要記', async () => {

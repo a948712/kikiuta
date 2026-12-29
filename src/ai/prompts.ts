@@ -106,3 +106,26 @@ export function alignPrompt(lines: readonly string[], { title = '', duration = 0
     lines.map((l, i) => `${i + 1}|${l}`).join('\n'),
   ].filter(Boolean).join('\n\n');
 }
+
+// AI 逐字對時（Gemini 聽 YouTube 影片，給卡拉 OK 每個字開始唱的時間）
+export const WORDS_SYSTEM = [
+  '你是卡拉 OK 的逐字對時員。你會拿到一部 YouTube 音樂影片，和這首歌的幾行歌詞。每一行已經用「|」切成一個一個要亮的字（漢字詞、假名、英文單字），也附上這一行大約開始唱的時間。',
+  '請仔細聽影片的歌聲，寫出每一個字「開始唱」的時間（以影片開頭為 0 秒）。',
+  '規則：',
+  '- 每一行都要回，編號照抄；t 的個數要跟這一行切出來的字一樣多，順序一樣。',
+  '- 時間用「分:秒」的字串，秒寫到小數點後兩位，例如 "0:05.23"、"1:23.40"。不要把分和秒黏成一個數字（1 分 6 秒不是 106）。',
+  '- 照實際聽到的唱法：拉長音、換氣停頓、搶拍、連音的地方，時間要跟著拉開或靠近，不要平均分配。',
+  '- 同一行的時間由小到大；第一個字通常在附上的時間前後 1 秒內。',
+  '- 聽不清楚的字填 null，不要用猜的；整行都聽不到就整行都填 null。',
+  '只輸出一個 JSON 物件，不要其他文字：{"lines":[{"n":12,"t":["0:06.30","0:06.82",null,"0:07.20"]}]}',
+].join('\n');
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+export function wordsPrompt(lines: readonly { n: number; start: number | null; units: readonly string[] }[], { title = '', duration = 0 } = {}) {
+  return [
+    title ? `影片標題：${title}` : '',
+    duration ? `影片長度：${duration} 秒` : '',
+    `歌詞（共 ${lines.length} 行，「編號 [大約開始的時間] 切好的字」）：`,
+    lines.map((l) => `${l.n} [${l.start == null ? '?' : clock(l.start)}] ${l.units.map((u) => u.replace(/\|/g, '｜')).join('|')}`).join('\n'),
+  ].filter(Boolean).join('\n\n');
+}

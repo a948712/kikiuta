@@ -292,3 +292,47 @@ test('用 DeepSeek 時不會每次先去連 Google 抓模型清單', async () =>
       assert.deepEqual(asked, ['deepseek']);
     });
 });
+
+test('AI 逐字對時：wordsParse 字數對不上的行不用、分秒黏在一起的換回秒數', () => {
+  const { wordsParse } = require('../src/ai/parse.ts');
+  const want = new Map([[1, 3], [2, 2], [3, 2]]);
+  const r = wordsParse('{"lines":[{"n":1,"t":["0:06.30","0:06.82",null]},{"n":2,"t":["0:09.1"]},{"n":3,"t":[null,"0:12.0"]},{"n":1,"t":["0:01","0:02","0:03"]}]}', want, 200);
+  assert.deepEqual(r.lines, [{ n: 1, t: [6.3, 6.82, null] }]);   // 2 字數不對；3 只聽到一個；第二次的 1 不要
+  // 回應被截斷：撈出完整的行
+  assert.deepEqual(wordsParse('{"lines":[{"n":2,"t":["0:09.1","0:09.6"]},{"n":3,"t":["0:1', want).lines, [{ n: 2, t: [9.1, 9.6] }]);
+  // 106.3 是 1:06.3
+  const glued = wordsParse('{"lines":[{"n":1,"t":[50.1,55.2,58.3]},{"n":2,"t":[106.3,107.1]},{"n":3,"t":[112.5,113.0]}]}', want, 200);
+  assert.ok(glued.fixedMinSec);
+  assert.deepEqual(glued.lines[1].t, [66.3, 67.1]);
+});
+
+test('/ai/words：把影片網址和切好的字交給 Gemini，回每個字的時間', async () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { createAiService } = require('../src/desktop/ai.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-words-'));
+  const svc = createAiService({ getUserDataDir: () => dir, safeStorage: null });
+  svc.aiSave({ provider: 'gemini', geminiKey: 'AIza-test', geminiModel: 'gemini-3.8-flash' });
+  const sent = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url, opt) => {
+    sent.push({ url, b: JSON.parse(opt.body) });
+    return new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: '{"lines":[{"n":2,"t":["0:06.30","0:06.80","0:07.20"]}]}' }] } }],
+      usageMetadata: { promptTokenCount: 9000, candidatesTokenCount: 100 },
+    }), { status: 200 });
+  };
+  try {
+    const { Readable } = require('stream');
+    const req = Readable.from([Buffer.from(JSON.stringify({ videoId: 'abcdefghijk', duration: 200, lines: [{ n: 2, start: 6.2, units: ['君', 'の', '声'] }] }))]);
+    req.method = 'POST';
+    const out = await new Promise((resolve) => {
+      const res = { writeHead() {}, setHeader() {}, on() {}, writableEnded: false, end(d) { this.writableEnded = true; resolve(JSON.parse(d)); } };
+      svc.aiRoute('/ai/words', req, res);
+    });
+    assert.equal(out.error, undefined, out.error);
+    assert.deepEqual(out.lines, [{ n: 2, t: [6.3, 6.8, 7.2] }]);
+    assert.equal(out.model, 'gemini-3.8-flash');
+    assert.equal(sent[0].b.contents[0].parts[0].fileData.fileUri, 'https://www.youtube.com/watch?v=abcdefghijk');
+    assert.match(sent[0].b.contents[0].parts[1].text, /2 \[0:06\.2\] 君\|の\|声/);
+  } finally { global.fetch = realFetch; fs.rmSync(dir, { recursive: true, force: true }); }
+});
