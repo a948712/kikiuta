@@ -6,8 +6,9 @@ const M = require('../src/core/syncmerge.ts');
 const { syncRoute } = require('../src/worker/sync.ts');
 const { fakeEnv } = require('./fixtures/sync-env.js');
 
-const ROOM = 'r'.repeat(43);
-const ask = async (env, body, room = ROOM) => { const u = new URL(`https://k.test/sync?room=${room}`); const r = await syncRoute(new Request(u, { method: 'POST', body: JSON.stringify(body) }), u, env); return { status: r.status, ...await r.json() }; };
+const ROOM = 'r'.repeat(43), PASS = 'p'.repeat(43), U = new URL('https://k.test/sync');
+const auth = (room = ROOM, pass = PASS) => ({ 'X-Sync-Room': room, ...(pass && { 'X-Sync-Pass': pass }) });
+const ask = async (env, body, room = ROOM, pass = PASS, ip = '1.2.3.4') => { const r = await syncRoute(new Request(U, { method: 'POST', headers: { ...auth(room, pass), 'cf-connecting-ip': ip }, body: JSON.stringify(body) }), U, env); return { status: r.status, ...await r.json() }; };
 const row = (n, data = 'x') => ({ id: String(n).padStart(24, '0'), data });
 
 test('同步碼：打錯一個字、對調看得出來；容易看錯的字自動改；連結裡找得到', () => {
@@ -29,6 +30,7 @@ test('加密：同一組碼打得開，別組碼打不開；雲端看到的不�
   assert.deepEqual(await b.open(d), { name: 'vocab\x1f夜', value: '{"w":"夜"}' });
   assert.equal(await a.id('q'), await b.id('q'));
   assert.equal(a.room, b.room); assert.notEqual(a.room, x.room); assert.match(a.room, /^[\w-]{43}$/);
+  assert.equal(a.pass, b.pass); assert.notEqual(a.pass, x.pass); assert.match(a.pass, /^[\w-]{43}$/); assert.notEqual(a.pass, a.room);
   await assert.rejects(x.open(d));
   assert.equal((await b.open(await a.seal('n', null))).value, null);
 });
@@ -36,6 +38,7 @@ test('加密：同一組碼打得開，別組碼打不開；雲端看到的不�
 test('雲端：沒建立過的碼說找不到；只給後面的；別台先送了回 409；送過的標記記得', async () => {
   const env = fakeEnv();
   assert.equal((await ask(env, { op: 'pull', since: 0 })).status, 404);
+  assert.equal(env.rooms.get(ROOM).storage.sql.exec('SELECT name FROM sqlite_master').toArray().length, 0);   // 亂試的房間不佔空間
   assert.equal((await ask(env, { op: 'create' })).seq, 0);
   assert.equal((await ask(env, { op: 'push', base: 0, tag: 'tag-00001', rows: [row(1), row(2)] })).seq, 2);
   assert.equal((await ask(env, { op: 'push', base: 0, tag: 'tag-00002', rows: [row(3)] })).status, 409);
@@ -61,15 +64,46 @@ test('雲端：很多筆分頁給，不會漏也不會重複；太大、沒開�
   const got = []; let since = 0, more = true, pages = 0;
   while (more) { const j = await ask(env, { op: 'pull', since }); got.push(...j.rows.map(r => r.id)); since = j.seq; more = j.more; pages++; }
   assert.equal(got.length, 900); assert.equal(new Set(got).size, 900); assert.ok(pages > 1); assert.equal(since, 900);
-  const u = new URL(`https://k.test/sync?room=${ROOM}`), post = () => new Request(u, { method: 'POST', body: '{}' });
+  const u = U, post = () => new Request(u, { method: 'POST', headers: auth(), body: '{}' });
   assert.equal((await syncRoute(post(), u, {})).status, 501);
   assert.equal((await syncRoute(post(), u, { ...env, SYNC_LIMIT: { limit: async () => ({ success: false }) } })).status, 429);
-  assert.equal((await syncRoute(new Request(u, { method: 'POST', body: 'x'.repeat(2 * 1024 * 1024 + 1) }), u, env)).status, 413);
+  assert.equal((await syncRoute(new Request(u, { method: 'POST', headers: auth(), body: 'x'.repeat(2 * 1024 * 1024 + 1) }), u, env)).status, 413);
   assert.equal((await ask(env, { op: 'pull' }, 'short')).status, 400);
+});
+test('雲端：只有房間名字、沒有通行碼，不能讀、寫、刪；通行碼不會存原文', async () => {
+  const env = fakeEnv(); await ask(env, { op: 'create' });
+  await ask(env, { op: 'push', base: 0, tag: 'tag-00001', rows: [row(1)] });
+  for (const pass of ['', 'q'.repeat(43)]) for (const b of [{ op: 'pull', since: 0 }, { op: 'push', base: 1, tag: 'tag-evil1', rows: [row(2)] }, { op: 'delete' }]) assert.equal((await ask(env, b, ROOM, pass)).status, 403, b.op + pass);
+  assert.equal((await ask(env, { op: 'create' }, ROOM, 'q'.repeat(43))).status, 403);
+  assert.equal((await ask(env, { op: 'pull' }, ROOM, 'short')).status, 400);
+  const p = await ask(env, { op: 'pull', since: 0 }); assert.deepEqual([p.status, p.rows], [200, [row(1)]]);
+  const saved = env.rooms.get(ROOM).storage.sql.exec('SELECT hash FROM auth').toArray(); assert.equal(saved.length, 1); assert.match(saved[0].hash, /^[\da-f]{64}$/);
+  assert.equal((await ask(env, { op: 'delete' })).status, 200);
+});
+test('雲端：1.6.0 建立的房間（沒有通行碼）資料還在；第一台更新後就一定要通行碼，舊版會說要更新', async () => {
+  const env = fakeEnv(); await ask(env, { op: 'create' });
+  env.rooms.get(ROOM).storage.sql.exec('DELETE FROM auth');
+  const old = async (b) => { const u = new URL(`https://k.test/sync?room=${ROOM}`), r = await syncRoute(new Request(u, { method: 'POST', body: JSON.stringify(b) }), u, env); return { status: r.status, ...await r.json() }; };
+  assert.equal((await old({ op: 'push', base: 0, tag: 'tag-old01', rows: [row(1)] })).seq, 1);
+  assert.equal((await old({ op: 'delete' })).status, 403);
+  assert.deepEqual((await ask(env, { op: 'pull', since: 0 })).rows, [row(1)]);
+  const r = await old({ op: 'pull', since: 0 }); assert.equal(r.status, 403); assert.match(r.error, /更新/);
+  assert.equal((await ask(env, { op: 'pull', since: 0 }, ROOM, 'q'.repeat(43))).status, 403);
+  assert.equal((await old({ op: 'create' })).status, 403);
+});
+test('雲端：一天最多建立 10 組、同一個網路 5 組；隔天重新算；已經有的照常同步', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-29T10:00:00Z') });
+  const env = fakeEnv(), make = async (n, ip) => (await ask(env, { op: 'create' }, String(n).padStart(43, '0'), PASS, ip)).status;
+  const out = []; for (let n = 0; n < 6; n++) out.push(await make(n, '1.1.1.1'));
+  assert.deepEqual(out, [200, 200, 200, 200, 200, 429]);
+  for (let n = 10; n < 15; n++) assert.equal(await make(n, '2.2.2.2'), 200);
+  assert.equal(await make(20, '3.3.3.3'), 429); assert.ok(!env.rooms.has('20'.padStart(43, '0')));
+  assert.equal((await ask(env, { op: 'pull', since: 0 }, '0'.repeat(43))).status, 200);
+  t.mock.timers.setTime(Date.parse('2026-12-30T00:01:00Z')); assert.equal(await make(20, '1.1.1.1'), 200);
 });
 test('/sync：電腦的主程式（沒有瀏覽器標頭）可以，別的網站不行，其他網址不變', async () => {
   const w = (await import('../src/worker/index.ts')).default, env = fakeEnv();
-  const go = (h, p = `/sync?room=${ROOM}`) => w.fetch(new Request('https://k.test' + p, { method: 'POST', headers: h, body: '{"op":"create"}' }), env).then(r => r.status);
+  const go = (h, p = '/sync') => w.fetch(new Request('https://k.test' + p, { method: 'POST', headers: { ...auth(), ...h }, body: '{"op":"create"}' }), env).then(r => r.status);
   assert.equal(await go({}), 200);
   assert.equal(await go({ Origin: 'https://k.test', 'Sec-Fetch-Site': 'same-origin' }), 200);
   assert.equal(await go({ Origin: 'https://evil.test', 'Sec-Fetch-Site': 'cross-site' }), 403);
@@ -78,31 +112,30 @@ test('/sync：電腦的主程式（沒有瀏覽器標頭）可以，別的網站
 });
 test('電腦轉送：只准連 https 的一般網域', () => {
   const { syncTarget } = require('../src/desktop/sync.ts');
-  const t = (host, room = ROOM) => syncTarget(new URLSearchParams({ host, room }).toString());
-  assert.equal(t('https://k.example').href, `https://k.example/sync?room=${ROOM}`);
-  assert.equal(t('https://k.example/x?y=1').href, `https://k.example/sync?room=${ROOM}`);
+  const t = (host) => syncTarget(new URLSearchParams({ host }).toString());
+  assert.equal(t('https://k.example').href, 'https://k.example/sync');
+  assert.equal(t('https://k.example/x?y=1').href, 'https://k.example/sync');
   for (const bad of ['http://k.example', 'https://localhost', 'https://k.example:8443', 'https://a:b@k.example', 'file:///x', '']) assert.equal(t(bad), null, bad);
-  assert.equal(t('https://k.example', 'x'), null);
 });
 
 test('電腦轉送：內容和狀態碼原樣傳回；對方不是同步網址、連不到都有說明', async (t) => {
   const http = require('node:http'), https = require('node:https'), dns = require('node:dns'), { Readable } = require('node:stream');
   const { syncProxy } = require('../src/desktop/sync.ts');
   let reply = [200, '{"seq":3}']; const got = [];
-  const srv = http.createServer(async (req, res) => { let b = ''; for await (const d of req) b += d; got.push([req.method, req.url, b, req.headers.origin]); res.writeHead(reply[0]); res.end(reply[1]); });
+  const srv = http.createServer(async (req, res) => { let b = ''; for await (const d of req) b += d; got.push([req.method, req.url, b, req.headers.origin, req.headers['x-sync-room'], req.headers['x-sync-pass']]); res.writeHead(reply[0]); res.end(reply[1]); });
   await new Promise(ok => srv.listen(0, '127.0.0.1', ok)); t.after(() => srv.close());
   t.mock.method(https, 'request', (u, o, cb) => http.request({ host: '127.0.0.1', port: srv.address().port, path: u.pathname + u.search, method: o.method, headers: o.headers }, cb));
   let ip = '93.184.216.34'; t.mock.method(dns.promises, 'lookup', async () => [{ address: ip, family: 4 }]);
-  const go = async (host = 'https://k.example') => {
-    const req = Object.assign(Readable.from([Buffer.from('{"op":'), Buffer.from('"pull"}')]), { method: 'POST', url: '/sync?' + new URLSearchParams({ host, room: ROOM }) });
+  const go = async (host = 'https://k.example', headers = { 'x-sync-room': ROOM, 'x-sync-pass': PASS }) => {
+    const req = Object.assign(Readable.from([Buffer.from('{"op":'), Buffer.from('"pull"}')]), { method: 'POST', headers, url: '/sync?' + new URLSearchParams({ host }) });
     const out = {}; await syncProxy(req, { writeHead: (c) => { out.code = c; }, end: (b) => { out.body = JSON.parse(b); } }); return out;
   };
   assert.deepEqual(await go(), { code: 200, body: { seq: 3 } });
-  assert.deepEqual(got[0], ['POST', `/sync?room=${ROOM}`, '{"op":"pull"}', undefined]);
+  assert.deepEqual(got[0], ['POST', '/sync', '{"op":"pull"}', undefined, ROOM, PASS]);
   reply = [409, '{"error":"x"}']; assert.equal((await go()).code, 409);
   reply = [404, '<html>']; assert.match((await go()).body.error, /沒有同步功能/);
   ip = '192.168.1.5'; assert.match((await go()).body.error, /連不到/);   // 指到家裡網路的不連
-  assert.equal((await go('http://k.example')).code, 400); assert.equal(got.length, 3);
+  assert.equal((await go('http://k.example')).code, 400); assert.equal((await go(undefined, { 'x-sync-room': ROOM })).code, 400); assert.equal(got.length, 3);
 });
 
 // ---- 合併 ----

@@ -7,6 +7,7 @@ import { claudeFetch } from '../ai/claude-fetch.ts';
 import { PROVIDERS, isProvider } from '../ai/models.ts';
 import { bodyLimit, describeAi, runAi, type AiConfig } from '../ai/service.ts';
 import { googleTtsUrl, googleZhUrl } from '../shared/dictionary.ts';
+import { netOf, tooMany, type Limiter } from './limit.ts';
 import { isApi } from './routes.ts';
 import { SECURITY } from './security.ts';
 import { SyncRoom, syncRoute, type SyncEnv } from './sync.ts';
@@ -22,7 +23,7 @@ function withSecurity(res: Response) {
   for (const [k, v] of Object.entries(SECURITY)) r.headers.set(k, v);
   return r;
 }
-interface Env extends SyncEnv { ASSETS?: { fetch(req: Request): Promise<Response> } }
+interface Env extends SyncEnv { ASSETS?: { fetch(req: Request): Promise<Response> }; API_LIMIT?: Limiter; RAW_LIMIT?: Limiter }
 
 export { SyncRoom };
 export default {
@@ -31,8 +32,7 @@ export default {
     const p = url.pathname;
     // 只服務自己的網頁：要有「同網域」的證據才轉送（Sec-Fetch-Site: same-origin；舊瀏覽器沒有這個標頭時要有同網域的 Origin）。
     // 這能擋住「別的網站」從瀏覽器借用這裡（瀏覽器不讓網頁偽造這兩個標頭），也擋掉沒帶標頭的簡單機器人。
-    // 注意：curl 或程式可以自己填這兩個標頭，所以這不是密碼；要防止被大量濫用，請在 Cloudflare 加
-    // 「速率限制規則」（做法見 web/README.md）。畫面檔案（public/）不受影響。
+    // 注意：curl 或程式可以自己填這兩個標頭，所以這不是密碼；下面另外限制每個網路每分鐘的次數。畫面檔案（public/）不受影響。
     if (!isApi(p)) return env.ASSETS ? withSecurity(await env.ASSETS.fetch(req)) : new Response('not found', { status: 404 });
     const site = req.headers.get('sec-fetch-site');
     const origin = req.headers.get('origin');
@@ -41,6 +41,8 @@ export default {
     const sameOrigin = site ? site === 'same-origin' : origin === url.origin;
     if (!sameOrigin || (origin && origin !== url.origin) || (req.method === 'POST' && origin !== url.origin)) return new Response('forbidden', { status: 403 });
     if (p === '/sync') return syncRoute(req, url, env).catch((err) => json({ error: err?.message || String(err) }, 500));
+    // 每個功能分開算，查很多字典不會害歌詞找不到。/raw 什麼網頁都能抓，最容易被借去用，所以比較嚴
+    if (await tooMany(p === '/raw' ? env.RAW_LIMIT : env.API_LIMIT, `${p}|${netOf(req)}`)) return json({ error: '用得太頻繁，等一分鐘再試' }, 429);
     try {
       if (p.startsWith('/lrclib/')) return await pass(`https://lrclib.net/api/${p.slice(8)}${url.search}`, { 'User-Agent': UA });
       if (p === '/jisho') return await pass(`https://jisho.org/api/v1/search/words${url.search}`, { 'User-Agent': UA });
