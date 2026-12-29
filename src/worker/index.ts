@@ -9,6 +9,7 @@ import { bodyLimit, describeAi, runAi, type AiConfig } from '../ai/service.ts';
 import { googleTtsUrl, googleZhUrl } from '../shared/dictionary.ts';
 import { isApi } from './routes.ts';
 import { SECURITY } from './security.ts';
+import { SyncRoom, syncRoute, type SyncEnv } from './sync.ts';
 
 const UA = 'kikiuta/1.0 (personal web app)';
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
@@ -21,8 +22,9 @@ function withSecurity(res: Response) {
   for (const [k, v] of Object.entries(SECURITY)) r.headers.set(k, v);
   return r;
 }
-interface Env { ASSETS?: { fetch(req: Request): Promise<Response> } }
+interface Env extends SyncEnv { ASSETS?: { fetch(req: Request): Promise<Response> } }
 
+export { SyncRoom };
 export default {
   async fetch(req: Request, env: Env) {
     const url = new URL(req.url);
@@ -34,8 +36,11 @@ export default {
     if (!isApi(p)) return env.ASSETS ? withSecurity(await env.ASSETS.fetch(req)) : new Response('not found', { status: 404 });
     const site = req.headers.get('sec-fetch-site');
     const origin = req.headers.get('origin');
+    // 同步：電腦版是主程式直接連過來，沒有這兩個標頭（瀏覽器一定會帶）。要有同步碼才拿得到東西，所以放行
+    if (p === '/sync' && !site && !origin) return syncRoute(req, url, env).catch((err) => json({ error: err?.message || String(err) }, 500));
     const sameOrigin = site ? site === 'same-origin' : origin === url.origin;
     if (!sameOrigin || (origin && origin !== url.origin) || (req.method === 'POST' && origin !== url.origin)) return new Response('forbidden', { status: 403 });
+    if (p === '/sync') return syncRoute(req, url, env).catch((err) => json({ error: err?.message || String(err) }, 500));
     try {
       if (p.startsWith('/lrclib/')) return await pass(`https://lrclib.net/api/${p.slice(8)}${url.search}`, { 'User-Agent': UA });
       if (p === '/jisho') return await pass(`https://jisho.org/api/v1/search/words${url.search}`, { 'User-Agent': UA });

@@ -131,4 +131,4 @@ function restoreValue(key: string, cur: any, bak: any, now: number, def?: unknow
   return { value: cur == null ? r.value : mergeVal(key, cur, r.value), bad: r.bad };
 }
 
-export { isObj, bkAllowed, validate, mergeVal, restoreValue, BK_KEYS, BK_PREFIX };
+export { isObj, bkAllowed, validate, mergeVal, restoreValue, BK_KEYS, BK_PREFIX, OBJ_KEYS };

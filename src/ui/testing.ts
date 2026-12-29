@@ -27,6 +27,7 @@ import * as playerYoutube from './player/youtube.ts';
 import * as shellTabs from './shell/tabs.ts';
 import * as song from './song.ts';
 import * as statsRecord from './stats/record.ts';
+import * as syncEngine from './sync/engine.ts';
 import * as translateAi from './translate/ai.ts';
 import * as translateApply from './translate/apply.ts';
 import * as translateControl from './translate/control.ts';
@@ -45,7 +46,7 @@ if (__TEST__) {
     { get lines() { return song.song.lines; }, get videoId() { return song.song.id; }, get offset() { return song.song.offset; } },
     aiConfig, aiCost, baseBus, baseDialog, baseStore, dictationDictation, dictationScores, dictionaryLookup, dictionaryPick, dictionaryPopup,
     findState, libraryLibrary, libraryPick, lyricsClean, lyricsOffset, lyricsProgress, lyricsReadings, lyricsTapsync, lyricsTokenizer,
-    lyricsView, playerInfo, playerRepeat, playerYoutube, shellTabs, song, statsRecord, translateAi, translateApply,
+    lyricsView, playerInfo, playerRepeat, playerYoutube, shellTabs, song, statsRecord, syncEngine, translateAi, translateApply,
     translateControl, translateDisplay, translateSources, translateState, vocabBadge, vocabCards, vocabJlpt, vocabList, vocabReview, vocabSpeak,
   ];
   const app = new Proxy({}, { get: (_, name) => modules.find((m) => name in m)?.[name as string] });

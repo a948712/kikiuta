@@ -1,6 +1,12 @@
-// AI 解釋整句文法
+// 解釋整句文法：有 AI 金鑰就請 AI 講解；沒有金鑰、或 AI 沒成功，用內建的基本說明（core/grammar.ts）
 import type { AiAnswer } from '../base/saved.ts';
 import { $, hit, showToast } from '../base/dom.ts';
+import { store } from '../base/store.ts';
+import * as Furigana from '../../core/furigana.ts';
+import * as ZhTw from '../../core/zhtw.ts';
+import { explainLine, kanaOf } from '../../core/grammar.ts';
+import { furiFixes } from '../lyrics/readings.ts';
+import { tokenizeAsync } from '../lyrics/tokenizer.ts';
 import { esc } from '../base/format.ts';
 import { song } from '../song.ts';
 import { aiCacheGet, aiCachePut } from '../ai/cache.ts';
@@ -36,15 +42,13 @@ export async function openGrammar(ctx, x: number, y: number, force = false) {
   pop.hidden = false;
   const key = ctx.line.trim();
   const cached = !force && gramCache(key);
-  if (cached) { renderGram(cached.g, modelText(cached.model) + '（之前問過）'); placePop(pop, x, y); return; }
+  if (cached) { $('#gpRetry').hidden = false; renderGram(cached.g, modelText(cached.model) + '（之前問過）'); placePop(pop, x, y); return; }
   body.innerHTML = '<p class="muted">讀取 AI 設定…</p>';
   placePop(pop, x, y);
   await aiConfig();
   if (gramCtx !== ctx) return;
-  if (!aiReady()) {
-    body.innerHTML = '<p class="aiwarn">請先到「設定 → AI 翻譯服務」填金鑰。</p>';
-    return;
-  }
+  $('#gpRetry').hidden = !aiReady();   // 基本說明重算也一樣
+  if (!aiReady()) { await showBasic(ctx, '填了 AI 金鑰（設定 → AI 翻譯服務），可以看整句的完整解說。'); placePop(pop, x, y); return; }
   body.innerHTML = `<p class="muted wait">${esc(AI_NAME[aiCfg.provider])} 正在分析這句的文法…（約 5～20 秒）</p>`;
   ctx.aiAbort = new AbortController();
   const r = await postAI('/ai/grammar', {
@@ -53,20 +57,29 @@ export async function openGrammar(ctx, x: number, y: number, force = false) {
   }, ctx.aiAbort.signal);
   if (gramCtx !== ctx || r.cancelled) return;
   if (!r.error && !r.g) r.error = 'AI 回傳的內容看不懂';
-  if (r.error) { body.innerHTML = `<p class="aiwarn">沒有成功：${esc(r.error)}</p><p class="muted">可以按「重新解說」再試一次。</p>`; return; }
+  if (r.error) { await showBasic(ctx, '可以按「重新解說」再試一次。', `<p class="aiwarn">AI 沒有成功：${esc(r.error)}</p>`); placePop(pop, x, y); return; }
   logSpend(r, 'call');
   gramCache(key, { g: r.g, model: r.model });
   renderGram(r.g, modelText(r.model));
   placePop(pop, x, y);
+}
+// 內建的基本說明：不用連網路。before：先說 AI 為什麼沒成功
+async function showBasic(ctx, more: string, before = '') {
+  const toks = await tokenizeAsync(ctx.line.trim());
+  if (gramCtx !== ctx) return;
+  if (!toks || !toks.length) { $('#gpBody').innerHTML = before + `<p class="muted">振假名字典還沒載入好，等一下再開一次。${esc(more)}</p>`; return; }
+  const fixes = furiFixes(), zh = ctx.vid ? store.peek(`zh:${ctx.vid}`, {})[ctx.line.trim()] : '';
+  const g = explainLine(toks, (t) => Furigana.withFixes(t.surface_form, t.reading, fixes) || kanaOf(t));
+  renderGram({ zh: zh ? ZhTw.text(zh) : '', ...g }, '基本說明', `依詞性和常見句型自動判斷，看不出省略和語氣。${more}`, before);
 }
 // AI 回的 JLPT 可能是 "N3"、3、"N3～N2" 或沒有：都轉成字串再找
 function jlptBadge(v) {
   const m = String(v == null ? '' : v).match(/N?([1-5])/i);
   return m ? ` <span class="jlbadge jl${m[1]}">N${m[1]}</span>` : '';
 }
-function renderGram(g, model) {
+function renderGram(g, model, warn = 'AI 解說僅供參考，可能有錯。', before = '') {
   $('#gpModel').textContent = model || '';
-  const h = [];
+  const h = [before];
   if (g.zh) h.push(`<div class="gpzh">${esc(g.zh)}</div>`);
   if (g.parts && g.parts.length) {
     h.push('<div class="gph">拆解</div><div class="gpparts">' + g.parts.map(p =>
@@ -75,10 +88,10 @@ function renderGram(g, model) {
   if (g.points && g.points.length) {
     h.push('<div class="gph">句型</div><ol class="gppts">' + g.points.map(p =>
       `<li><div><b class="gppat">${esc(p.pattern)}</b>${jlptBadge(p.jlpt)}</div>` +
-      `<div>${esc(p.explain)}</div>${p.example ? `<div class="gpex">例：${esc(p.example)}</div>` : ''}</li>`).join('') + '</ol>');
+      `${p.here ? `<div class="gpex">這句：${esc(p.here)}</div>` : ''}<div>${esc(p.explain)}</div>${p.example ? `<div class="gpex">例：${esc(p.example)}</div>` : ''}</li>`).join('') + '</ol>');
   }
   if (g.note) h.push(`<div class="gph">補充</div><div class="gpnote">${esc(g.note)}</div>`);
-  h.push('<p class="muted gpwarn">AI 解說僅供參考，可能有錯。</p>');
+  h.push('<p class="muted gpwarn">' + esc(warn) + '</p>');
   $('#gpBody').innerHTML = h.join('');
 }
 function closeGram() {

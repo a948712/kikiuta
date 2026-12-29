@@ -87,6 +87,7 @@ export function initGoal() {
   $('#remindIcs').onclick = () => download('kikiuta.ics', reminderIcs(at()), 'text/calendar;charset=utf-8');
   setInterval(check, 20000);
   App.on('tabChange', (n) => { if (n === 'stats' || n === 'view') check(); });
+  App.on('dataSynced', paintSet);   // 目標會跟別台同步，設定頁要跟著換
   for (const ev of ['vocabChange', 'videoChange', 'dictLoad'] as const) App.on(ev, check);
   App.on('panelChange', paint);
   check();
