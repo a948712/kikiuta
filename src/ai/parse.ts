@@ -89,6 +89,25 @@ export function alignTime(v: unknown): number | null {
   return null;
 }
 
+// 只有數字、沒有「:」的時間（83.4、"83.4"、"83.4 秒"）。分:秒的字串不會被看錯，不用檢查
+const plainNumber = (v: unknown) => typeof v === 'number' || /^\s*\d+(?:[.,]\d+)?\s*(?:s|sec|秒)?\s*$/i.test(String(v == null ? '' : v).normalize('NFKC'));
+const mmss = (t: number) => Math.floor(t / 100) * 60 + (t % 100);
+
+/**
+ * Gemini 看影片時心裡用的是「分:秒」，有時候要它回秒數，它會把 1:06.3 直接寫成 106.3（把分和秒黏在一起），
+ * 結果 1 分鐘以後的每一行都晚 40 秒、2 分鐘以後晚 80 秒…（使用者 2026-12-29 回報「有時會跳一整段」）。
+ * 這種寫法的特徵：100 以上的數字「後兩位」一定小於 60（106、114、159，不會有 160～199），
+ * 而且 60～99 完全沒有（1 分 00 秒寫成 100）。真的秒數只要歌超過 2 分 40 秒、每幾秒就有一行，就不可能長這樣。
+ * 是這種寫法就整首換回秒數；換完要比影片長度短（有給長度的話）。
+ */
+export function looksMinSec(nums: readonly number[], duration = 0) {
+  const big = nums.filter(t => t >= 100);
+  if (nums.length < 4 || big.length < 2 || !nums.some(t => t < 60)) return false;
+  if (nums.some(t => t >= 60 && t < 100) || big.some(t => Math.floor(t) % 100 >= 60)) return false;
+  if (duration && Math.max(...nums.map(mmss)) > duration + 2) return false;
+  return true;
+}
+
 // AI 回的 JSON → times[i]（秒或 null）、sure[i]（0～1 或 null）
 export function alignParse(text: unknown, n: number, duration = 0) {
   const times = new Array<number | null>(n).fill(null), sure = new Array<number | null>(n).fill(null);
@@ -107,15 +126,24 @@ export function alignParse(text: unknown, n: number, duration = 0) {
       rows.push({ n: +m[1]!, start: m[2] === 'null' ? null : m[2]!.replace(/"/g, ''), sure: m[3] == null || m[3] === 'null' ? null : +m[3] });
     }
   }
+  // 先全部讀出來，看是不是「分秒黏在一起」的寫法（見 looksMinSec），再照影片長度篩
+  const got: { k: number, t: number, plain: boolean, sure: number | null }[] = [];
   for (const row of rows || []) {
     if (!row || typeof row !== 'object') continue;
     const k = parseInt(row.n != null ? row.n : row.line, 10) - 1;
-    if (!(k >= 0 && k < n) || times[k] !== null) continue;
-    const t = alignTime(row.start != null ? row.start : row.time);
-    if (t === null || (duration && t > duration + 2)) continue;
-    times[k] = Math.round(t * 100) / 100;
+    if (!(k >= 0 && k < n)) continue;
+    const v = row.start != null ? row.start : row.time;
+    const t = alignTime(v);
+    if (t === null) continue;
     const s = row.sure == null || row.sure === '' ? NaN : Number(row.sure);   // null 不要變成 0（把握 0%）
-    sure[k] = Number.isFinite(s) ? Math.max(0, Math.min(1, s)) : null;
+    got.push({ k, t, plain: plainNumber(v), sure: Number.isFinite(s) ? Math.max(0, Math.min(1, s)) : null });
   }
-  return { times, sure, hit: times.filter(t => t !== null).length, total: n };
+  const minSec = looksMinSec(got.filter(g => g.plain).map(g => g.t), duration);
+  for (const g of got) {
+    const t = minSec && g.plain ? mmss(g.t) : g.t;
+    if (times[g.k] !== null || (duration && t > duration + 2)) continue;   // 同一行回了兩次：用第一個看得懂的
+    times[g.k] = Math.round(t * 100) / 100;
+    sure[g.k] = g.sure;
+  }
+  return { times, sure, hit: times.filter(t => t !== null).length, total: n, ...(minSec ? { fixedMinSec: true } : {}) };
 }

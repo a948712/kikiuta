@@ -187,6 +187,49 @@ test('alignParse：截斷的 JSON、程式碼框裡的陣列、sure 是 null', (
   assert.deepEqual(r.times, [12.5]);
 });
 
+// 使用者 2026-12-29 回報「有時會跳一整段」：Gemini 把 1:06.3 寫成 106.3，1 分鐘以後每行晚 40 秒、2 分鐘以後晚 80 秒
+test('alignParse：Gemini 把分和秒黏在一起（106.3＝1:06.3）就整首換回秒數', () => {
+  const real = [];
+  for (let t = 12.4; t < 250; t += 4.7) real.push(Math.round(t * 10) / 10);
+  const glued = real.map(t => Math.round((Math.floor(t / 60) * 100 + (t % 60)) * 10) / 10);   // 75.2 → 115.2
+  const reply = (ts) => JSON.stringify({ lines: ts.map((t, i) => ({ n: i + 1, start: t, sure: 0.95 })) });
+  let r = alignParse(reply(glued), real.length, 260);
+  assert.deepEqual(r.times, real);
+  assert.equal(r.fixedMinSec, true);
+  // 截圖裡的數字：56.6 之後是 1:01.4，不是 1:41.4
+  r = alignParse(reply([47.8, 50.7, 52.7, 54.3, 56.6, 101.4, 106.3, 114.7, 119, 123.7]), 10, 245);
+  assert.deepEqual(r.times.slice(4), [56.6, 61.4, 66.3, 74.7, 79, 83.7]);
+  // 字串的數字、截斷的回覆也一樣
+  r = alignParse('{"lines":[{"n":1,"start":"40.5"},{"n":2,"start":"52.0"},{"n":3,"start":"103.5"},{"n":4,"start":"110.0"},{"n":5,"sta', 5, 200);
+  assert.deepEqual(r.times, [40.5, 52, 63.5, 70, null]);
+  // 已經是「分:秒」的字串不用換；數字的部分照樣判斷
+  r = alignParse(reply(['0:40.5', '0:52.0', '1:03.5', '1:10.0', '2:15.0']), 5, 200);
+  assert.deepEqual(r.times, [40.5, 52, 63.5, 70, 135]);
+  assert.equal(r.fixedMinSec, undefined);
+});
+
+test('alignParse：真的秒數不會被當成黏在一起（有 60～99、後兩位超過 59、短歌、換完比影片長）', () => {
+  const reply = (ts) => JSON.stringify({ lines: ts.map((t, i) => ({ n: i + 1, start: t })) });
+  const real = [];
+  for (let t = 10; t < 280; t += 5) real.push(t);
+  assert.deepEqual(alignParse(reply(real), real.length, 300).times, real);
+  // 60～99 剛好沒有唱（長間奏），但後面有 160 以上：一定是真的秒數
+  const gap = [20, 30, 40, 50, 105, 120, 140, 165, 190];
+  assert.deepEqual(alignParse(reply(gap), gap.length, 200).times, gap);
+  // 只有 1 個 100 以上、全部 4 行以下：資料太少不猜
+  assert.deepEqual(alignParse(reply([20, 40, 55, 101]), 4, 200).times, [20, 40, 55, 101]);
+  // 沒給影片長度也會換；給了長度、換完還是比影片長就不換（超過長度的照舊丟掉）
+  assert.deepEqual(alignParse(reply([10, 20, 30, 50, 100, 110]), 6, 0).times, [10, 20, 30, 50, 60, 70]);
+  assert.deepEqual(alignParse(reply([10, 20, 30, 50, 100, 110]), 6, 65).times, [10, 20, 30, 50, null, null]);
+});
+
+test('ALIGN_SYSTEM：要 Gemini 用「分:秒」寫時間，不要寫成 106 這種數字', () => {
+  const { ALIGN_SYSTEM } = require('../src/ai/prompts.ts');
+  assert.match(ALIGN_SYSTEM, /"1:23\.4" 是 1 分 23\.4 秒/);
+  assert.match(ALIGN_SYSTEM, /不是 106/);
+  assert.match(ALIGN_SYSTEM, /"start":"0:12\.3"/);
+});
+
 // 假的 Gemini／DeepSeek：gen(url) 回答產生內容的請求，回傳送出去的模型順序
 async function withFakeAi(cfg, gen, fn) {
   require('../src/ai/gemini.ts').forgetGemini();
