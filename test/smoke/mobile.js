@@ -82,12 +82,15 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
     await step('AI 對時：開始、取消（對 Gemini 的請求也停掉）', async () => {
       await p.evaluate(() => Promise.resolve(__test.study).then(m => m.aiConfig({ provider: 'gemini', geminiKey: 'AIza-test' })));
       s.mock.alignMs = 20000; const k = s.calls.length;
-      await app("m=>m.showTab('aialign')"); await tap('#aaStart');
-      for (let i = 0; i < 50 && !s.calls.slice(k).some(x => x.body && x.body.contents); i++) await wait(100);
-      must(await p.isVisible('#aaCancel'), '沒有取消鈕'); must(/畫面開著/.test(await p.textContent('#aaStatus')), await p.textContent('#aaStatus'));
-      await tap('#aaCancel'); await wait(600);
-      must(s.calls.slice(k).some(x => x.url === 'aborted'), 'Gemini 的請求沒停'); must(await p.isVisible('#aaStart'), '沒回到可以開始');
-      s.mock.alignMs = 300;
+      try {
+        await app("m=>m.showTab('aialign')"); await tap('#aaStart');
+        for (let i = 0; i < 50 && !s.calls.slice(k).some(x => x.body && x.body.contents); i++) await wait(100);
+        must(await p.isVisible('#aaCancel'), '沒有取消鈕'); must(/畫面開著/.test(await p.textContent('#aaStatus')), await p.textContent('#aaStatus'));
+        await tap('#aaCancel');
+        // 取消要經過「瀏覽器斷線 → 測試伺服器 → 小幫手 → 對 Gemini 的請求」才停：慢的電腦（GitHub 上的手機測試）不一定 0.6 秒內到，最多等 5 秒
+        for (let i = 0; i < 50 && !s.calls.slice(k).some(x => x.url === 'aborted'); i++) await wait(100);
+        must(s.calls.slice(k).some(x => x.url === 'aborted'), 'Gemini 的請求沒停'); must(await p.isVisible('#aaStart'), '沒回到可以開始');
+      } finally { s.mock.alignMs = 300; }   // 這步失敗也要改回來，不然後面的 AI 對時都要等 20 秒而跟著失敗
     });
     await step('AI 對時：預覽、套用、復原', async () => {
       const t0 = await times();
