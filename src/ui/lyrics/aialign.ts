@@ -63,7 +63,8 @@ async function paintCost() {
     (e.usd != null ? `，每次 ${usdText(e.usd)}` : '，價格請看官網') +
     (price && price.free ? '；在 Gemini 免費額度內不收費' : '') + (e.tuned ? '。已依上次實際用量校正。' : '。');
 }
-function spentText(r) {
+/** 跑完的花費說明（AI 逐字對時也用） */
+export function spentText(r) {
   const u = r.usage || {};
   const tok = (u.inTok || 0) + (u.outTok || 0);
   const parts = [`模型 ${modelText(r.model)}`];

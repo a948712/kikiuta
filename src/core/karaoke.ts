@@ -187,3 +187,62 @@ export function applyWordTaps(lines: Line[], done: Map<number, { units: string[]
   }
   return out;
 }
+
+/** AI 逐字對時的一行：第幾行、切好的單位、AI 聽到每個單位開始唱的時間（影片的秒數，聽不清楚是 null） */
+export interface AiWordRow { i: number; units: string[]; t: (number | null)[] }
+/** AI 的開頭跟原本這行的時間差太多：多半是聽錯地方，這行不用 */
+export const AI_MAX_SHIFT = 2.5;
+
+/**
+ * AI 聽出來的逐字時間 → applyWordTaps 用的 done。
+ * 只用 AI 的「行內節奏」：整行平移到這行原本的開始時間。AI 的絕對時間常常整段偏掉、越後面越偏，
+ * 但同一行裡哪個字拉長、哪裡停頓，相對的時間還算可信。原本的行時間（歌詞網站、打拍、AI 對時）通常比較準，所以不動。
+ * 這些情況這行不用（放進 bad）：開頭偏太多、順序亂掉、聽不到的字太多、全部擠在同一個時間、超過下一行太多。
+ * ofs：歌詞時間微調（影片時間＝歌詞時間＋微調）。
+ */
+export function aiWordTaps(lines: Line[], rows: AiWordRow[], ofs = 0): { done: Map<number, { units: string[]; taps: number[] }>; bad: number[] } {
+  const done = new Map<number, { units: string[]; taps: number[] }>(), bad: number[] = [];
+  for (const r of rows) {
+    const line = lines[r.i], n = r.units.length;
+    if (!line || line.time === null || n < 2 || r.t.length !== n || r.units.join('') !== line.text) { bad.push(r.i); continue; }
+    const ts = r.t.map(x => (x === null || !Number.isFinite(x) ? null : x - ofs));
+    const known = ts.filter((x): x is number => x !== null).length;
+    if (ts[0] === null || known < Math.max(2, Math.ceil(n * 0.6))) { bad.push(r.i); continue; }
+    // 順序：倒退一點點（0.3 秒內）當成 AI 寫得不精確，排回順序；倒退更多就是亂了
+    let last = ts[0], messy = false;
+    for (let k = 1; k < n; k++) {
+      const x = ts[k];
+      if (x === null) continue;
+      if (x < last - 0.3) { messy = true; break; }
+      if (x < last) ts[k] = last; else last = x;
+    }
+    const shift = line.time - ts[0];
+    if (messy || Math.abs(shift) > AI_MAX_SHIFT) { bad.push(r.i); continue; }
+    const at = ts.map(x => (x === null ? null : x + shift));
+    // 聽不清楚的字：照拍數補在前後兩個聽到的字中間；最後幾個都沒聽到就每拍 0.3 秒往後排
+    for (let k = 1; k < n; k++) {
+      if (at[k] !== null) continue;
+      let e = k; while (e < n && at[e] === null) e++;
+      const a = at[k - 1]!, w = (j: number) => Math.max(0.5, textBeats(r.units[j]));
+      if (e < n) {
+        let sum = 0; for (let j = k - 1; j < e; j++) sum += w(j);
+        let acc = 0; for (let j = k; j < e; j++) { acc += w(j - 1); at[j] = a + (at[e]! - a) * acc / sum; }
+      } else for (let j = k; j < n; j++) at[j] = at[j - 1]! + w(j - 1) * 0.3;
+      k = e;
+    }
+    const first = at[0]!;
+    let end = at[n - 1]!;
+    if (end - first < 0.05 * (n - 1)) { bad.push(r.i); continue; }   // 全部擠在同一個時間：AI 沒有真的聽
+    // 不能唱到下一行開始之後：多一點點就整行等比例壓回來，多太多（超過 1 秒）就不用
+    let next = Infinity;
+    for (let j = r.i + 1; j < lines.length; j++) if (lines[j].time !== null) { next = lines[j].time!; break; }
+    if (end > next - 0.05) {
+      if (end - next > 1 || next - 0.05 <= first) { bad.push(r.i); continue; }
+      const k = (next - 0.05 - first) / (end - first);
+      for (let j = 1; j < n; j++) at[j] = first + (at[j]! - first) * k;
+      end = at[n - 1]!;
+    }
+    done.set(r.i, { units: r.units, taps: at.map(x => Math.round(x! * 100) / 100) });
+  }
+  return { done, bad };
+}

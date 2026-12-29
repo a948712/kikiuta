@@ -147,3 +147,39 @@ export function alignParse(text: unknown, n: number, duration = 0) {
   }
   return { times, sure, hit: times.filter(t => t !== null).length, total: n, ...(minSec ? { fixedMinSec: true } : {}) };
 }
+
+/**
+ * AI 逐字對時的回覆 → 每行每個字的時間（秒或 null）。want：編號 → 這行切成幾個字。
+ * 字數對不上的行整行不用（對不上就不知道哪個時間是哪個字）。
+ */
+export function wordsParse(text: unknown, want: ReadonlyMap<number, number>, duration = 0) {
+  const j = pickJson(text);
+  let rows: any[] | null = j && Array.isArray(j.lines) ? j.lines : Array.isArray(j) ? j : null;
+  // 回應被截斷：一行一行撈出看得懂的 {"n":…,"t":[…]}
+  if (!rows) {
+    rows = [];
+    for (const m of String(text || '').matchAll(/\{\s*"n"\s*:\s*"?(\d+)"?\s*,\s*"t"\s*:\s*(\[[^\]]*\])/g)) {
+      try { rows.push({ n: +m[1]!, t: JSON.parse(m[2]!) }); } catch { /* 這行壞了 */ }
+    }
+  }
+  const got: { n: number; vals: unknown[] }[] = [];
+  for (const row of rows) {
+    const n = parseInt(row?.n, 10);
+    if (!want.has(n) || !Array.isArray(row.t) || row.t.length !== want.get(n) || got.some((g) => g.n === n)) continue;
+    got.push({ n, vals: row.t });
+  }
+  // 分秒黏在一起的寫法（見 looksMinSec）：看整首所有純數字的時間
+  const plains = got.flatMap((g) => g.vals.filter(plainNumber).map(alignTime).filter((t): t is number => t !== null));
+  const minSec = looksMinSec(plains, duration);
+  const lines: { n: number; t: (number | null)[] }[] = [];
+  for (const g of got) {
+    const t = g.vals.map((v) => {
+      let x = alignTime(v);
+      if (x === null) return null;
+      if (minSec && plainNumber(v)) x = mmss(x);
+      return duration && x > duration + 2 ? null : Math.round(x * 100) / 100;
+    });
+    if (t.filter((x) => x !== null).length >= 2) lines.push({ n: g.n, t });
+  }
+  return { lines, hit: lines.length, total: want.size, ...(minSec ? { fixedMinSec: true } : {}) };
+}

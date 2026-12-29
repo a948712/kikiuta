@@ -148,7 +148,7 @@ import { PROVIDERS } from '../ai/models.ts';
     if (path.startsWith('/ai/')) {
       let body = {};
       try { body = JSON.parse(String(init.body || '{}')); } catch {}
-      if (path === '/ai/align' || path === '/ai/hear') return keepAwake(() => ai(path, body, init.signal));
+      if (path === '/ai/align' || path === '/ai/words' || path === '/ai/hear') return keepAwake(() => ai(path, body, init.signal));
       return ai(path, body, init.signal);
     }
     return realFetch(input, init);

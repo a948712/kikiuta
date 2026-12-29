@@ -1,11 +1,11 @@
-// AI 的七件事：整首翻譯、查字典、文法解說、聽寫講解、認歌名、聽影片對時、聽跟唱的錄音。
+// AI 的八件事：整首翻譯、查字典、文法解說、聽寫講解、認歌名、聽影片對時、聽影片逐字對時、聽跟唱的錄音。
 // 電腦版（src/desktop/ai.ts）、手機版的雲端小幫手（src/worker）、擴充功能都呼叫 runAi，只差在金鑰放哪裡、怎麼連 Claude。
 import { claudeChat } from './claude.ts';
 import { deepseekChat } from './deepseek.ts';
 import { geminiChat, geminiHear, geminiListen, geminiModels, geminiPick } from './gemini.ts';
 import { AUTO_ORDER, KNOWN_MODELS, PRICES, PRICES_CHECKED, PROVIDERS, PROVIDER_NAME, USD_TWD, costOf, deepseekPeak, isGeminiFlash, isProvider, priceOf, type Provider } from './models.ts';
-import { aiParse, alignParse, cleanTitleReply, pickJson } from './parse.ts';
-import { ALIGN_SYSTEM, DICT_SYSTEM, EXPLAIN_SYSTEM, GRAMMAR_SYSTEM, HEAR_SYSTEM, TITLE_SYSTEM, TRANSLATE_SYSTEM, aiPrompt, aiPromptPick, alignPrompt, clip } from './prompts.ts';
+import { aiParse, alignParse, cleanTitleReply, pickJson, wordsParse } from './parse.ts';
+import { ALIGN_SYSTEM, DICT_SYSTEM, EXPLAIN_SYSTEM, GRAMMAR_SYSTEM, HEAR_SYSTEM, TITLE_SYSTEM, TRANSLATE_SYSTEM, WORDS_SYSTEM, aiPrompt, aiPromptPick, alignPrompt, clip, wordsPrompt } from './prompts.ts';
 import { AiError, abortError, isAbort } from './request.ts';
 import type { AiConfig, AiJob, ChatOptions, ChatReply, LastUse, Usage } from './types.ts';
 
@@ -151,10 +151,34 @@ async function align(job: AiJob, b: Body) {
     const p = alignParse(text, lines.length, duration);
     return p.hit ? p : null;
   });
-  // 換下一個模型之前花掉的，一起算進這次的用量
+  return { ...r.value, provider: 'gemini', model: r.model, usage: heardUsage(r) };
+}
+/** 換下一個模型之前花掉的，一起算進這次的用量 */
+function heardUsage(r: { model: string; inTok: number; outTok: number; wasted: { model: string; inTok: number; outTok: number }[] }): Usage {
   let { inTok, outTok } = r, usd = costOf(r.model, inTok, outTok);
   for (const w of r.wasted) { inTok += w.inTok; outTok += w.outTok; if (usd != null) usd += costOf(w.model, w.inTok, w.outTok) || 0; }
-  return { ...r.value, provider: 'gemini', model: r.model, usage: { inTok, outTok, usd, free: isFree(r.model) } };
+  return { inTok, outTok, usd, free: isFree(r.model) };
+}
+
+/**
+ * AI 逐字對時：聽影片找每個字開始唱的時間（卡拉 OK 的演唱進度用）。每行送「切好的字」（畫面的 tapUnits）和大約的開始時間，
+ * 回傳每個字的影片秒數；怎麼用（只取行內節奏、對齊原本的行時間）在畫面那邊（core/karaoke.ts 的 aiWordTaps）。
+ */
+async function alignWords(job: AiJob, b: Body) {
+  const videoId = String(b.videoId || '');
+  if (!/^[\w-]{11}$/.test(videoId)) throw new Error('影片 ID 不正確');
+  const rows = list(b.lines, 400).map((x) => ({
+    n: Math.floor(Number(x?.n)), start: x?.start == null || !Number.isFinite(Number(x.start)) ? null : Math.max(0, Number(x.start)),
+    units: list(x?.units, 80).map((u) => clip(u, 24).replace(/[\r\n]+/g, ' ')),
+  })).filter((r) => r.n > 0 && r.units.length && r.units.every(Boolean));
+  if (!rows.length) throw new Error('沒有歌詞');
+  if (!job.config.geminiKey) throw new AiError('AI 逐字對時要用 Gemini，請先到「設定 → AI 翻譯服務」填 Gemini 金鑰', 'fatal');
+  const duration = Math.max(0, Math.round(Number(b.duration) || 0)), want = new Map(rows.map((r) => [r.n, r.units.length]));
+  const r = await geminiListen(job, videoId, WORDS_SYSTEM, wordsPrompt(rows, { title: clip(b.title, 200), duration }), (text) => {
+    const p = wordsParse(text, want, duration);
+    return p.hit ? p : null;
+  });
+  return { ...r.value, provider: 'gemini', model: r.model, usage: heardUsage(r) };
 }
 
 /**
@@ -166,18 +190,16 @@ async function hear(job: AiJob, b: Body) {
   if (!audio || !/^[A-Za-z0-9+/]+=*$/.test(audio)) throw new Error('沒有錄音');
   if (!job.config.geminiKey) throw new AiError('聽錄音要用 Gemini，請先到「設定 → AI 翻譯服務」填 Gemini 金鑰', 'fatal');
   const r = await geminiHear(job, audio, HEAR_SYSTEM, (text) => { const j = pickJson(text); return typeof j?.kana === 'string' ? clip(j.kana, 400) : null; });
-  let { inTok, outTok } = r, usd = costOf(r.model, inTok, outTok);
-  for (const w of r.wasted) { inTok += w.inTok; outTok += w.outTok; if (usd != null) usd += costOf(w.model, w.inTok, w.outTok) || 0; }
-  return { kana: r.value, provider: 'gemini', model: r.model, usage: { inTok, outTok, usd, free: isFree(r.model) } };
+  return { kana: r.value, provider: 'gemini', model: r.model, usage: heardUsage(r) };
 }
 
 const ACTIONS: Record<string, (job: AiJob, body: Body) => Promise<object>> = {
-  '/ai/translate': translate, '/ai/dict': dict, '/ai/grammar': grammar, '/ai/explain': explain, '/ai/title': title, '/ai/align': align, '/ai/hear': hear,
+  '/ai/translate': translate, '/ai/dict': dict, '/ai/grammar': grammar, '/ai/explain': explain, '/ai/title': title, '/ai/align': align, '/ai/words': alignWords, '/ai/hear': hear,
 };
 /** 送來的內容最多幾 bytes：錄音最長 40 秒，轉成 16 kHz 的 WAV 再編碼大約 1.7 MB */
 export const bodyLimit = (path: string) => (path === '/ai/hear' ? 2560 : 512) * 1024;
 /** 整體的時間上限（毫秒）。沒有這個動作時回傳 0 */
-export const limitOf = (path: string) => (!ACTIONS[path] ? 0 : path === '/ai/align' ? 12 * 60_000 : path === '/ai/translate' ? 8 * 60_000 : 2 * 60_000);
+export const limitOf = (path: string) => (!ACTIONS[path] ? 0 : path === '/ai/align' || path === '/ai/words' ? 12 * 60_000 : path === '/ai/translate' ? 8 * 60_000 : 2 * 60_000);
 
 /** 做一件 AI 的事。出錯（沒金鑰、對方拒絕、看不懂回覆）丟 Error，訊息可以直接給使用者看 */
 export function runAi(path: string, body: Body, job: AiJob): Promise<object> {

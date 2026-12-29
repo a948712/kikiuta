@@ -1,5 +1,6 @@
 // 逐字打拍：在「打拍對時」選「每個字」，播放時每個字開始唱就按空白鍵，記下真正的時間（存成逐字時間，Enhanced LRC）。
 // 演唱進度有逐字時間的行就照這個時間亮字，不再用拍數估計。可以放慢速度、只打幾行。
+// 「AI 逐字對時」：請 Gemini 聽影片寫出每個字的時間，只取行內節奏、對齊原本的行時間（core/karaoke.ts 的 aiWordTaps），直接套用、可以復原。
 import * as K from '../../core/karaoke.ts';
 import * as LRC from '../../core/lrc.ts';
 import { App } from '../base/bus.ts';
@@ -9,15 +10,21 @@ import { keyTaken } from '../base/keys.ts';
 import { markDirty, song } from '../song.ts';
 import { remapDictKeys } from '../dictation/scores.ts';
 import { userPicked } from '../find/state.ts';
+import { aiConfig, provCfg } from '../ai/config.ts';
+import { logSpend } from '../ai/cost.ts';
+import { postAI } from '../ai/request.ts';
+import { spentText } from './aialign.ts';
 import { setLines } from './view.ts';
+import { info } from '../player/info.ts';
 import { setTapRate } from '../player/speed.ts';
-import { now, onEnd, play, seek } from '../player/youtube.ts';
+import { now, onEnd, play, seek, videoDuration } from '../player/youtube.ts';
 
 let wordMode = false;
 /** 正在打：lines＝打的那份歌詞（換了就作廢），i＝第幾行，u＝這行第幾個單位，done＝已經打好的行 */
 let ws: { lines: typeof song.lines; id: string; i: number; u: number; taps: number[]; units: string[]; done: Map<number, { units: string[]; taps: number[] }> } | null = null;
 let pick = -1;          // 選好要從哪一行開始
 let undo: { id: string; before: typeof song.lines; after: typeof song.lines } | null = null;
+let aiJob: { ac: AbortController; t0: number; timer: number } | null = null;   // AI 逐字對時進行中
 
 export const isWordMode = () => wordMode;
 const hasText = (i: number) => !!(song.lines[i] && String(song.lines[i].text || '').trim());
@@ -38,6 +45,10 @@ function setState(msg: string) { $('#wordState').textContent = msg; }
 function paintButtons() {
   $('#wordStart').textContent = ws ? '停止' : '從選的這行開始';
   $('#wordStart').classList.toggle('primary', !ws);
+  $('#wordStart').disabled = !!aiJob;
+  $('#wordAi').hidden = !!aiJob;
+  $('#wordAi').disabled = !!ws;
+  $('#wordAiCancel').hidden = !aiJob;
   $('#syncUnit').disabled = !!ws || (!wordMode && song.tapping);
   $('#wordUndo').hidden = !(undo && undo.id === song.id && undo.after === song.lines);
   $('#wordClear').hidden = !!ws || !song.lines.some(l => LRC.wordsOk(l));
@@ -94,6 +105,7 @@ function startLine(i: number) {
   setState(`第 ${i + 1} 行，打好 ${ws.done.size} 行`);
 }
 function begin() {
+  if (aiJob) return;
   if (!song.id) return notify('請先載入影片。');
   if (!song.lines.some(l => l.time !== null)) return notify('這份歌詞還沒有時間，請先用「每一行」對時，或用 AI 對時。');
   let i = pick >= 0 ? pick : 0;
@@ -123,15 +135,9 @@ async function finish() {
   if (cur.u > 0 && !await confirmAsk('正在打的這行還沒打完，這行不會存。確定完成？', '完成')) return;
   if (ws !== cur) return;
   if (cur.lines !== song.lines || cur.id !== song.id) { stop(); notify('歌詞或影片換過了，這次打的不能套用。'); return; }
-  const before = copyLines(song.lines);
-  const after = K.applyWordTaps(song.lines, cur.done);
   const n = cur.done.size;
   stop();
-  setLines(after);
-  remapDictKeys(before, song.lines);
-  $('#lrcText').value = LRC.stringify(song.lines);
-  markDirty();
-  undo = { id: song.id, before, after: song.lines };
+  applyDone(cur.done);
   setState(`已套用 ${n} 行的逐字時間，記得按「儲存」。`);
   renderWords();
   showToast(`已套用 ${n} 行的逐字時間`);
@@ -168,6 +174,58 @@ function skip() {
   repaintRows(row, ws.i);
 }
 
+/** 套用一份逐字時間（打拍或 AI），可以復原 */
+function applyDone(done: Map<number, { units: string[]; taps: number[] }>) {
+  const before = copyLines(song.lines);
+  setLines(K.applyWordTaps(song.lines, done));
+  remapDictKeys(before, song.lines);
+  $('#lrcText').value = LRC.stringify(song.lines);
+  markDirty();
+  undo = { id: song.id, before, after: song.lines };
+}
+
+/** AI 逐字對時：只送還沒有逐字時間、而且有時間的行 */
+async function aiWords() {
+  if (aiJob || ws) return;
+  if (!song.id) return notify('請先載入影片。');
+  if (!song.lines.some(l => l.time !== null)) return notify('這份歌詞還沒有時間，請先用「每一行」對時，或用 AI 對時。');
+  await aiConfig();
+  if (!provCfg('gemini').has) return notify('只有 Gemini 聽得到影片的聲音。請先到「設定 → AI 翻譯服務」選 Gemini 並填金鑰（有免費額度）。');
+  const rows = song.lines.map((l, i) => ({ i, l }))
+    .filter(({ l }) => l.time !== null && String(l.text || '').trim() && !LRC.wordsOk(l))
+    .map(({ i, l }) => ({ i, units: K.tapUnits(l.text) })).filter(r => r.units.length >= 2);
+  if (!rows.length) {
+    return notify(song.lines.some(l => LRC.wordsOk(l)) ? '每一行都已經有逐字時間了。要重做，請先按「清除這首的逐字時間」。' : '沒有可以逐字對時的歌詞。');
+  }
+  const id = song.id, lines = song.lines, ac = new AbortController();
+  const job = aiJob = { ac, t0: Date.now(), timer: 0 };
+  const web = document.documentElement.classList.contains('web');
+  const tick = () => setState(`Gemini 正在聽影片…（${rows.length} 行，已 ${Math.round((Date.now() - job.t0) / 1000)} 秒，通常要 1～3 分鐘）${web ? '請讓這個畫面開著。' : ''}`);
+  tick(); job.timer = window.setInterval(tick, 1000);
+  paintButtons();
+  const body = {
+    videoId: id, duration: Math.round(videoDuration() || info.lyricDur || 0), title: info.title || info.track || '',
+    lines: rows.map(r => ({ n: r.i + 1, start: Math.round((song.lines[r.i].time! + song.offset) * 100) / 100, units: r.units })),
+  };
+  let r: any;
+  try { r = await postAI('/ai/words', body, ac.signal); }
+  finally { clearInterval(job.timer); if (aiJob === job) aiJob = null; paintButtons(); }
+  if (r.cancelled) { if (id === song.id) setState('已取消，歌詞沒有改。'); return; }
+  if (r.error) { if (id === song.id) setState('AI 逐字對時失敗：' + r.error); return; }
+  logSpend(r, 'align');
+  if (id !== song.id || lines !== song.lines) { setState('歌詞或影片換過了，這次的結果不能用，請再試一次。'); return; }
+  const unitsOf = new Map(rows.map(x => [x.i, x.units]));
+  const got = (Array.isArray(r.lines) ? r.lines : []).map((x: any) => ({ i: x.n - 1, units: unitsOf.get(x.n - 1)!, t: x.t })).filter((x: any) => x.units && Array.isArray(x.t));
+  const { done } = K.aiWordTaps(song.lines, got, song.offset);
+  const spent = spentText(r);
+  if (!done.size) { setState(`Gemini 這次聽得不夠準，歌詞沒有改（${spent}）。可以再試一次，或自己打拍。`); return; }
+  applyDone(done);
+  const miss = rows.length - done.size;
+  setState(`已套用 ${done.size} 行（${spent}）。${miss ? `另外 ${miss} 行 AI 聽得不夠準，維持估計。` : ''}播放看看，不準的行點一下再按「從選的這行開始」重打，或按「復原」。記得按「儲存」。`);
+  renderWords();
+  showToast(`AI 逐字對時：已套用 ${done.size} 行`);
+}
+
 export function initTapWords() {
   $('#syncUnit').onchange = (e) => {
     if (song.tapping && !ws) { e.target.value = 'line'; notify('正在用「每一行」對時，先按「完成並套用」。'); return; }
@@ -179,6 +237,8 @@ export function initTapWords() {
   };
   $('#wordStart').onclick = () => { if (ws) stop(); else begin(); };
   $('#wordDone').onclick = () => finish();
+  $('#wordAi').onclick = (e) => { (e.currentTarget as HTMLElement).blur(); aiWords(); };
+  $('#wordAiCancel').onclick = () => { if (aiJob) aiJob.ac.abort(); };
   $('#wordRate').onchange = (e) => { if (ws) setTapRate(parseFloat(e.target.value) || 1); (e.target as HTMLElement).blur(); };
   $('#wordUndo').onclick = () => {
     if (!undo || undo.id !== song.id || undo.after !== song.lines) { paintButtons(); return; }
@@ -210,6 +270,7 @@ export function initTapWords() {
     renderWords();
   });
   for (const ev of ['videoChange', 'linesChange'] as const) App.on(ev, () => { if (ws) stop(); pick = -1; });
+  App.on('videoChange', () => { if (aiJob) aiJob.ac.abort(); });
   App.on('tabChange', (n) => { if (n !== 'sync' && ws) stop(); });
   onEnd(() => (ws ? 'stay' : undefined));   // 不要換下一首，不然打好的會不見
   document.addEventListener('keydown', (e) => {
