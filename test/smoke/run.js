@@ -506,6 +506,42 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
     const out = fs.readFileSync(await dl.path(), 'utf8');
     if (!/\.lyricsfile\.yaml$/.test(dl.suggestedFilename()) || !out.includes('words:') || !out.includes('text: "見て"') || !out.includes('title: "テスト"')) throw new Error(dl.suggestedFilename() + '\n' + out);
   });
+  await step('逐字打拍：放慢、每個字按一下、套用後演唱進度照打的時間亮、可以復原', async () => {
+    const off = parseFloat(await p.textContent('#offsetVal')) || 0;
+    const id = (t) => p.evaluate((x) => document.querySelector(x).click(), t);
+    await p.evaluate(() => Promise.resolve(__test.app).then(m => m.showTab('sync')));
+    await p.evaluate(() => { const s = document.querySelector('#syncUnit'); s.value = 'word'; s.dispatchEvent(new Event('change')); });
+    await id('#syncList li[data-i="1"]');   // 從第二行「君の声」開始
+    await id('#wordStart'); await p.waitForTimeout(100);
+    const rate = await p.evaluate(() => window.__yt.rate);
+    if (rate !== 0.75) throw new Error('沒有放慢 ' + rate);
+    const units = await p.$$eval('#syncList li.next .wu', l => l.map(x => x.textContent));
+    if (units.join('|') !== '君|の|声') throw new Error(units.join('|'));
+    for (const t of [6.3, 6.8, 7.2]) {
+      await p.evaluate((x) => { window.__yt.t = x; }, t + off); await p.keyboard.press(' ');
+      if (t === 6.3 && process.env.SMOKE_SHOT_WORDS) await p.screenshot({ path: process.env.SMOKE_SHOT_WORDS });
+    }
+    const done = await p.evaluate(() => document.querySelector('#syncList li[data-i="1"]').classList.contains('done'));
+    if (!done) throw new Error('第二行沒有打好');
+    await id('#wordDone'); await p.waitForTimeout(200);
+    const st = await p.evaluate(() => ({ lrc: document.querySelector('#lrcText').value, rate: window.__yt.rate, undo: !document.querySelector('#wordUndo').hidden }));
+    if (!st.lrc.includes('[00:06.30]<00:06.30>君<00:06.80>の<00:07.20>声') || st.rate !== 1 || !st.undo) throw new Error(JSON.stringify(st));
+    // 唱到 0.7 秒：「君」唱完、正在唱「の」
+    await p.evaluate((t) => { document.querySelector('[data-tab="view"]').click(); window.__yt.t = t; window.__yt.playVideo(); }, 7.0 + off);
+    await p.waitForTimeout(300);
+    const r = await p.evaluate(() => {
+      const nl = document.querySelector('#nowLine');
+      return { done: [...nl.querySelectorAll('.k-done')].map(x => (x.querySelector('.kb') || x).textContent).join(''), now: [...nl.querySelectorAll('.k-now')].map(x => (x.querySelector('.kb') || x).textContent).join('') };
+    });
+    await p.evaluate(() => window.__yt.pauseVideo());
+    if (r.done !== '君' || r.now !== 'の') throw new Error(JSON.stringify(r));
+    await p.evaluate(() => Promise.resolve(__test.app).then(m => m.showTab('sync')));
+    await id('#wordUndo'); await p.waitForTimeout(100);
+    const back = await p.evaluate(() => document.querySelector('#lrcText').value);
+    if (back.includes('<00:06.80>')) throw new Error('沒有復原 ' + back);
+    await p.evaluate(() => { const s = document.querySelector('#syncUnit'); s.value = 'line'; s.dispatchEvent(new Event('change')); });
+    await p.evaluate(() => Promise.resolve(__test.app).then(m => m.showTab('view')));
+  });
   await step('找歌詞結果很多時整頁能捲動、清單不會被壓扁', async () => {
     const many = Array.from({ length: 25 }, (_, i) => ({ id: 100 + i, trackName: 'アイドル ' + i, artistName: 'YOASOBI', duration: 200, syncedLyrics: '[00:01.00]夢を見ていた\n[00:05.00]君の声', plainLyrics: '夢を見ていた' }));
     await p.route('**/lrclib/search*', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(many) }));

@@ -338,6 +338,11 @@ textarea { flex: 1; min-height: 300px; width: 100%; resize: none; padding: 10px 
 #syncList li .t { font-family: var(--font-mono); color: var(--label-2); width: 80px; flex: none; font-variant-numeric: tabular-nums; }
 #syncList li.done .t { color: var(--tint-text); }
 #syncList li.next { background: var(--tint-soft); box-shadow: inset 3px 0 0 var(--tint); }
+/* 逐字打拍：打過的字、下一個要打的字 */
+#syncList .wu { border-radius: 4px; padding: 0 1px; }
+#syncList .wu.on { color: var(--tint-text); }
+#syncList .wu.cur { background: var(--tint); color: #fff; }
+#syncList li[data-i] { cursor: pointer; }
 
 /* AI 對時預覽 */
 #aaList { list-style: none; margin: 0; padding: 0 0 30vh; }

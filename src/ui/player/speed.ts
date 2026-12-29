@@ -10,7 +10,13 @@ function setSpeed(v) { speed = v; store.set('speed', v); }
 /** 聽寫的「慢速」：只有開著聽寫分頁時放慢 */
 export let slow = false;
 export function setSlow(on) { slow = on; setRate(wantRate()); }
-export function wantRate() { return slow && panelOpen('dict') ? 0.75 : speed; }
+/** 逐字打拍的速度：只有開著對時分頁、正在逐字打拍時放慢（0＝照平常的速度） */
+let tapRate = 0;
+export function setTapRate(r) { tapRate = r; setRate(wantRate()); }
+export function wantRate() {
+  if (tapRate && panelOpen('sync')) return tapRate;
+  return slow && panelOpen('dict') ? 0.75 : speed;
+}
 
 export function initSpeed() {
   (() => {

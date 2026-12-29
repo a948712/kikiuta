@@ -526,11 +526,38 @@
 
     <div id="sync" class="panel" role="tabpanel">
       <button class="back" data-goto="settings"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg><span class="lb">回設定</span></button>
-      <p class="muted">每一行<b>開始唱</b>時按 <kbd>空白鍵</kbd> 或 <kbd>↓</kbd>。<kbd>Backspace</kbd> 取消上一個，<kbd>←</kbd> 倒退 3 秒。</p>
       <div class="row">
-        <button id="syncStart" class="primary">從頭開始對時</button>
-        <button id="syncDone">完成並套用</button>
-        <button data-goto="aialign" title="請 Gemini 聽影片，自動加上時間"><svg class="ic" aria-hidden="true"><use href="#i-ai"/></svg><span class="lb">改用 AI 自動對時</span></button>
+        <label class="lbl" for="syncUnit">打拍單位</label>
+        <select id="syncUnit">
+          <option value="line">每一行（歌詞時間）</option>
+          <option value="word">每個字（演唱進度）</option>
+        </select>
+      </div>
+      <div id="syncLineBox">
+        <p class="muted">每一行<b>開始唱</b>時按 <kbd>空白鍵</kbd> 或 <kbd>↓</kbd>。<kbd>Backspace</kbd> 取消上一個，<kbd>←</kbd> 倒退 3 秒。</p>
+        <div class="row">
+          <button id="syncStart" class="primary">從頭開始對時</button>
+          <button id="syncDone">完成並套用</button>
+          <button data-goto="aialign" title="請 Gemini 聽影片，自動加上時間"><svg class="ic" aria-hidden="true"><use href="#i-ai"/></svg><span class="lb">改用 AI 自動對時</span></button>
+        </div>
+      </div>
+      <div id="syncWordBox" hidden>
+        <p class="muted">讓演唱進度照真正的歌聲亮字：每個字<b>開始唱</b>時按 <kbd>空白鍵</kbd>。<kbd>Backspace</kbd> 取消上一個，<kbd>←</kbd> 倒退 3 秒，<kbd>Enter</kbd> 跳過這一行。先點下面的歌詞選從哪一行開始，可以只打幾行。</p>
+        <div class="row">
+          <button id="wordStart" class="primary">從選的這行開始</button>
+          <button id="wordDone">完成並套用</button>
+          <label class="lbl" for="wordRate">速度</label>
+          <select id="wordRate">
+            <option value="1">正常</option>
+            <option value="0.75" selected>0.75 倍</option>
+            <option value="0.5">0.5 倍</option>
+          </select>
+        </div>
+        <div class="row">
+          <span id="wordState" class="muted" aria-live="polite"></span>
+          <button id="wordUndo" hidden><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg><span class="lb">復原</span></button>
+          <button id="wordClear" hidden>清除這首的逐字時間</button>
+        </div>
       </div>
       <ol id="syncList"></ol>
     </div>
