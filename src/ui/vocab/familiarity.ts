@@ -1,4 +1,6 @@
+import { baseOf, countable } from '../../core/words.ts';
 import { JLPT } from './jlpt-data.ts';
+import type { Familiarity } from '../base/saved.ts';
 import { App } from '../base/bus.ts';
 import { confirmAsk } from '../base/dialog.ts';
 import { $, showToast } from '../base/dom.ts';
@@ -13,18 +15,7 @@ let famOn = store.get('famOn', false);
 let famSub = store.get('famSub', false);
 let famAuto = store.oneOf('famAuto', ['5', 'off', '4', '3']);
 const KNOWN_IVL = 21;
-const SKIP_POS = new Set(['助詞', '助動詞', '記号', '接頭詞', 'フィラー', 'その他', '感動詞']);
-const SKIP_DETAIL = new Set(['非自立', '接尾', '数', '代名詞', '固有名詞']);
 const JP = /[ぁ-ゖァ-ヺ一-鿿々]/;
-const isKana = (s) => /^[ぁ-ゖァ-ヺー]+$/.test(s);
-export const baseOf = (t) => (t.basic_form && t.basic_form !== '*' ? t.basic_form : t.surface_form);
-// 要算進熟悉度／難度的詞（跟 JLPT 顏色一樣跳過助詞、助動詞、一個假名等）
-export function countable(t) {
-  if (SKIP_POS.has(t.pos) || SKIP_DETAIL.has(t.pos_detail_1)) return false;
-  const b = baseOf(t);
-  if (!JP.test(b)) return false;
-  return !(b.length < 2 && isKana(b));
-}
 export const jlptOf = (t) => (JLPT ? jlptOfToken(t) : 0);
 // 單字本、自己標的狀態有變才重算（比對存檔的原始字串）
 let memo = null;
@@ -86,6 +77,13 @@ export function needJlpt() {
   ensureJlpt().then((ok) => { if (ok) { refreshFam(); App.emit('jlptReady'); } });
 }
 export function refreshFam() { memo = null; App.emit('textStyle'); App.emit('wordStatus'); }
+/** 自己標一個字的熟悉度；null＝取消，回到自動判斷 */
+export function markWord(base: string, st: Familiarity | null) {
+  const m = store.get('wordStatus', {});
+  if (st) m[base] = st; else delete m[base];
+  store.set('wordStatus', m);
+  refreshFam();
+}
 // 字典視窗裡的「這個字我：不會／學習中／已會」
 const FAM_NAME = { unknown: '不會', learning: '學習中', known: '已會' };
 let famWord = null;
@@ -126,13 +124,9 @@ export function initFamiliarity() {
     const b = e.target.closest('button[data-fam]');
     if (!b || !famWord) return;
     e.stopPropagation();
-    const m = store.get('wordStatus', {});
     // 點自己標過的同一個狀態＝取消自己標的（回到依單字本／等級自動判斷）
-    if (m[famWord.base] === b.dataset.fam) delete m[famWord.base]; else m[famWord.base] = b.dataset.fam;
-    store.set('wordStatus', m);
-    memo = null;
+    markWord(famWord.base, store.peek('wordStatus', {})[famWord.base] === b.dataset.fam ? null : b.dataset.fam as Familiarity);
     paintDictFam();
-    App.emit('textStyle'); App.emit('wordStatus');
     const now2 = statusOf(famWord.base, famWord.jl);
     showToast(`「${famWord.base}」：${FAM_NAME[now2.st]}${now2.why === 'mark' ? '' : '（回到自動判斷）'}`);
     b.blur();

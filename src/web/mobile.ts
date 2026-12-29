@@ -266,7 +266,7 @@ export function initMobile() {
 
   // ---------------- 第一次用的提示 ----------------
   if (!store.get('mHint', false)) {
-    setTimeout(() => { showToast('小技巧：長按歌詞可以查字典、看文法；點正在唱的那行的單字也可以。'); }, 2500);
+    setTimeout(() => { showToast('小技巧：點歌詞的漢字可以查字典；長按任何一個字也可以。'); }, 2500);
     store.set('mHint', true);
   }
 }

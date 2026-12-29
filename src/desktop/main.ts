@@ -6,7 +6,8 @@ import type { AddressInfo } from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { proxyLrclib, proxyJisho, proxyZh, webSearch, webPage } from './web.ts';
+import { proxyLrclib, proxyJisho, proxyZh, proxyTts, webSearch, webPage } from './web.ts';
+import { syncProxy } from './sync.ts';
 import { createAiService } from './ai.ts';
 import { createYtService } from './yt-auth.ts';
 import { createDataStore } from './datastore.ts';
@@ -20,6 +21,8 @@ declare const __KM_VERSION__: string;       // kuromoji 的版本，建置時填
 const PORT = 47615, PORT_TRIES = 10;
 // 資料夾固定叫 jp-lyrics-player（舊名，保留相容性）
 app.setPath('userData', path.join(app.getPath('appData'), 'jp-lyrics-player'));
+// Windows 的通知要有這個代號（跟安裝檔建的捷徑一樣，package.json 的 appId）
+app.setAppUserModelId('local.jp-lyrics-player');
 // 全新安裝：沒有舊版的 localStorage 要搬。要在 Electron 開始動作之前看，它自己等一下就會建立這個資料夾
 const FRESH = !fs.existsSync(path.join(app.getPath('userData'), 'Local Storage'));
 
@@ -78,6 +81,7 @@ if (!firstInstance) {
     "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
     "connect-src 'self' https://www.youtube.com",
     "worker-src 'self'",
+    "media-src 'self' blob:",   // 自己的錄音、單字發音
     "object-src 'none'",
     "base-uri 'self'",
     "frame-ancestors 'none'",
@@ -152,8 +156,8 @@ if (!firstInstance) {
         const km = urlPath.match(/^\/kuromoji\/(build\/kuromoji\.js|dict\/[a-z_]+\.dat\.gz)$/);
         if (km) return serveFile(path.join(KUROMOJI, km[1]), res);
 
-        const isApi = urlPath === '/jisho' || urlPath === '/zh' || urlPath === '/version' ||
-          urlPath === '/web/search' || urlPath === '/web/page' ||
+        const isApi = urlPath === '/jisho' || urlPath === '/zh' || urlPath === '/tts' || urlPath === '/version' ||
+          urlPath === '/sync' || urlPath === '/web/search' || urlPath === '/web/page' ||
           /^\/lrclib\/(search|get)$/.test(urlPath) ||
           /^\/yt\/(search|account|login|loginmsg|logout|playlist|captions|music\/(info|find))$/.test(urlPath) ||
           urlPath.startsWith('/ai/') || urlPath.startsWith('/data/');
@@ -163,11 +167,13 @@ if (!firstInstance) {
         if (lr) return proxyLrclib(lr[1], req.url.split('?')[1] || '', res);
         if (urlPath === '/jisho') return proxyJisho(req.url.split('?')[1] || '', res, netCache);
         if (urlPath === '/zh') return proxyZh(req.url.split('?')[1] || '', res, netCache);
+        if (urlPath === '/tts') return proxyTts(req.url.split('?')[1] || '', res);
         if (/^\/yt\/(search|account|login|loginmsg|logout|playlist|captions|music\/(info|find))$/.test(urlPath)) return ytSvc.ytRoute(urlPath, req, res);
         if (urlPath === '/version') {
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           return res.end(JSON.stringify({ version: app.getVersion() }));
         }
+        if (urlPath === '/sync') return syncProxy(req, res);
         if (urlPath === '/web/search') return webSearch(new URLSearchParams(req.url.split('?')[1] || ''), res);
         if (urlPath === '/web/page') return webPage(new URLSearchParams(req.url.split('?')[1] || ''), res);
         if (urlPath.startsWith('/ai/')) return aiSvc.aiRoute(urlPath, req, res);
@@ -193,9 +199,16 @@ if (!firstInstance) {
 
   // 網頁要求的權限：Electron 預設全部允許（通知、麥克風、位置…），只開播放和複製用得到的
   const PERMS = new Set(['fullscreen', 'clipboard-sanitized-write', 'storage-access', 'top-level-storage-access', 'mediaKeySystem']);
+  // 麥克風（跟唱錄音，不含鏡頭）和通知（每天提醒）只給主視窗自己的畫面：內嵌的 YouTube 也在這個視窗裡，要看是哪個網址要的
+  const own = (wc, url) => {
+    let origin = ''; try { origin = new URL(String(url)).origin; } catch { /* 沒有網址：不准 */ }
+    return !!wc && !!mainWin && !mainWin.isDestroyed() && wc.id === mainWin.webContents.id && OK_ORIGINS.has(origin);
+  };
   const guardSession = (ses) => {
-    ses.setPermissionRequestHandler((wc, perm, cb) => cb(PERMS.has(perm)));
-    ses.setPermissionCheckHandler((wc, perm) => PERMS.has(perm));
+    ses.setPermissionRequestHandler((wc, perm, cb, d: any) => cb(PERMS.has(perm)
+      || (own(wc, d.requestingUrl) && (perm === 'notifications' || (perm === 'media' && (d.mediaTypes || []).join() === 'audio')))));
+    ses.setPermissionCheckHandler((wc, perm, origin, d: any) => PERMS.has(perm)
+      || (own(wc, origin) && (perm === 'notifications' || (perm === 'media' && d.mediaType === 'audio'))));
   };
   app.on('session-created', guardSession);
 

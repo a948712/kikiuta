@@ -1,3 +1,4 @@
+import { App } from '../base/bus.ts';
 import * as Dictation from '../../core/dictation.ts';
 import { store } from '../base/store.ts';
 import { song } from '../song.ts';
@@ -55,4 +56,5 @@ export function saveStat(i, v) {
   if (!s[key] || v === 'ok' || (v === 'retry' && s[key] === 'shown')) s[key] = v;
   store.set(`dict:${song.id}`, s);
   logDict(v, playable().length);
+  App.emit('practice', song.id);
 }

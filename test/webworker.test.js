@@ -88,3 +88,13 @@ test('網頁版的快取：即時資料（小幫手轉送的網址）不存進�
   for (const p of ['/ytcc', '/zh', '/ai/align', '/lrclib/get']) assert.ok(isApi(p), p);
   for (const p of ['/', '/zhtw.js', '/main.js', '/zh/x', '/ai/unknown']) assert.ok(!isApi(p), p + ' 要能離線用');
 });
+test('/tts：只回聲音；被限流（回網頁）就說失敗；別的網站不能用', async () => {
+  const w = await load(), sent = [], get = (h = {}) => new Request('https://k.test/tts?q=' + encodeURIComponent('夢'), { headers: { 'Sec-Fetch-Site': 'same-origin', ...h } });
+  await withFetch(async (u) => { sent.push(new URL(String(u))); return new Response('mp3', { headers: { 'Content-Type': 'audio/mpeg' } }); }, async () => {
+    const r = await w.fetch(get(), {});
+    assert.deepEqual([r.status, r.headers.get('content-type'), await r.text()], [200, 'audio/mpeg', 'mp3']);
+  });
+  assert.deepEqual([sent[0].hostname, sent[0].searchParams.get('tl'), sent[0].searchParams.get('q')], ['translate.googleapis.com', 'ja', '夢']);
+  await withFetch(async () => new Response('<html>', { headers: { 'Content-Type': 'text/html' } }), async () => assert.equal((await w.fetch(get(), {})).status, 502));
+  assert.equal((await w.fetch(get({ 'Sec-Fetch-Site': 'cross-site' }), {})).status, 403);
+});

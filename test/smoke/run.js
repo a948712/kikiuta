@@ -307,6 +307,7 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
   });
   await step('單字熟悉度：不會／學習中上色、字典視窗可標已會、歌曲難度', async () => {
     await p.click('[data-tab="settings"]');
+    await p.click('#settings details:has(#famAuto) > summary');
     await p.selectOption('#famAuto', 'off'); await p.check('#famOn'); await p.waitForTimeout(400);
     await p.click('[data-tab="view"]'); await p.waitForTimeout(600);
     const l = await p.$$eval('#lyrics .fam-l', x => x.map(e => e.textContent).join('|'));

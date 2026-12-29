@@ -184,12 +184,24 @@ export function flushData() {
 }
 // 解析過的值的快取：只給「讀了不會改」的地方用（store.peek）。原始字串變了就重新解析。
 const parsedCache = new Map();
+// 有其中一項就是以前用過
+const USED: SavedKey[] = ['library', 'vocab', 'stats', 'trans', 'dLevel', 'layout', 'theme', 'hintShown', 'mHint', 'studySub'];
 export const store = {
+  /** 有資料寫入或刪除（同步用，看要不要送出去） */
+  onChange: null as ((k: string) => void) | null,
   get<K extends SavedKey>(k: K, d: Saved[K]): Saved[K] {
     try {
       const raw = store.raw(k);
       return raw == null ? d : (JSON.parse(raw) ?? d);
     } catch { return d; }
+  },
+  /** 第一次用 1.3 以後版本的新使用者：預設值比較簡單。更新上來的人維持原本的預設值，不要突然變 */
+  isNew(): boolean {
+    if (store.raw('newUser') == null) {
+      if (dataBroken) return false;   // 讀不到資料：不知道是不是新的
+      store.set('newUser', !USED.some(k => store.raw(k) != null));
+    }
+    return store.get('newUser', false);
   },
   /** 從幾個選項裡選的設定（存成文字）；不在裡面的（舊版、改壞的資料）用第一個 */
   oneOf<T extends string>(k: SavedKey, options: readonly T[]): T { const v = String(store.peek(k, options[0] as never)) as T; return options.includes(v) ? v : options[0]; },
@@ -229,7 +241,7 @@ export const store = {
   },
   write(k: string, raw: string | undefined): boolean {
     if (!dataOk) {
-      try { localStorage.setItem(k, raw); return true; } catch {
+      try { localStorage.setItem(k, raw); store.onChange?.(k); return true; } catch {
         showToast('儲存空間已滿，部分資料沒存到。請先「備份到檔案」，再刪除舊歌曲。');
         return false;
       }
@@ -241,18 +253,18 @@ export const store = {
     DATA.set(k, raw);
     if (dataBroken) return false;
     pendingDel.delete(k); pendingSet[k] = raw; edits.delete(k);
-    schedule(0);
+    schedule(0); store.onChange?.(k);
     return true;
   },
   remove(k: string): boolean {
-    if (!dataOk) { try { localStorage.removeItem(k); } catch {} return true; }
+    if (!dataOk) { try { localStorage.removeItem(k); store.onChange?.(k); } catch {} return true; }
     if (frozen) return true;
     if (laterKeys) laterNow(k);
     if (!DATA.has(k) && !(k in pendingSet)) return true;
     DATA.delete(k);
     if (dataBroken) return false;
     delete pendingSet[k]; pendingDel.add(k); edits.delete(k);
-    schedule(0);
+    schedule(0); store.onChange?.(k);
     return true;
   },
   keys(): string[] {

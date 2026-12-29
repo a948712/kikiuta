@@ -43,19 +43,33 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       for (const t of ['view', 'find', 'study', 'settings']) { await tap(`.tab[data-tab=${t}]`); await wait(150); must(!await over(t), await over(t)); }
       await tap('.tab[data-tab=study]');
       for (const t of ['vocab', 'stats', 'plist', 'dict']) { await tap(`.subtab[data-tab=${t}]`); await wait(150); must(!await over(t), await over(t)); }
-      for (const t of ['edit', 'sync', 'aialign']) { await app('(m,t)=>m.showTab(t)', t); await wait(150); must(!await over(t), await over(t)); }
+      for (const t of ['prep', 'rec', 'edit', 'sync', 'aialign']) { await app('(m,t)=>m.showTab(t)', t); await wait(150); must(!await over(t), await over(t)); }
+    });
+    await step('聽音選意思：聲音從小幫手來，選項點得到、只留題目', async () => {
+      await app(`m=>{m.store.set('vMode','listen');m.store.set('vocab',{夢:{w:'夢',r:'ゆめ',m:'夢想',added:1,due:1,ivl:1,ease:2.5,reps:1}});m.showTab('vocab')}`);
+      await tap('#vReview'); await wait(400);
+      must(await p.isVisible('#vAgain') && !await p.isVisible('#vFilter') && !await p.isVisible('#vWord'), '題目不對');
+      await tap('#vPick button[data-ok="1"]'); must(await p.isVisible('#vWord') && await p.isVisible('#vGrade'), '沒有翻開答案');
+      await tap('#vQuit'); must(await p.isVisible('#vFilter'), '結束後沒有回到單字本');
     });
     await step('聽寫方塊點得到', async () => {
       await tap('.tab[data-tab=study]'); await tap('.subtab[data-tab=dict]'); await wait(400);
       const n = await p.$$eval('#dPool button:not([disabled])', l => l.length); must(n, '沒有方塊');
       await tap('#dPool button'); 
     });
+    await step('點影片上字幕的漢字查字典', async () => {
+      await tap('.tab[data-tab=view]'); await p.evaluate(() => { window.__yt.t = 6; window.__yt.playVideo(); }); await p.waitForSelector('#nowLine ruby', { timeout: 4000 }); await p.evaluate(() => window.__yt.pauseVideo());
+      await p.locator('#nowLine ruby').first().tap({ timeout: 4000 }); await wait(700); must(await p.isVisible('#dictPop'), '字典沒開');
+      await tap('#dpFix button'); await tap('#feCancel'); await tap('#dpClose');
+    });
     await step('長按歌詞查字典', async () => {
       await tap('.tab[data-tab=view]'); await wait(200);
       await p.evaluate(async () => {
         const el = document.querySelector('#lyrics li:nth-child(2) ruby'), r = el.getBoundingClientRect();
         const T = (n) => { const t = new Touch({ identifier: 1, target: el, clientX: r.x + 4, clientY: r.y + r.height - 6 }); el.dispatchEvent(new TouchEvent(n, { bubbles: true, cancelable: true, touches: n === 'touchend' ? [] : [t], changedTouches: [t] })); };
-        T('touchstart'); await new Promise(x => setTimeout(x, 800)); T('touchend');
+        // 按住的時候清單往下移（像上面多了一行翻譯狀態）：還是要查一開始按的那個字
+        T('touchstart'); await new Promise(x => setTimeout(x, 200)); const li = document.querySelector('#lyrics li'); li.style.marginTop = '90px';
+        await new Promise(x => setTimeout(x, 600)); T('touchend'); li.style.marginTop = '';
       });
       await wait(700); must(await p.isVisible('#dictPop'), '字典沒開'); must(/夜|night/.test(await p.textContent('#dictPop')), '字典沒內容');
       await p.keyboard.press('Escape'); await wait(150); if (await p.isVisible('#dictPop')) await tap('#dictPop .close, #dictPop button[title*="關"]');
@@ -102,7 +116,7 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       const gap = await p.evaluate(async () => { const b = document.body.className; document.body.classList.remove('sub-overlay'); document.body.classList.add('sub-below'); document.querySelector('#mBar').before(document.querySelector('#nowLine')); const g = document.querySelector('#nowLine').getBoundingClientRect().top - document.querySelector('#playerWrap').getBoundingClientRect().bottom; document.querySelector('#playerWrap').append(document.querySelector('#nowLine')); document.body.className = b; return g; });
       must(gap >= 0, '字幕框被影片蓋住 ' + gap);
     });
-    await step('中文翻譯', async () => { await tap('#mZh'); await wait(1200); must(/中文：/.test(await p.textContent('#lyrics')), '沒有中文'); });
+    await step('中文翻譯（新使用者預設開）', async () => { await wait(1200); must(await p.isVisible('#mZh.on') && /中文：/.test(await p.textContent('#lyrics')), '沒有中文'); });
     await step('全螢幕：進入、控制列、離開；橫拿也可以', async () => {
       await tap('#mFsBtn'); await wait(300); must(await p.isVisible('#mfsPlay'), '沒有控制列'); await tap('#mfsNext'); await tap('#mfsExit'); await wait(200);
       const v = p.viewportSize(); await p.setViewportSize({ width: v.height, height: v.width }); await wait(300);
@@ -133,6 +147,75 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       await tap('.askBtns button'); await p.waitForFunction(() => /已還原 1 項/.test((document.querySelector('.askMsg') || {}).textContent), null, { timeout: 5000 });
       await Promise.all([p.waitForNavigation(), tap('.askBtns button')]); await wait(1200);
       const lib = await app("m=>m.store.get('library',{})"); must(lib.kkkkkkkkkkk && lib.aaaaaaaaaaa, '沒有還原 ' + Object.keys(lib));
+    });
+    await step('太久沒備份會提醒：過幾天再說、立即備份', async () => {
+      const old = () => app("m=>{const l=m.store.get('library',{});for(const x of Object.values(l))x.upd=Date.now()-9*864e5;m.store.set('library',l);m.store.remove('lastBackup')}");
+      await app("m=>{const l=m.store.get('library',{});for(const x of Object.values(l))x.upd=Date.now();m.store.set('library',l);m.store.remove('vocab')}");
+      await p.reload(); await wait(4500); must(!await p.$('#bkRemind'), '今天才存的就提醒了');
+      await old(); await p.reload(); await p.waitForSelector('#bkRemind', { timeout: 8000 });
+      must(/還沒備份過。\d 首歌/.test(await p.textContent('#bkRemind p')), await p.textContent('#bkRemind p'));
+      const box = await p.evaluate(() => { const b = (q) => document.querySelector(q).getBoundingClientRect(); return { bar: b('#bkRemind').bottom, video: b('#playerWrap').top, tabs: b('#tabs').bottom, h: innerHeight, w: document.documentElement.scrollWidth - innerWidth }; });
+      must(box.bar <= box.video + 1 && Math.abs(box.tabs - box.h) <= 1 && box.w <= 0, JSON.stringify(box));
+      if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/remind-${dev.replace(/ /g, '')}.png` });
+      await app("m=>m.openSaved('aaaaaaaaaaa')"); await wait(500);
+      const bad = await a11y.scan(p, '提醒'); must(!bad.length, bad.join('；'));
+      await tap('#bkRemind button:last-child'); must(!await p.$('#bkRemind'), '沒有關掉');
+      await p.reload(); await wait(4500); must(!await p.$('#bkRemind'), '說過幾天還是提醒');
+      await app("m=>m.store.remove('bkLater')"); await p.reload(); await p.waitForSelector('#bkRemind', { timeout: 8000 });
+      // iPhone 開分享選單：取消不算備份
+      const ios = /iPhone/.test(dev);
+      await p.evaluate(() => { window.shared = []; navigator.canShare = () => true; navigator.share = async (x) => { window.shared.push(x.files[0].name); if (window.shared.length === 1) throw new DOMException('no', 'AbortError'); }; });
+      if (ios) { await tap('#bkRemind .primary'); await wait(200); must(await p.$('#bkRemind') && !await app("m=>m.store.get('lastBackup',0)"), '取消了還算備份過'); }
+      const dl = ios ? null : p.waitForEvent('download', { timeout: 5000 });
+      await tap('#bkRemind .primary'); if (dl) must(/^jp-lyrics-backup-/.test((await dl).suggestedFilename()), '檔名'); await wait(200);
+      must(!await p.$('#bkRemind') && await app("m=>m.store.get('lastBackup',0)"), '備份後還在');
+      must(await p.evaluate(() => window.shared.length) === (ios ? 2 : 0), '分享選單');
+    });
+    await step('同步：建立、另一台用連結加入、兩邊互相更新、停止', async () => {
+      const c3 = await b.newContext({ viewport: { width: 1280, height: 800 } }), q = await c3.newPage();
+      await c3.route(/^https:/, r => r.fulfill({ status: 404, body: '' }));
+      q.on('pageerror', e => { bad++; console.log('✗', dev, '第二台 頁面錯誤', e.message); });
+      const on = (pg, fn, x) => pg.evaluate(`(async()=>{const m=__test.app;return (${fn})(m,${JSON.stringify(x)})})()`);
+      // 結果和畫面上的字一起讀：分兩次讀的話，中間可能又自動同步了一次
+      const run = (pg) => on(pg, "async m=>({ok:await m.syncNow(),text:document.querySelector('#syState').textContent})");
+      const sync = async (pg) => { const r = await run(pg); must(r.ok, r.text); };
+      const ask = async (pg, i) => { await pg.locator('.askBtns button').nth(i).click({ timeout: 5000 }); };
+      // 第一台建立
+      await app("m=>{m.store.set('vocab',{夜:{w:'夜',due:0,upd:5},夢:{w:'夢',due:0,upd:5}});m.store.set('wordStatus',{夜:'known'})}");
+      await tap('.tab[data-tab=settings]'); await tap('#syNew'); await p.waitForSelector('#syOn:not([hidden])', { timeout: 8000 }); await p.waitForFunction(() => /上次同步/.test(document.querySelector('#syState').textContent), null, { timeout: 8000 });
+      const st = await app("m=>m.store.get('syncState',null)"), code = st.code.match(/.{5}/g).join('-');
+      await wait(600);   // 提示文字淡入完
+      if (process.env.SHOT) { await p.evaluate(() => document.querySelector('#syncCard').scrollIntoView()); await p.screenshot({ path: `${process.env.SHOT}/sync-${dev.replace(/ /g, '')}.png` }); }
+      const a1 = await a11y.scan(p, '同步'); must(!a1.length, a1.join('；'));
+      // 雲端只有亂碼
+      const [room] = s.env.rooms.values(), cloud = JSON.stringify(room.storage.sql.exec('SELECT * FROM rows').toArray());
+      must(cloud.length > 500 && !/夜|夢|vocab|library/.test(cloud), '雲端看得到內容');
+      // 第二台：自己有一個單字，打錯碼會說，打開連結加入
+      await q.goto(s.url); await q.waitForTimeout(800); await on(q, "m=>m.store.set('vocab',{声:{w:'声',due:0,upd:3}})");
+      await on(q, "m=>m.showTab('settings')"); await q.fill('#syCode', 'ABCDE'); await q.click('#syJoin'); must(/不是同步連結/.test(await q.textContent('.askMsg')), '打錯沒說'); await ask(q, 0);
+      await q.goto('about:blank'); await q.goto(`${s.url}#sync=${code}`); await q.waitForSelector('.askMsg', { timeout: 8000 }); must(!q.url().includes('sync='), '碼還在網址列'); await ask(q, 0);
+      await q.waitForFunction(() => /上次同步/.test(document.querySelector('#syState').textContent), null, { timeout: 8000 });
+      const songs = (pg) => on(pg, "m=>Object.keys(m.store.get('library',{})).sort().join()"), words = (pg) => on(pg, "m=>Object.keys(m.store.get('vocab',{})).sort().join()");
+      must(await songs(q) === await songs(p) && (await words(q)).length === 5, `${await songs(q)}｜${await songs(p)}｜${await words(q)}`);
+      must(await q.$$eval('#library option', l => l.length) === (await songs(q)).split(',').length + 1, '歌曲清單的畫面沒更新');
+      await sync(p); must(await words(p) === await words(q), '第一台沒拿到');
+      // 一邊刪、一邊加聽的秒數
+      await on(q, "m=>{const v=m.store.get('vocab',{});delete v['夢'];m.store.set('vocab',v);m.logDay('lookups',3)}"); await app("m=>m.logDay('lookups',2)");
+      await sync(q); await sync(p); await sync(q); must(await words(q) === '声,夜' && await words(p) === '声,夜', `${await words(p)}｜${await words(q)}`);
+      const looks = (pg) => on(pg, 'm=>Object.values(m.stats.days).reduce((t,d)=>t+(d.lookups||0),0)'); must(await looks(p) === await looks(q) && await looks(p) >= 5, `次數 ${await looks(p)} ${await looks(q)}`);
+      // 送到了但回覆不見：下次不會重複算
+      const was = await looks(p); await app("m=>m.logDay('lookups',4)"); let cut = true;
+      await p.route('**/sync?*', async r => { const push = /"op":"push"/.test(r.request().postData()); if (push && cut) { cut = false; await r.fetch(); return r.abort(); } return r.continue(); });
+      must(!await app('m=>m.syncNow()'), '斷線還說成功'); await on(q, "m=>m.logDay('lookups',1)"); await sync(q); await sync(p); await sync(q);
+      must(await looks(p) === was + 5 && await looks(q) === was + 5, `重複算 ${was} ${await looks(p)} ${await looks(q)}`); await p.unroute('**/sync?*');
+      // 第二台空間不夠：放不下的翻譯略過，不會變成「刪掉」而害第一台也不見
+      await on(q, "m=>{let i=0;try{for(;;i++)localStorage.setItem('fill'+i,'x'.repeat(100000))}catch{}localStorage.removeItem('fill0')}");
+      await app("m=>{m.store.set('zh:aaaaaaaaaaa',{夢:'字'.repeat(300000)})}"); await sync(p); await sync(q); await sync(q); await sync(p);
+      must(await app("m=>m.store.get('zh:aaaaaaaaaaa',{})['夢'].length") === 300000 && !await on(q, "m=>(m.store.get('zh:aaaaaaaaaaa',{})['夢']||'').length>1000"), '翻譯被刪掉了');
+      // 停止並刪除雲端：另一台會說明，資料都還在
+      await p.evaluate(() => document.querySelector('#syncCard').scrollIntoView()); await tap('#syStop'); await p.locator('.askBtns button').nth(1).tap(); await p.waitForSelector('#syOff:not([hidden])', { timeout: 5000 });
+      const gone = await run(q); must(!gone.ok && /找不到/.test(gone.text), gone.text); must(await words(p) === '声,夜' && await words(q) === '声,夜', '資料不見了');
+      await c3.close();
     });
     await step('無障礙：每一頁的按鈕都有名字、字看得清楚（深淺色）', async () => {
       const bad = [];

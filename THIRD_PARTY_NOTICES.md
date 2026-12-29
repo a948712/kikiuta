@@ -26,6 +26,35 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## KANJIDIC（`src/core/kanji.ts` 的漢字讀音和意思）
+
+This software uses the KANJIDIC dictionary file. These files are the property of the Electronic Dictionary Research and Development Group, and are used in conformance with the Group's licence.
+
+- KANJIDIC：https://www.edrdg.org/wiki/index.php/KANJIDIC_Project
+- 授權：https://www.edrdg.org/edrdg/licence.html （Creative Commons Attribution-ShareAlike 4.0，https://creativecommons.org/licenses/by-sa/4.0/ ）
+
+修改過：只留讀音、英文意思和 JLPT 參考等級，整理成一行一個字。`src/core/kanji.ts` 這個檔案同樣用 CC BY-SA 4.0 授權。
+
+資料經由 kanji-data 取得（https://github.com/davidluzgouveia/kanji-data），MIT License，Copyright (c) 2019 David Gouveia；其中的 JLPT 參考等級來自 Jonathan Waller 的 JLPT Resources（https://www.tanos.co.uk/jlpt/ ）：
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## OpenCC（`src/core/zhtw.ts` 的簡體→繁體對照表）
 
 https://github.com/BYVoid/OpenCC

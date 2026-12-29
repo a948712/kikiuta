@@ -1,4 +1,4 @@
-// 手動改讀音
+// 手動改讀音：從字典視窗裡的「改讀音」打開（dictionary/fix.ts）
 import * as Furigana from '../../core/furigana.ts';
 import { App } from '../base/bus.ts';
 import { $, hit } from '../base/dom.ts';
@@ -59,12 +59,6 @@ function saveFuriEdit(reading) {
 
 export function initReadings() {
   document.addEventListener('click', (e) => {
-    const ruby = hit(e, 'ruby[data-base]');
-    // 版面「劇院」：點字是查字典，改讀音在字典視窗裡
-    if (ruby && !App.wordClick && (ruby.closest('#lyrics') || (ruby.closest('#nowLine') && !document.body.classList.contains('sub-overlay')))) {
-      e.stopPropagation(); e.preventDefault();
-      return openFuriEdit(ruby);
-    }
     if (editing && !hit(e, '#furiEdit')) closeFuriEdit();
   }, true);
   $('#feSave').onclick = () => saveFuriEdit($('#feInput').value);

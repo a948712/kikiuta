@@ -148,7 +148,7 @@ import { PROVIDERS } from '../ai/models.ts';
     if (path.startsWith('/ai/')) {
       let body = {};
       try { body = JSON.parse(String(init.body || '{}')); } catch {}
-      if (path === '/ai/align') return keepAwake(() => ai(path, body, init.signal));
+      if (path === '/ai/align' || path === '/ai/hear') return keepAwake(() => ai(path, body, init.signal));
       return ai(path, body, init.signal);
     }
     return realFetch(input, init);
@@ -187,13 +187,15 @@ import { PROVIDERS } from '../ai/models.ts';
     if (e.touches.length !== 1 || !hit(e, PRESS_SEL)) { press = null; return; }
     const t = e.touches[0];
     nativeCtx = false;
-    const target = e.target;
+    const target = e.target as Element, from = target.getBoundingClientRect();
     press = {
       x: t.clientX, y: t.clientY, fired: false,
       timer: setTimeout(() => {
         if (!press || nativeCtx) return;
         press.fired = true;
-        target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: press.x, clientY: press.y, button: 2 }));
+        // 按住的時候歌詞可能移動（自動捲到下一行、上面多一行翻譯狀態）：跟著一開始按的那個字走
+        const to = target.getBoundingClientRect(), x = press.x + to.x - from.x, y = press.y + to.y - from.y;
+        target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
       }, 520),
     };
   }, { passive: true });

@@ -7,6 +7,7 @@ export const CSP = [
   "img-src 'self' https: data:",
   "style-src 'self' 'unsafe-inline'",
   "connect-src 'self' https://translate.googleapis.com https://jotoba.de",
+  "media-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'none'",

@@ -1,6 +1,6 @@
 import https from 'node:https';
 import { fetchBuf } from './ssrf.ts';
-import { googleZhUrl } from '../shared/dictionary.ts';
+import { googleTtsUrl, googleZhUrl } from '../shared/dictionary.ts';
 import { readWebPage, searchWeb, type GetPage } from '../shared/webpage.ts';
 
 function sendJson(res, code, obj) {
@@ -73,6 +73,16 @@ function proxyZh(query, res, cache = null) {
   );
 }
 
+// 唸單字的聲音（MP3，幾 KB）；不是聲音（被限流時會回網頁）就當成失敗
+async function proxyTts(query, res) {
+  try {
+    const r = await fetchBuf(googleTtsUrl(new URLSearchParams(query).get('q')), { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (r.status !== 200 || !/^audio\//.test(String(r.headers['content-type']))) return sendJson(res, 502, { error: 'HTTP ' + r.status });
+    if (res.destroyed) return;
+    res.writeHead(200, { 'Content-Type': 'audio/mpeg' }); res.end(r.body);
+  } catch (err) { sendJson(res, 502, { error: err.message }); }
+}
+
 const getPage: GetPage = async (url, headers) => {
   const r = await fetchBuf(url, headers ? { headers } : {});
   return { status: r.status, url: r.url, type: String(r.headers['content-type'] || ''), body: r.body };
@@ -80,4 +90,4 @@ const getPage: GetPage = async (url, headers) => {
 const webSearch = async (q, res) => sendJson(res, 200, await searchWeb(q.get('q') || '', getPage));
 const webPage = async (q, res) => sendJson(res, 200, await readWebPage(q.get('url') || '', getPage));
 
-export { sendJson, proxyLrclib, proxyJisho, proxyZh, webSearch, webPage };
+export { sendJson, proxyLrclib, proxyJisho, proxyZh, proxyTts, webSearch, webPage };

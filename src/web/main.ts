@@ -2,5 +2,7 @@
 import { start } from '../ui/start.ts';
 import '../ui/testing.ts';
 import { initMobile } from './mobile.ts';
+import { initRemind } from './remind.ts';
 
 start(initMobile);
+initRemind();

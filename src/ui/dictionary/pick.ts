@@ -53,6 +53,17 @@ function pointOnChar(node, off, x, y) {
   if (!rects || !rects.length) return true;   // 量不到位置（例如測試環境）就照舊
   return [...rects].some(b => x >= b.left - 3 && x <= b.right + 3 && y >= b.top - 6 && y <= b.bottom + 6);
 }
+/** 斷詞的結果 → 查字典用的詞 */
+export function wordOfToken(t) {
+  const own = Furigana.withFixes(t.surface_form, t.reading, furiFixes());   // 自己改過讀音的照改過的
+  return {
+    surface: t.surface_form,
+    basic: t.basic_form && t.basic_form !== '*' ? t.basic_form : t.surface_form,
+    reading: own || (t.reading && t.reading !== '*' ? Furigana.toHira(t.reading) : ''), own: !!own,
+    pos: t.pos, detail: t.pos_detail_1 !== '*' ? t.pos_detail_1 : '',
+    form: t.conjugated_form !== '*' ? t.conjugated_form : '',
+  };
+}
 // 依位置斷詞，回傳那個詞（含原形、詞性）
 export function wordAt(text, pos) {
   if (pos < 0 || !text) return null;
@@ -61,14 +72,7 @@ export function wordAt(text, pos) {
       const s = t.word_position - 1, e = s + t.surface_form.length;
       if (pos >= s && pos < e) {
         if (t.pos === '記号' || !t.surface_form.trim()) return null;
-        const own = Furigana.withFixes(t.surface_form, t.reading, furiFixes());   // 自己改過讀音的照改過的
-        return {
-          surface: t.surface_form,
-          basic: t.basic_form && t.basic_form !== '*' ? t.basic_form : t.surface_form,
-          reading: own || (t.reading && t.reading !== '*' ? Furigana.toHira(t.reading) : ''), own: !!own,
-          pos: t.pos, detail: t.pos_detail_1 !== '*' ? t.pos_detail_1 : '',
-          form: t.conjugated_form !== '*' ? t.conjugated_form : '',
-        };
+        return wordOfToken(t);
       }
     }
     return null;

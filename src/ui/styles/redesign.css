@@ -1188,3 +1188,7 @@ html[data-ui="v2"] .askBox {
   html[data-ui="v2"] #vList { grid-template-columns: 1fr; }
   html[data-ui="v2"] #plList { grid-template-columns: 1fr; }
 }
+
+/* 還沒選歌的畫面、預習生字、錄音跟唱（跟歌詞同一欄） */
+html[data-ui="v2"] #home { padding: 14px 18px 24px; }
+html[data-ui="v2"] #vList[hidden] { display: none; }

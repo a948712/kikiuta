@@ -13,6 +13,21 @@ region = "gcp:asia-east1"
 directory = "./public"
 binding = "ASSETS"
 
+# 電腦和手機同步的存放處（src/worker/sync.ts）：一組同步碼一個房間，免費方案就有
+[[durable_objects.bindings]]
+name = "SYNC"
+class_name = "SyncRoom"
+
+[[migrations]]
+tag = "sync-1"
+new_sqlite_classes = ["SyncRoom"]
+
+# 同一個網路每分鐘最多同步 120 次，免得有人亂試同步碼或塞滿免費額度
+[[ratelimits]]
+name = "SYNC_LIMIT"
+namespace_id = "1001"
+simple = { limit = 120, period = 60 }
+
 # Cloudflare 替 PR／其他分支建「預覽版」時（Workers Builds 會跑 npx wrangler preview）需要這一段；空的就可以。
 # 正式網址（npx wrangler deploy）不受影響。
 [previews]

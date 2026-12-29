@@ -9,8 +9,10 @@ import { initDictation } from './dictation/dictation.ts';
 import { initAiExplain } from './dictation/explain.ts';
 import { initAiDict } from './dictionary/ai.ts';
 import { initGrammar } from './dictionary/grammar.ts';
+import { initKanji } from './dictionary/kanji.ts';
 import { initLookup } from './dictionary/lookup.ts';
 import { initDictClicks } from './dictionary/clicks.ts';
+import { initDictFix } from './dictionary/fix.ts';
 import { initDictPopup } from './dictionary/popup.ts';
 import { initAccount } from './find/account.ts';
 import { initAiName } from './find/ainame.ts';
@@ -21,6 +23,7 @@ import { initKaraokeLayout } from './layouts/karaoke.ts';
 import { initLayoutSwitch } from './layouts/switch.ts';
 import { initTheaterLayout } from './layouts/theater.ts';
 import { initDifficulty } from './library/difficulty.ts';
+import { initHome } from './library/home.ts';
 import { initLibrary } from './library/library.ts';
 import { initPlaylists } from './library/playlists.ts';
 import { initAiAlign } from './lyrics/aialign.ts';
@@ -50,17 +53,24 @@ import { initVersion } from './settings/version.ts';
 import { initFullscreen } from './shell/fullscreen.ts';
 import { initShortcuts } from './shell/shortcuts.ts';
 import { initTabs } from './shell/tabs.ts';
+import { initGoal } from './practice/goal.ts';
+import { initPrep } from './practice/prep.ts';
+import { initRecord } from './practice/record.ts';
 import { initStatsPage } from './stats/page.ts';
 import { initStatsRecord } from './stats/record.ts';
 import { initStatsTotals } from './stats/totals.ts';
 import { initTranslation } from './translate/control.ts';
 import { initTransSources } from './translate/sources.ts';
+import { initSync } from './sync/engine.ts';
+import { initSyncPanel } from './sync/panel.ts';
 import { initAnki } from './vocab/anki.ts';
 import { initDueBadge } from './vocab/badge.ts';
 import { initFamiliarity } from './vocab/familiarity.ts';
 import { initJlpt } from './vocab/jlpt.ts';
 import { initVocabList } from './vocab/list.ts';
+import { initSongWords } from './vocab/songwords.ts';
 import { initReview } from './vocab/review.ts';
+import { initSpeak } from './vocab/speak.ts';
 
 /** mobile：手機網頁版自己的操作介面（src/web/mobile.ts） */
 export function start(mobile?: () => void) {
@@ -102,10 +112,13 @@ export function start(mobile?: () => void) {
   initHotkeys();
   initSing();
   initDictPopup();
+  initDictFix();
   initDictClicks();
   initDueBadge();
+  initSongWords();
   initVocabList();
   initReview();
+  initSpeak();
   initStatsRecord();
   initStatsTotals();
   initStatsPage();
@@ -113,6 +126,7 @@ export function start(mobile?: () => void) {
   // 中文翻譯和 AI
   initTranslation();
   initLookup();
+  initKanji();
   initAiSettings();
   initAiCost();
   initAiConfig();
@@ -128,6 +142,10 @@ export function start(mobile?: () => void) {
   initLineAdjust();
   initPlaylists();
   initBackup();
+  initHome();
+  initGoal();
+  initPrep();
+  initRecord();
   initVersion();
 
   mobile?.();   // 手機版自己的按鈕、全螢幕
@@ -143,4 +161,8 @@ export function start(mobile?: () => void) {
   // 版面：劇院要在卡拉 OK 前面（換版面時要先把元件放回原位）
   initTheaterLayout();
   initKaraokeLayout();
+
+  // 同步：全部接好之後，才能把別台的修改放進來
+  initSyncPanel();
+  initSync();
 }

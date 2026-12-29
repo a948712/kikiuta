@@ -82,6 +82,12 @@ export function saveSong() {
   }
   return false;
 }
+// 開始練習的歌自動存起來：單字才聽得到例句，下次也找得到。這次開程式後自己刪掉的就不要再存回去
+const removed = new Set<string>();
+function savePracticed(id: string) {
+  if (id !== song.id || removed.has(id) || store.peek('library', {})[id]) return;
+  if (saveSong()) showToast('已自動把這首歌存進歌曲清單。');
+}
 const NAME_MAX = 26;
 function shortName(s) {
   const name = libName(s);
@@ -111,6 +117,8 @@ export function initLibrary() {
     return (await flushData()) ? 'ok' : 'fail';
   };
   App.on('layoutChange', measureSoon);
+  App.on('practice', savePracticed);
+  App.on('save', (id) => removed.delete(id));
   $('#saveBtn').onclick = async () => {
     if (!song.id) return notify('請先載入影片。');
     if (hasLyrics()) { saveSong(); return; }
@@ -142,6 +150,7 @@ export function initLibrary() {
     store.set('library', lib);
     // 網路翻譯的快取一定清掉（可以再找）；付費的 AI 翻譯、聽寫成績、改過的讀音只有選「全部刪除」才刪
     for (const prefix of ['zh:', 'zhsrc:', 'zhlrc:', ...(all ? ['zhai:', 'furiFix:', 'dict:'] : [])]) store.remove(prefix + id);
+    removed.add(id);
     App.emit('deleteSong', { id, all });
     refreshLibrary();
     showToast(`已刪除「${shortName(s0)}」。`);

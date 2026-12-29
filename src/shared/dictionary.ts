@@ -10,6 +10,9 @@ export interface JishoEntry {
 /** 翻成繁體中文；sl 只有日文（預設）和英文 */
 export const googleZhUrl = (text: string | null, sl: string | null, max = 2000) => 'https://translate.googleapis.com/translate_a/single?'
   + new URLSearchParams({ client: 'gtx', sl: sl === 'en' ? 'en' : 'ja', tl: 'zh-TW', hl: 'zh-TW', q: String(text || '').slice(0, max) }) + '&dt=t&dt=bd';
+/** 唸出一個日文單字（MP3）。電腦或手機自己沒有日文語音時才用 */
+export const googleTtsUrl = (text: string | null) => 'https://translate.googleapis.com/translate_tts?'
+  + new URLSearchParams({ ie: 'UTF-8', client: 'gtx', tl: 'ja', q: String(text || '').slice(0, 60) });
 
 // Jotoba 的詞性寫法換成 Jisho 的英文詞性（畫面再翻成中文）
 const POS_STR: Record<string, string> = { Adverb: 'Adverb', AdverbTo: 'Adverb', Particle: 'Particle', Expr: 'Expressions', Pronoun: 'Pronoun',

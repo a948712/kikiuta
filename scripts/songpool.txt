@@ -1,0 +1,196 @@
+# 推薦用的歌：影片ID|歌名|歌手|歌詞庫裡的歌名（不一樣才寫）。都是官方頻道的影片。改完執行 node scripts/songpool.js
+Y4nEEZwckuU|群青|YOASOBI
+dy90tA3TT1c|怪物|YOASOBI
+3eytpBOkOFA|祝福|YOASOBI
+OIBODIPC_8Y|勇者|YOASOBI
+kzdJkT4kp-A|ハルジオン|YOASOBI
+yOAwvRmVIyo|裸の心|あいみょん
+ARwVe1MYAUA|君はロックを聴かない|あいみょん
+pfGI91CFtRg|ハルノヒ|あいみょん
+9qRCARM_LfE|愛を伝えたいだとか|あいみょん
+EQva8xKAZ7s|真夏の夜の匂いがする|あいみょん
+SII-S-zCg-c|高嶺の花子さん|back number
+JfgOjtq440o|クリスマスソング|back number
+TQ8WlA2GXbk|Pretender|Official髭男dism
+DuMqFknYHBs|イエスタデイ|Official髭男dism
+bt8wNQJaKAk|I LOVE...|Official髭男dism
+Jy-QS27q7lA|ケセラセラ|Mrs. GREEN APPLE|Mrs. GREEN APPLE
+QjrkrVmC-8M|ライラック|Mrs. GREEN APPLE
+x2rvSf0STBM|ダンスホール|Mrs. GREEN APPLE
+KbGPM9jFeGg|美しい鰭|スピッツ
+KpsJWFuVTdI|ブルーバード|いきものがかり
+lz8frtP6_kk|YELL|いきものがかり
+VZBU8LvZ91Q|ありがとう|いきものがかり
+61z-cqg28R8|SAKURA|いきものがかり
+5YKBgBMynbI|君に夢中|宇多田ヒカル
+yCZFof7Y0tQ|花束を君に|宇多田ヒカル
+0Uhh62MUEic|One Last Kiss|宇多田ヒカル
+FtHpWnr99OY|初恋|宇多田ヒカル
+UPdlfIhzPEo|二時間だけのバカンス|宇多田ヒカル
+UFQEttrn6CQ|感電|米津玄師
+s582L3gujnw|パプリカ|米津玄師
+Dx_fKPBPYUI|LOSER|米津玄師
+-EKxzId_Sj4|アイネクライネ|米津玄師
+ptnYBctoexk|馬と鹿|米津玄師
+1FIhcdocT-k|恋風邪にのせて|Vaundy
+qNxyTO9SqlM|東京フラッシュ|Vaundy
+onhBN0qkUcE|花占い|Vaundy
+Gbz2C2gQREI|不可幸力|Vaundy
+PWbRleMGagU|雨とカプチーノ|ヨルシカ
+-VKIqrvVOpo|ただ君に晴れ|ヨルシカ
+CkvWJNt77mU|晴る|ヨルシカ
+F64yFFnZfkI|言って。|ヨルシカ
+KTZ-y85Erus|だから僕は音楽を辞めた|ヨルシカ
+Sw1Flgub9s8|春泥棒|ヨルシカ
+SfPkl7lol7g|花|藤井風|Hana
+EQ94zflNqn4|愛にできることはまだあるかい|RADWIMPS
+Xs0Lxif1u9E|すずめ|RADWIMPS
+vLGQQbjZc5A|前前前世|RADWIMPS
+K2PVq10dsiM|くだらないの中に|星野源
+RlUb2F-zLxw|アイデア|星野源
+jhOVibLEDhA|恋|星野源
+im2b4ZVwjzY|遥か|GReeeeN
+EvwRYGlJWfQ|愛唄|GReeeeN
+gsVGf1T2Hfs|Dragon Night|SEKAI NO OWARI
+249YdrcCL0Y|サザンカ|SEKAI NO OWARI
+TngUo1gDNOg|ハナミズキ|一青窈
+bN1t3-2X3aM|茜さす|Aimer
+j9ypaPVzrbE|ninelie|Aimer
+Du_5wIB26-M|蝶々結び|Aimer
+_kXE9FHQy9E|himawari|Mr.Children
+xXA5StMti8c|しるし|Mr.Children
+EXxaBXKjl6Q|HANABI|Mr.Children
+PRJoAPH0ZGo|栄光の架橋|ゆず
+9n3h2DAgeno|雨のち晴レルヤ|ゆず
+hhDzDL9Y2Lo|夏色|ゆず
+aRDURmIYBZ4|Mela!|緑黄色社会
+v-WcMQbXbKY|花になって|緑黄色社会|Be a flower
+IVbY5edMfCA|シンデレラボーイ|Saucy Dog
+zPR-LcqWZJU|それを愛と呼ぶなら|Uru
+qLMLzBYTTKQ|あなたがいることで|Uru
+vgLrnfRlWOA|プロローグ|Uru
+1tk1pqwrOys|廻廻奇譚|Eve
+jJzw1h5CR-I|ドラマツルギー|Eve
+pyDCubgU57g|蒼のワルツ|Eve
+nROvY9uiYYk|お気に召すまま|Eve
+aOKa-5AHCtU|向日葵|Ado
+gU5oN0KVofU|愛をこめて花束を|Superfly
+ZFoJYI7Q4iA|シルエット|KANA-BOON
+aRyjZa89g4o|ヒカリヘ|miwa
+t6xdg6TKbyQ|プラネタリウム|大塚愛
+upODO6OuOOk|さくらんぼ|大塚愛
+R7wI90H6Wuc|魔法の絨毯|川崎鷹也
+zQq_cgH5_AI|アゲハ蝶|ポルノグラフィティ
+lzsB4eKPdJI|サウダージ|ポルノグラフィティ
+LIlZCmETvsY|新宝島|サカナクション
+z2TNnnQbGJs|ミュージック|サカナクション
+XogSflwXgpw|アスノヨゾラ哨戒班|Orangestar|Orangestar
+K4xLi8IF1FM|可愛くてごめん|HoneyWorks
+RxIeyXLba8k|告白予行練習|HoneyWorks
+9BoFxNJ76QQ|月曜日の憂鬱|HoneyWorks
+B7BxrAAXl94|ギターと孤独と蒼い惑星|結束バンド
+qX7pFYH9O04|春よ、来い|松任谷由実
+Lfp4ymcjKtM|明日世界が終わるとしても|ASCA
+H7cykKMpp_I|COLORS|FLOW
+zul8B399nzA|マイナーピース|ZAQ
+4DxL6IKmXx4|炎|LiSA
+ysdtX8kRTuQ|残酷な夜に輝け|LiSA
+iYkg90hDInc|花|ORANGE RANGE
+onPP2wIB0DA|花|中孝介
+w0lq7WWHm60|桜|河口恭吾
+KushW6zvazM|ゴーストルール|DECO*27
+g4_nRpHotMo|傘|King Gnu
+I88PrE-KUPk|MILABO|ずっと真夜中でいいのに。
+Qw-FSw7d2zE|Dear. Mr「F」|ずっと真夜中でいいのに。
+YgmFIVOR1-I|ばかじゃないのに|ずっと真夜中でいいのに。
+ut889MZ9yNo|クズリ念|ずっと真夜中でいいのに。
+egoue2V-TAk|ダレモ|トゲナシトゲアリ|No one
+wYmNq-2bLsI|黎明を穿つ|トゲナシトゲアリ
+4nKc7dh4edU|Skyreach|雨宮天
+gp74P4DPZZ8|誓い|雨宮天
+fEBPF3VGkSc|フリイジア|雨宮天
+R7u3ISKPujU|ノンシナリオ・エチュード|雨宮天
+75yK3h7GdTc|アイマイモコ|水瀬いのり
+cbqvxDTLMps|ベテルギウス|優里
+hkBbUf4oGfA|虹|菅田将暉
+G9yOkP1cNRY|虹|L'Arc-en-Ciel
+-htsLEAtaKs|天体観測|BUMP OF CHICKEN
+2WY1wrwpd3k|記念撮影|BUMP OF CHICKEN
+HwGFMez_Tnc|それでも雨は降るんだね|ツユ
+M7FH1dL51oU|泥の分際で私だけの大切を奪おうだなんて|ツユ
+K8GZ8SoNfmE|傷つけど、愛してる。|ツユ
+Bq0ZINOzVng|かくれんぼっち|ツユ
+NFzyrPK9rtM|鬼ノ宴|友成空
+766qmHTc2ro|アメヲマツ、|美波
+4houEo1_9mI|Good Morning|美波
+R8DooIkGjE0|君の夢を聞きながら、僕は笑えるアイデアを！|あいみょん
+KmvydnVTriE|FREELY TOMORROW|Mitchie M
+8tQiWHXSGN0|ファタール|GEMN
+cFqaN3vgxLc|only my railgun|fripSide
+DC6JppqHkaM|春を告げる|yama
+IITjr6Ysh60|D-tecnoLife|UVERworld
+QAbwPeAYf_o|チームメイト|HoneyWorks
+FRSfnD3k_ts|ドリーマーズビート|40mP
+77GH0qHEsyU|幻界|V.W.P
+P31CxorjHjI|I-BULL|jo0ji
+VXJdG0elwSY|浪漫と算盤|椎名林檎と宇多田ヒカル
+9lVPAWLWtWc|花に亡霊|ヨルシカ
+HxK_gQjQy4o|夢をかなえてドラえもん|mao|Yume wo Kanaete Doraemon
+o1sUaVJUeB0|First Love|宇多田ヒカル
+rKsQ-3N-Bks|ひまわりの約束|秦基博
+kzZ6KXDM1RI|ドライフラワー|優里
+UM9XNpgrqVk|怪獣の花唄|Vaundy
+1FliVTcX8bQ|新時代|Ado
+oZpYEEcvu5I|晩餐歌|tuki.
+x8VYWazR5mE|夜に駆ける|YOASOBI
+kxs9Su_mbpU|カタオモイ|Aimer
+JoJ6lnF07U4|小さな恋のうた|MONGOL800
+0xSiBpUdW4E|マリーゴールド|あいみょん
+SX_ViT4Ra7k|Lemon|米津玄師
+-MKfbxHy_NA|青と夏|Mrs. GREEN APPLE
+UNRJyBHziX4|3月9日|レミオロメン
+ony539T074w|白日|King Gnu
+1wxTksLZ1Mw|粉雪|レミオロメン
+TcLLpZBWsck|きらり|藤井風|Kirari
+o6wtDPVkKqI|残酷な天使のテーゼ|高橋洋子
+ZRtdQ81jPUQ|アイドル|YOASOBI
+x1FV6IrjZCY|紅蓮華|LiSA
+tLQLa6lM3Us|残響散歌|Aimer|Zankyosanka
+-kgOFJG881I|宿命|Official髭男dism
+Qp3b-RXtz4w|うっせぇわ|Ado
+shs0rAiwsGQ|千本桜|WhiteFlame feat. 初音ミク
+meZPD28Y7xE|花束|back number
+hzWDXge2ANM|ハッピーエンド|back number
+s-O_JV8j8wc|瞬き|back number
+CsRgs9GBky8|ヒロイン|back number
+iqEr3P78fz8|水平線|back number
+sAuEeM_6zpk|あの夢をなぞって|YOASOBI
+mnta9Pp2LqA|ラブレター|YOASOBI
+K1Tz2yNmamI|もう少しだけ|YOASOBI
+glsH4Mgxz-g|366日|HY
+iw_1zU2MSc8|トリセツ|西野カナ
+6RngH20HG2Y|Darling|西野カナ
+CIx8ts2TbZA|明日への手紙|手嶌葵
+XSkpuDseenY|さよならエレジー|菅田将暉
+7940nuwCEYA|まちがいさがし|菅田将暉
+uxYLXaXtH9I|レオ|優里
+7W-6qJnza5w|かくれんぼ|優里
+dFf4AgBNR1E|恋するフォーチュンクッキー|AKB48
+lkHlnWFnA0c|ヘビーローテーション|AKB48
+DeGkiItB9d8|サイレントマジョリティー|欅坂46
+EqVoCfSwfUY|瞳をとじて|平井堅
+V0xSlwow9rQ|鱗(うろこ)|秦基博
+jqMCjCSSk6k|さくら|森山直太朗
+C47K1TX9PAA|雨燦々|King Gnu
+M6gcoDN9jBc|逆夢|King Gnu
+hm1na9R2uYA|一途|King Gnu
+1WTy2yqKI4w|チョコレイト・ディスコ|Perfume
+KbiSxunJatM|ポリリズム|Perfume
+NLy4cvRx7Vc|つけまつける|きゃりーぱみゅぱみゅ
+jpV5jeFlt_E|君の知らない物語|supercell
+eNvD-D6Gw6c|コネクト|ClariS
+zO8yNYEsYTc|10月無口な君を忘れる|あたらよ
+P7bVX6fJfCg|幾億光年|Omoinotake
+kagoEGKHZvU|NIGHT DANCER|imase
+9G82-cb5zUk|歌うたいのバラッド|斉藤和義
+GOPcjlY-gwE|花の名|BUMP OF CHICKEN

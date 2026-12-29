@@ -138,3 +138,15 @@ test('只送改的那一小段：檔案跟送整份一樣；跟手上的對不�
   assert.deepEqual((await a.apply({ edit: { nothing: { len: 0, at: 0, was: '', now: 'x' } } })).failed, ['nothing']);
   assert.equal(s.read('data/library'), now); assert.equal(a.load().get('library'), now);
 });
+
+test('從自動備份還原：同步進行到哪裡用現在的，還原回來的內容才不會又被別台蓋掉', async () => {
+  const s = setup({ 'data/library': '{"now":1}', 'data/syncState': '{"seq":9}', 'data/syncBase': '{"base":{"n":1}}',
+    'backups/2026-12-21/library': '{"old":1}', 'backups/2026-12-21/syncState': '{"seq":2}', 'backups/2026-12-20/library': '{"old":0}', 'backups/2026-12-20/syncState': '{"seq":1}' });
+  const a = s.make();
+  await a.restoreBackup('2026-12-21');
+  assert.deepEqual(['library', 'syncState', 'syncBase'].map(k => a.load().get(k)), ['{"old":1}', '{"seq":9}', '{"base":{"n":1}}']);
+  // 現在沒在同步：不要因為還原又開始
+  await a.apply({ set: {}, del: ['syncState', 'syncBase'] });
+  await a.restoreBackup('2026-12-20');
+  assert.deepEqual([a.load().get('library'), a.load().has('syncState')], ['{"old":0}', false]);
+});

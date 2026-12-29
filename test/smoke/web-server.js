@@ -16,6 +16,7 @@ global.fetch = async (input, init = {}) => {
   }
   if (u.pathname === '/youtubei/v1/player') return J(mock.player ? { playabilityStatus: { status: 'OK' }, captions: { playerCaptionsTracklistRenderer: { captionTracks: [{ baseUrl: 'https://www.youtube.com/api/timedtext?v=x&lang=ja', languageCode: 'ja', name: { simpleText: '日本語' } }] } } } : {});
   if (u.pathname === '/api/timedtext') return J({ events: ['広い宇宙の数ある一つ', '青い地球の広い世界で', '小さな恋の思いは届く', '小さな島のあなたのもとへ', 'あなたと出会い時は流れる', '思いを込めた手紙もふえる'].map((t, i) => ({ tStartMs: 7000 + i * 5000, dDurationMs: 4500, segs: [{ utf8: t }] })) });
+  if (u.pathname === '/translate_tts') return new Response(require('./beep'), { headers: { 'Content-Type': 'audio/wav' } });
   if (u.hostname === 'jisho.org') return J({ data: [{ slug: '夜', is_common: true, jlpt: ['jlpt-n5'], japanese: [{ word: '夜', reading: 'よる' }], senses: [{ english_definitions: ['evening', 'night'], parts_of_speech: ['Noun'] }] }] });
   if (u.hostname === 'generativelanguage.googleapis.com') {
     if (!body) return J({ models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'].map(n => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) });
@@ -34,7 +35,7 @@ global.fetch = async (input, init = {}) => {
 };
 async function start(port = 47616) {
   const worker = (await import(pathToFileURL(path.join(__dirname, '..', '..', 'src', 'worker', 'index.ts')).href)).default;
-  const hdr = {};
+  const env = require('../fixtures/sync-env').fakeEnv(), hdr = {};
   for (const l of fs.readFileSync(path.join(PUB, '_headers'), 'utf8').split('\n')) { const m = l.match(/^\s+([\w-]+): (.+)$/); if (m) hdr[m[1]] = m[2]; }
   const srv = http.createServer(async (req, res) => {
     const u = new URL(req.url, `http://127.0.0.1:${port}`);
@@ -45,12 +46,12 @@ async function start(port = 47616) {
     }
     const parts = []; for await (const d of req) parts.push(d);
     const ac = new AbortController(); res.on('close', () => { if (!res.writableEnded) ac.abort(); });
-    const r = await worker.fetch(new Request(u, { method: req.method, headers: req.headers, body: parts.length ? Buffer.concat(parts) : undefined, signal: ac.signal }), {});
+    const r = await worker.fetch(new Request(u, { method: req.method, headers: req.headers, body: parts.length ? Buffer.concat(parts) : undefined, signal: ac.signal }), env);
     res.writeHead(r.status, Object.fromEntries(r.headers));
     if (r.body) { try { for await (const c of r.body) res.write(c); } catch {} }
     res.end();
   });
   await new Promise(ok => srv.listen(port, '127.0.0.1', ok));
-  return { srv, calls, mock, url: `http://127.0.0.1:${port}/` };
+  return { srv, calls, mock, env, url: `http://127.0.0.1:${port}/` };
 }
 module.exports = { start, LYRIC };

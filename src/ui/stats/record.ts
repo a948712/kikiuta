@@ -1,5 +1,5 @@
 // 學習紀錄
-// 存檔 'stats' = { days: { 'YYYY-MM-DD': { listen 秒, dictLines, dictOk, tries, reviews, lookups, words } },
+// 存檔 'stats' = { days: { 'YYYY-MM-DD': { listen 秒, dictLines, dictOk, tries, reviews, lookups, words, sings, goal } },
 //                          songs: { 影片ID: { title, listen 秒, plays, lines, last } } }
 import { App } from '../base/bus.ts';
 import { dayKey } from '../base/format.ts';
@@ -22,6 +22,14 @@ function songStat() {
   return s;
 }
 export function logDay(k, n = 1) { const d = today(); d[k] = (d[k] || 0) + n; statsDirty = true; }
+/** 連續幾天有學習；今天還沒開始就算到昨天 */
+export function streak() {
+  const active = (k) => { const d = stats.days[k]; return d && Object.values(d).some(v => v > 0); };
+  const d = new Date(); let n = 0;
+  if (!active(dayKey(d))) d.setDate(d.getDate() - 1);
+  while (active(dayKey(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
 export function logTry() { logDay('tries'); const s = songStat(); if (s) s.tries = (s.tries || 0) + 1; }
 export function logDict(v, total) {
   logDay('dictLines'); if (v === 'ok') logDay('dictOk');

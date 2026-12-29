@@ -57,16 +57,22 @@ export interface Events {
   save: string;
   /** 從歌曲清單刪除；all：連翻譯、成績、讀音一起刪 */
   deleteSong: { id: string; all: boolean };
+  /** 推薦用的歌單池載好了 */
+  recommendReady: void;
   /** 歌曲清單裡的難度重算好了 */
   levelsChange: void;
 
   // ---- 學習 ----
   /** 打開字典視窗：查的字 */
   dictOpen: Word;
+  /** 開始練這首歌（聽寫答完一行、加了單字）：影片 ID */
+  practice: string;
   /** 聽寫換題：第幾行 */
   dictLoad: number;
   /** 單字本改了（加、刪、改、複習完） */
   vocabChange: void;
+  /** 單字本「只看這首歌」開關了，或這首歌的詞算好了 */
+  songWords: void;
   /** 單字的熟悉度改了 */
   wordStatus: void;
   /** JLPT 等級資料載好了 */
@@ -85,6 +91,8 @@ export interface Events {
   dataReady: void;
   /** 資料讀不到，改成唯讀 */
   dataBroken: void;
+  /** 同步帶來了別台的修改：改了哪些 key。自己把設定讀進變數的，要重新讀 */
+  dataSynced: string[];
   /** 要關程式了：還沒存的趕快存 */
   beforeClose: void;
 }

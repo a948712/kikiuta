@@ -11,7 +11,7 @@ async function exportAnki(q) {
   await ensureJlpt();   // 等級標籤要用
   let cards = Object.values(vocabAll()).sort((a, b) => a.added - b.added);
   if (q) cards = cards.filter(c => cardMatches(c, q));
-  if (!cards.length) { askDialog(q ? '搜尋到的單字是空的。' : '單字本還是空的。在歌詞上按右鍵查字典，就能加入。', ['知道了']); return 0; }
+  if (!cards.length) { askDialog(q ? '搜尋到的單字是空的。' : '單字本還是空的。點歌詞的漢字查字典，就能加入。', ['知道了']); return 0; }
   const clean = (s) => esc(String(s || '').replace(/[\t\r\n]+/g, ' ').trim());
   const rows = cards.map(c => {
     let ex = '';

@@ -373,8 +373,11 @@ body.furi #nowLine { line-height: 1.9; }
   -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%);
   border-radius: var(--r-lg); box-shadow: var(--shadow-pop);
 }
-#furiEdit { position: fixed; z-index: 1000; width: 340px; max-width: calc(100vw - 16px); padding: 14px 16px; font-size: 14px; }
-#furiEdit[hidden] { display: none; }
+#furiEdit { position: fixed; z-index: 1003; width: 340px; max-width: calc(100vw - 16px); padding: 14px 16px; font-size: 14px; }
+#furiEdit[hidden], #dpFix[hidden] { display: none; }
+#dpFix { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+#dpFix .muted { margin: 0; }
+#dpFix button { min-height: 32px; padding: 2px 10px; font-family: var(--font-ja); }
 #furiEdit .fehead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
 #furiEdit .fehead b { font-size: 1.6em; font-family: var(--font-ja); }
 #furiEdit .fehead .muted { margin: 0; }
@@ -404,6 +407,11 @@ details[open] > summary::before { transform: rotate(135deg); }
 .more { font-size: 12.5px; } .more summary { width: fit-content; color: var(--tint-text); cursor: pointer; padding: 2px 0; border-radius: 4px; }
 .more p { font-size: 12.5px; margin: 4px 0 8px; }
 .card > .more { margin: 0 0 8px; }
+/* 設定的進階項目：平常收起來 */
+.adv { border-bottom: 0.5px solid var(--separator); }
+.adv:last-child { border-bottom: 0; }
+.adv > summary { padding: 12px 0; color: var(--label); cursor: pointer; border-radius: 4px; }
+.adv > summary .muted { margin-left: 6px; font-size: 12.5px; }
 /* 滑桿：名稱和數值在上、滑桿在下，兩欄 */
 .setrow.slds { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 24px; padding: 12px 0; }
 .sld { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; min-width: 0; }
@@ -512,6 +520,12 @@ body.sing-hide #lyrics li:hover .zh { filter: none; }
 .dptag { font-size: 11px; font-weight: 600; background: var(--green-soft); color: var(--green-text); border-radius: 999px; padding: 1px 7px; margin-left: 6px; }
 .dpent ol { margin: 4px 0 0; padding-left: 22px; line-height: 1.55; }
 .dppos { font-size: 11px; color: var(--label-2); background: var(--fill-2); border-radius: 4px; padding: 1px 5px; margin-right: 6px; }
+/* 漢字拆解 */
+#dpKanji { border-top: 0.5px solid var(--separator); padding: 8px 0; } #dpKanji[hidden] { display: none; }
+#dpKanji ul { list-style: none; margin: 0; padding: 0; }
+#dpKanji li { display: flex; gap: 12px; padding: 4px 0; } #dpKanji li > b { font-family: var(--font-ja); font-size: 28px; line-height: 1.2; font-weight: 500; }
+#dpKanji li > div { min-width: 0; line-height: 1.6; } .kjread { font-family: var(--font-ja); font-size: 13px; overflow-wrap: anywhere; }
+.kjfam { font-size: 12.5px; color: var(--label-2); } .kjfam .link { font-family: var(--font-ja); }
 #dpNote { width: 100%; margin-top: 8px; }
 #dictPop .row { margin: 10px 0 0; }
 #lyrics li .txt, #nowLine { cursor: context-menu; }
@@ -602,6 +616,10 @@ body.sub-overlay #nowLine { cursor: move; }
 body.zh-no-sub #nowLine .zhline, body.zh-no-list #lyrics li .zh { display: none; }
 
 /* ---------- 單字本 ---------- */
+#vSongRow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 8px 0 0; } #vSongRow[hidden], #vSongBar[hidden] { display: none; }
+#vSongText { margin: 0; } #vocab.reviewing #vSongRow { display: none; }
+/* 綠色是已會，黃色是學習中 */
+#vSongBar { flex: 1 0 100%; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--green) var(--k, 0%), var(--yellow) var(--k, 0%) var(--l, 0%), var(--fill) var(--l, 0%)); }
 .vhead { align-items: center; }
 .vhead #vFilter { margin-left: auto; width: 120px; }
 .vh { display: flex; align-items: baseline; gap: 10px; }
@@ -823,7 +841,7 @@ body[data-subfx="mark"] #nowLine .roline { color: var(--label-2); }
 body.ro-no-sub #nowLine .roline, body.ro-no-list #lyrics .roline { display: none; }
 
 #songLevel { font-size: 12.5px; color: var(--label-2); margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
-#songLevel[hidden] { display: none; }
+#songLevel[hidden] { display: none; } #songLevel.wait { visibility: hidden; }
 #songLevel .lvbadge { font-size: 11.5px; }
 #songLevel .lvbadge:not(.jlbadge) { color: var(--label-2); font-weight: 600; }
 #songLevel button.link { font-size: 12.5px; padding: 0 4px; min-height: 0; }
@@ -909,3 +927,65 @@ body.prog-on[data-subfx="mark"] :is(#nowLine, #lyrics li.current) .kana::after {
 
 /* 設定裡「字幕樣式」旁邊的示範 */
 .fxdemo { background: var(--stage); color: var(--subColor, var(--label)); font-family: var(--sub-font); font-weight: var(--sub-weight, 600); font-size: 22px; line-height: 1.9; padding: 4px 14px 4px; border-radius: var(--r-md); white-space: nowrap; }
+
+/* ---------- 唸單字的小喇叭 ---------- */
+button.say { min-height: 26px; padding: 0 7px; background: none; box-shadow: none; color: var(--tint-text); border-radius: 50%; align-self: center; }
+button.say:hover { background: var(--fill-2); }
+.vh .say { margin-right: -8px; } .vread { display: flex; align-items: center; justify-content: center; gap: 4px; }
+
+/* ---------- 單字複習：選項、聽音選意思 ---------- */
+#vOpts { align-items: end; margin: 10px 0; }
+#vOpts[hidden], #vWord[hidden], #vLine[hidden], #vAgain[hidden], #vPlay[hidden] { display: none; }
+#vOpts .sw { font-size: 13px; min-height: 30px; }
+#vAgain { margin: 14px auto; }
+#vPick { text-align: left; }
+#vPick .choice { font-family: var(--font-ui); font-size: 16px; }
+#vPick .choice:disabled { opacity: 1; }
+.choices .choice.good { box-shadow: inset 0 0 0 2px var(--green); color: var(--green-text); background: var(--green-soft); opacity: 1; }
+
+/* ---------- 每日目標 ---------- */
+.goal { background: var(--bg-cell); border-radius: var(--r-lg); padding: 12px 14px; margin: 0 0 14px; box-shadow: 0 0 0 0.5px var(--separator); font-size: 13px; }
+.goal[hidden], #homeDue[hidden] { display: none; }
+.goalhead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; } .goalhead b { font-size: 14px; } .goalhead .muted { margin: 0; }
+.goal.met .goalhead b { color: var(--green-text); }
+.goalrow { display: grid; grid-template-columns: 5em minmax(40px, 1fr) 7.5em; align-items: center; gap: 10px; min-height: 24px; }
+.goalrow i { height: 6px; border-radius: 3px; background: linear-gradient(var(--tint), var(--tint)) 0 / var(--p, 0%) 100% no-repeat var(--fill); }
+.goalrow.met i { background-image: linear-gradient(var(--green), var(--green)); }
+.goalnum { text-align: right; font-variant-numeric: tabular-nums; color: var(--label-2); }
+
+/* ---------- 還沒選歌的畫面：範例歌 ---------- */
+#home { padding: 4px 2px 16px; }
+#home:not([hidden]) ~ #emptyMsg { display: none !important; }
+#home h3 { margin: 4px 0; font-size: 16px; }
+#homeDue { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 16px; }
+#homeLevels { margin: 8px 0 2px; } #homeLevels > button { min-width: 48px; min-height: 32px; }
+.homesongs, #prepList { list-style: none; margin: 8px 0; padding: 0; border-radius: var(--r-lg); overflow: hidden; flex-shrink: 0; background: var(--bg-cell); box-shadow: 0 0 0 0.5px var(--separator); }
+.homesongs:empty, #prepList:empty { box-shadow: none; }
+.homesongs li + li, #prepList li + li { border-top: 0.5px solid var(--separator); }
+.homesong { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; width: 100%; min-height: 44px; padding: 8px 14px; background: none; box-shadow: none; border-radius: 0; text-align: left; white-space: normal; }
+.homesong:hover { background: var(--fill-2); } .homesong:focus-visible { outline-offset: -2px; }
+#homeRec { margin-bottom: 20px; } #homeRec[hidden] { display: none; }
+.homesong .recn { white-space: nowrap; }
+.homesong b { font-size: 15px; font-weight: 600; } .homesong .muted { margin: 0; font-size: 13px; }
+
+/* ---------- 預習生字 ---------- */
+#prepList li { padding: 10px 14px; overflow-wrap: anywhere; }
+#prepList li.done .vh b { color: var(--label-2); }
+#prepList .vh b { cursor: pointer; } #prepList .row { margin: 8px 0 0; }
+#prepList .vl mark { background: none; color: var(--tint-text); font-weight: 600; }
+#prepAll[hidden], #prepReview[hidden] { display: none; }
+
+/* ---------- 錄音跟唱 ---------- */
+#recLine { font-family: var(--font-ja); font-size: 28px; line-height: 1.9; text-align: center; margin: 18px 0 10px; min-height: 2em; overflow-wrap: anywhere; }
+#recBody .row { justify-content: center; }
+#recBody .row > button { min-height: 40px; } #recBtn { min-width: 116px; } #recBtn.going { background: var(--red-fill); color: #fff; }
+#recState { text-align: center; min-height: 1.6em; }
+#recHeard { max-width: 520px; margin: 4px auto 0; padding: 12px 16px; border-radius: var(--r-lg); background: var(--bg-cell); box-shadow: 0 0 0 0.5px var(--separator); }
+#recHeard[hidden] { display: none; } #recHeard p { margin: 6px 0 0; }
+.sungline { font-family: var(--font-ja); font-size: 22px; line-height: 1.8; margin-top: 4px; }
+.sungline mark { background: var(--red-soft); color: var(--red-text); text-decoration: underline wavy; text-underline-offset: 5px; border-radius: 4px; }
+#recMeter { height: 6px; max-width: 320px; margin: 0 auto 14px; border-radius: 3px; background: var(--fill); overflow: hidden; }
+#recMeter i { display: block; height: 100%; background: var(--green); transform-origin: left; transform: scaleX(var(--v, 0)); }
+#recBody[hidden], #recSong[hidden], #recBoth[hidden], #recWithRow[hidden] { display: none; }
+@media (max-width: 560px) { #vOpts { grid-template-columns: repeat(2, minmax(0, 1fr)); } #vOpts .sw { grid-column: 1 / -1; } #vPick { grid-template-columns: 1fr; } }
+input[type="time"] { font: inherit; color: var(--label); background: var(--bg-cell); border: 0; border-radius: var(--r-sm); box-shadow: var(--btn-shadow), inset 0 0 0 0.5px var(--separator); padding: 4px 8px; min-height: 30px; }

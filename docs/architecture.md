@@ -42,7 +42,7 @@ flowchart TD
 
 ## 畫面怎麼組起來（`src/ui`）
 
-依功能分資料夾：`player` 播放器、`lyrics` 歌詞、`find` 找歌和找歌詞、`translate` 中文翻譯、`dictionary` 查字典、`vocab` 單字本、`dictation` 聽寫、`library` 歌曲清單和歌單、`stats` 紀錄、`layouts` 三種版面、`settings`、`shell`（分頁、全螢幕、快捷鍵），共用的小工具在 `base`。
+依功能分資料夾：`player` 播放器、`lyrics` 歌詞、`find` 找歌和找歌詞、`translate` 中文翻譯、`dictionary` 查字典、`vocab` 單字本、`dictation` 聽寫、`library` 歌曲清單和歌單、`practice` 預習生字、錄音跟唱、每日目標、`stats` 紀錄、`layouts` 三種版面、`settings`、`shell`（分頁、全螢幕、快捷鍵），共用的小工具在 `base`。
 
 **每個檔案只有宣告，動作都在 `init…()` 裡。** 找元件、掛事件、讀設定都等到 `start.ts` 呼叫才做，所以檔案之間互相 import 不用管先後，順序只寫在 `start.ts` 一個地方。
 
@@ -67,6 +67,19 @@ flowchart TD
 | 讀出來改整份 | `store.get` 再 `store.set` |
 
 電腦版一個 key 一個檔案（`%APPDATA%\jp-lyrics-player\data\`），先寫暫存檔再改名，斷電不會留下半個檔案；每天自動備份、留 7 天。手機版和擴充功能存在瀏覽器裡。每首歌一份的資料（翻譯、讀音）開程式之後才讀，歌再多也不會拖慢啟動。
+
+### 同步
+
+| 檔案 | 做什麼 |
+|---|---|
+| `core/synccode.ts` | 同步碼、從碼算出房間名字和加密的鑰匙 |
+| `core/syncmerge.ts` | 把資料拆成一筆一筆，拿「這台、雲端、上次」三份合併 |
+| `ui/sync/engine.ts` | 什麼時候同步、寫進這台、通知畫面（`dataSynced`） |
+| `worker/sync.ts` | 雲端存放處，只看得到亂碼 |
+
+- 加進 `BK_KEYS` 的 key 自動會同步。每台要分開的，寫進 `syncmerge.ts` 的 `LOCAL`。
+- 每天累計的數字放在 `stats.days`，兩台會相加；放別的地方會變成二選一。
+- 把設定讀進變數的，要聽 `dataSynced` 重新讀。
 
 > 改格式時要能讀舊的資料：使用者的歌單和單字本是好幾年份的，沒辦法重來。
 
