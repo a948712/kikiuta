@@ -1,5 +1,5 @@
-// 同步碼：一組隨機的字，同時是雲端房間的名字和加密的鑰匙。
-// 兩樣都從同步碼算出來（HKDF），雲端只收到房間名字，反推不回同步碼，所以打不開內容。
+// 同步碼：一組隨機的字。雲端房間的名字、進房間的通行碼、加密的鑰匙都從它算出來（HKDF），三樣互相推不出來。
+// 雲端只收到房間名字和通行碼，反推不回同步碼，所以打不開內容；只知道房間名字的人進不去，也刪不掉。
 
 // 不用 I L O U：跟 1、0、V 容易看錯
 const ABC = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -30,6 +30,8 @@ const unb64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/
 
 export interface Sealer {
   room: string;
+  /** 讀、寫、刪都要帶的通行碼 */
+  pass: string;
   /** 這一筆在雲端的名字（看不出原本是什麼） */
   id(name: string): Promise<string>;
   /** value 是 null 表示刪掉了 */
@@ -43,6 +45,7 @@ export async function sealer(code: string): Promise<Sealer> {
   const mac = await crypto.subtle.importKey('raw', await derive('name'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return {
     room: b64(new Uint8Array(await derive('room'))),
+    pass: b64(new Uint8Array(await derive('pass'))),
     id: async (name) => b64(new Uint8Array(await crypto.subtle.sign('HMAC', mac, enc.encode(name))).subarray(0, 18)),
     async seal(name, value) {
       const iv = crypto.getRandomValues(new Uint8Array(12));

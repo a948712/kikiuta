@@ -191,7 +191,7 @@ const must = (v, msg) => { if (!v) throw new Error(msg); };
       if (process.env.SHOT) { await p.evaluate(() => document.querySelector('#syncCard').scrollIntoView()); await p.screenshot({ path: `${process.env.SHOT}/sync-${dev.replace(/ /g, '')}.png` }); }
       const a1 = await a11y.scan(p, '同步'); must(!a1.length, a1.join('；'));
       // 雲端只有亂碼
-      const [room] = s.env.rooms.values(), cloud = JSON.stringify(room.storage.sql.exec('SELECT * FROM rows').toArray());
+      const room = [...s.env.rooms].find(([name]) => name.length >= 40)[1], cloud = JSON.stringify(room.storage.sql.exec('SELECT * FROM rows').toArray());
       must(cloud.length > 500 && !/夜|夢|vocab|library/.test(cloud), '雲端看得到內容');
       // 第二台：自己有一個單字，打錯碼會說，打開連結加入
       await q.goto(s.url); await q.waitForTimeout(800); await on(q, "m=>m.store.set('vocab',{声:{w:'声',due:0,upd:3}})");

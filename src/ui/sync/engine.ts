@@ -26,15 +26,15 @@ class SyncError extends Error {
   constructor(msg: string, fatal = false) { super(msg); this.fatal = fatal; }
 }
 interface Reply { seq: number; rows?: { data: string }[]; more?: boolean; landed?: boolean; error?: string }
-async function call(host: string, room: string, body: object): Promise<Reply | null> {
+async function call(host: string, { room, pass }: Sealer, body: object): Promise<Reply | null> {
   let r: Response, j: Reply | null = null;
   try {
-    r = await api(`/sync?${new URLSearchParams({ room, host })}`, { json: body });
+    r = await api(`/sync?${new URLSearchParams({ host })}`, { json: body, headers: { 'X-Sync-Room': room, 'X-Sync-Pass': pass } });   // 放標頭，不放網址：網址容易留在紀錄裡
     j = await r.json();
   } catch { throw new SyncError('現在連不上，等一下會再試'); }
   if (r.status === 409) return null;   // 別台先送了
   if (r.status === 404) throw new SyncError('雲端找不到這組同步碼，可能已經在別台刪除了', true);
-  if (!r.ok || !j || j.error) throw new SyncError((j && j.error) || `HTTP ${r.status}`, r.status === 413 || r.status === 501);
+  if (!r.ok || !j || j.error) throw new SyncError((j && j.error) || `HTTP ${r.status}`, [403, 413, 501].includes(r.status));
   return j;
 }
 
@@ -84,7 +84,7 @@ async function rounds(sl: Sealer, host: string, code: string) {
     const remote = new Map<string, string | null>(), pend = store.get('syncBase', { base: {} }).pend;
     let seq = st.seq, more = true, landed = false;
     while (more) {
-      const j = await call(host, sl.room, { op: 'pull', since: seq, tag: pend?.tag });
+      const j = await call(host, sl, { op: 'pull', since: seq, tag: pend?.tag });
       for (const { name, value } of await Promise.all((j!.rows || []).map((r) => sl.open(r.data)))) remote.set(name, value);
       seq = j!.seq; more = !!j!.more; landed ||= !!j!.landed;
     }
@@ -116,7 +116,7 @@ async function rounds(sl: Sealer, host: string, code: string) {
       if (!same()) return;
       const tag = crypto.randomUUID(), sent = Merge.marks(part);
       save(seq, { base, pend: { tag, sent } });   // 先記下來：回覆在路上不見時，下次才知道有沒有送到
-      const j = await call(host, sl.room, { op: 'push', base: seq, tag, rows: out });
+      const j = await call(host, sl, { op: 'push', base: seq, tag, rows: out });
       if (!same()) return;
       if (!j) { ok = false; break; }
       Merge.settle(base, sent); seq = j.seq;
@@ -165,7 +165,7 @@ export async function startSync(host: string, code?: string): Promise<string> {
   const mine = code || newCode();
   try {
     const s = await sealer(mine);
-    await call(host, s.room, code ? { op: 'pull', since: 0 } : { op: 'create' });   // 碼打錯在這裡就會說找不到
+    await call(host, s, code ? { op: 'pull', since: 0 } : { op: 'create' });   // 碼打錯在這裡就會說找不到
   } catch (err) { return (err as Error).message; }
   store.set('syncBase', { base: {} });
   if (!store.set('syncState', { host, code: mine, seq: 0, at: 0 })) return '這台的儲存空間不夠，沒辦法同步';
@@ -176,7 +176,7 @@ export async function startSync(host: string, code?: string): Promise<string> {
 export async function stopSync(wipe: boolean): Promise<string> {
   const st = syncOn();
   if (!st) return '';
-  if (wipe) try { await call(st.host, (await sealer(st.code)).room, { op: 'delete' }); } catch (err) { if (!(err instanceof SyncError && err.fatal)) return (err as Error).message; }
+  if (wipe) try { await call(st.host, await sealer(st.code), { op: 'delete' }); } catch (err) { if (!(err instanceof SyncError && err.fatal)) return (err as Error).message; }
   store.remove('syncState'); store.remove('syncBase');
   clearTimeout(timer); timer = 0; status.error = ''; onStatus();
   return '';

@@ -98,3 +98,29 @@ test('/tts：只回聲音；被限流（回網頁）就說失敗；別的網站�
   await withFetch(async () => new Response('<html>', { headers: { 'Content-Type': 'text/html' } }), async () => assert.equal((await w.fetch(get(), {})).status, 502));
   assert.equal((await w.fetch(get({ 'Sec-Fetch-Site': 'cross-site' }), {})).status, 403);
 });
+test('轉送功能有次數限制：每個網路、每個功能分開算，/raw 另外算；超過就不轉送', async () => {
+  const w = await load(), H = { 'Sec-Fetch-Site': 'same-origin', Origin: 'https://k.test' };
+  const lim = (max) => { const n = {}; return { n, limit: async ({ key }) => ({ success: (n[key] = (n[key] || 0) + 1) <= max }) }; };
+  const env = { API_LIMIT: lim(2), RAW_LIMIT: lim(1) }; let sent = 0;
+  const go = async (p, ip = '1.1.1.1', body) => (await w.fetch(new Request('https://k.test' + p, { method: body ? 'POST' : 'GET', headers: { ...H, 'cf-connecting-ip': ip }, body: body && JSON.stringify(body) }), env)).status;
+  await withFetch(async () => { sent++; return new Response('{}', { headers: { 'Content-Type': 'text/html' } }); }, async () => {
+    const three = async (p, body) => [await go(p, undefined, body), await go(p, undefined, body), await go(p, undefined, body)];
+    for (const p of ['/lrclib/search?q=a', '/jisho?keyword=a', '/zh?q=a&sl=ja', '/ytcc?url=' + encodeURIComponent('https://www.youtube.com/api/timedtext?v=1')]) { sent = 0; assert.deepEqual(await three(p), [200, 200, 429], p); assert.equal(sent, 2, p); }
+    assert.deepEqual((await three('/tts?q=a')).map(s => s === 429), [false, false, true]);
+    assert.deepEqual(await three('/ytm', { ep: 'search', payload: {} }), [200, 200, 429]);
+    assert.deepEqual(await three('/ai/config', {}), [200, 200, 429]);
+    assert.deepEqual([await go('/raw?url=https://a.example/'), await go('/raw?url=https://b.example/')], [200, 429]);
+    assert.equal(await go('/jisho?keyword=a', '2.2.2.2'), 200);   // 別的網路不受影響
+  });
+  assert.ok(!Object.keys(env.API_LIMIT.n).some(k => k.startsWith('/raw')));
+});
+test('次數限制：IPv6 同一段算同一個人', async () => {
+  const { netOf } = await import('../src/worker/limit.ts'), n = (ip) => netOf(new Request('https://k.test', { headers: ip ? { 'cf-connecting-ip': ip } : {} }));
+  assert.equal(n('2001:db8:1:2:3:4:5:6'), n('2001:0DB8:1:2::9')); assert.notEqual(n('2001:db8:1:2::1'), n('2001:db8:1:3::1'));
+  assert.equal(n('2001:db8::1'), '2001:db8:0:0'); assert.equal(n('1.2.3.4'), '1.2.3.4'); assert.equal(n(''), 'x');
+});
+test('wrangler.toml：程式用到的次數限制都有設定，編號不重複', () => {
+  const toml = require('fs').readFileSync(require('path').join(__dirname, '../web/wrangler.toml'), 'utf8');
+  for (const name of ['SYNC_LIMIT', 'API_LIMIT', 'RAW_LIMIT']) assert.ok(toml.includes(`name = "${name}"`), name);
+  const ids = [...toml.matchAll(/namespace_id = "(\d+)"/g)].map(m => m[1]); assert.equal(new Set(ids).size, ids.length);
+});

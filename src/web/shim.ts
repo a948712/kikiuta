@@ -221,7 +221,7 @@ import { PROVIDERS } from '../ai/models.ts';
       if (hint) hint.innerHTML = '網頁版直接用這個瀏覽器的 YouTube 播放器，不能在這裡登入。'
         + '想要沒有廣告，可以先在同一個瀏覽器打開 youtube.com 登入 <b>Premium</b> 帳號（有些手機瀏覽器會擋，這時還是會有廣告）。';
     }
-    for (const el of document.querySelectorAll('.gnote')) el.innerHTML = el.innerHTML.replace('金鑰只存在這台電腦。', '金鑰只存在這支手機的瀏覽器裡（使用時經過你自己的雲端小幫手轉送給 AI 服務，不會保存）。');
+    for (const el of document.querySelectorAll('.gnote')) el.innerHTML = el.innerHTML.replace('金鑰只存在這台電腦。', '金鑰只存在這支手機的瀏覽器裡，沒有加密。請另外申請一把手機專用的金鑰，並設定花費上限（Gemini 在 <a href="https://aistudio.google.com/spend" target="_blank" rel="noopener">AI Studio 的 Spend 頁</a>）；手機不見了就把那把刪掉。');
   });
 
   // ---- 加入主畫面後可以像 App 一樣開（離線時至少畫面打得開） ----
