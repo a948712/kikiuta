@@ -6,6 +6,8 @@
 
 **[下載 Windows 安裝檔](https://github.com/a948712/kikiuta/releases/latest)**（免費，不用另外安裝別的東西）
 
+**[用手機打開網頁版](https://kikiuta.a0972488755.workers.dev)**（不用安裝，也可以加到主畫面）
+
 ![電腦版：影片下方是振假名歌詞和中文翻譯，右邊是整首歌詞](docs/images/desktop.png)
 
 - 搜尋歌名就能播放，自動找到同步歌詞，漢字上面標好讀音，下面有中文翻譯。
@@ -14,7 +16,7 @@
 
 <img src="docs/images/mobile.png" width="260" alt="手機網頁版的畫面">
 
-也有[手機網頁版](web/README.md)和[瀏覽器擴充功能](extension/README.md)。
+也有[瀏覽器擴充功能](extension/README.md)。想自己架設手機網頁版，看[這份說明](web/README.md)。
 
 ## 安裝
 
