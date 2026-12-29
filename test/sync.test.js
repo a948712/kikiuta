@@ -38,6 +38,7 @@ test('加密：同一組碼打得開，別組碼打不開；雲端看到的不�
 test('雲端：沒建立過的碼說找不到；只給後面的；別台先送了回 409；送過的標記記得', async () => {
   const env = fakeEnv();
   assert.equal((await ask(env, { op: 'pull', since: 0 })).status, 404);
+  assert.equal(env.rooms.get(ROOM).storage.sql.exec('SELECT name FROM sqlite_master').toArray().length, 0);   // 亂試的房間不佔空間
   assert.equal((await ask(env, { op: 'create' })).seq, 0);
   assert.equal((await ask(env, { op: 'push', base: 0, tag: 'tag-00001', rows: [row(1), row(2)] })).seq, 2);
   assert.equal((await ask(env, { op: 'push', base: 0, tag: 'tag-00002', rows: [row(3)] })).status, 409);

@@ -49,6 +49,8 @@ export class SyncRoom {
     if (path === '/admit') return this.admit(req.headers.get('x-net') || '');
     let b: any;
     try { b = await req.json(); } catch { return json({ error: '請求格式錯誤' }, 400); }
+    // 沒建立過的房間不要留下空的表格：每一間都會佔空間，亂試房間名字也能塞滿
+    if (path !== '/create' && !this.ready && !this.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'").length) return json({ error: '找不到這組同步碼' }, 404);
     this.tables();
     const seq = this.get('seq');
     if (path === '/create') {   // syncRoute 查過今天的次數才會走這裡
